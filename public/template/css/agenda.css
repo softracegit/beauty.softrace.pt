@@ -1517,7 +1517,7 @@ body > .flatpickr-calendar.open {
         width: auto;
         max-width: 100%;
     }
-    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link {
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:not(.d-none) {
         display: inline-flex !important;
         align-items: center;
         justify-content: center;
@@ -1533,6 +1533,9 @@ body > .flatpickr-calendar.open {
         line-height: 1;
         text-decoration: none;
         box-shadow: none;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link.d-none {
+        display: none !important;
     }
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle {
         display: inline-flex !important;
@@ -1601,6 +1604,11 @@ body > .flatpickr-calendar.open {
         display: none !important;
     }
     body.agenda-role-prestador .agenda-marcacao-test-offcanvas .agenda-oc-field--member {
+        display: none !important;
+    }
+    /* Prestador: esconder ver ficha + trocar cliente (o !important dos círculos anulava .d-none) */
+    body.agenda-role-prestador .agenda-marcacao-test-offcanvas .agenda-oc-client-panel__hero-actions > .agenda-oc-client-profile-btn,
+    body.agenda-role-prestador .agenda-marcacao-test-offcanvas .agenda-oc-client-panel__hero-actions > .agenda-oc-client-change-btn {
         display: none !important;
     }
 
