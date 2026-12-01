@@ -141,7 +141,8 @@ class ClientTagController extends Controller
     private function assertCanEditClientTags(): void
     {
         $user = auth()->user();
-        if (! $user instanceof User || $user->isPrestador()) {
+        // Prestador também associa etiquetas na agenda (só gestão do catálogo fica em definições).
+        if (! $user instanceof User) {
             abort(403, 'Sem permissão.');
         }
     }

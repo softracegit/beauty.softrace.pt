@@ -7,7 +7,7 @@
 @endphp
 <div class="agenda-oc-field agenda-oc-notes-row">
   <div class="agenda-oc-clinical-progress-field" id="{{ $pfx }}ClinicalSheetWrap">
-    <label class="form-label fw-semibold" id="{{ $pfx }}ClinicalProgressLabel">Ficha técnica da marcação</label>
+    <label class="form-label fw-semibold agenda-oc-clinical-progress-label" id="{{ $pfx }}ClinicalProgressLabel">Ficha técnica da marcação</label>
     <button
       type="button"
       class="csheet-progress-card agenda-oc-clinical-edit-btn is-awaiting-services"
@@ -17,6 +17,7 @@
       aria-disabled="true"
       disabled
     >
+      <span class="csheet-progress-card__title" aria-hidden="true">Ficha técnica da marcação</span>
       <span class="csheet-progress-card__body">
         <span class="csheet-progress-ring" aria-hidden="true">
           <svg class="csheet-progress-ring__svg" viewBox="0 0 36 36" focusable="false">

@@ -594,9 +594,19 @@
     height: 100%;
     border-radius: var(--radius-md, 0.375rem);
 }
+/* Desktop: título fica na label externa; no card só no mobile */
+.agenda-oc-clinical-progress-field .csheet-progress-card__title {
+    display: none;
+}
 @media (max-width: 767.98px) {
     .agenda-oc-notes-row:has(.agenda-oc-clinical-progress-field:not(.d-none)) {
         grid-template-columns: 1fr;
+    }
+    .agenda-oc-clinical-progress-field > .agenda-oc-clinical-progress-label {
+        display: none !important;
+    }
+    .agenda-oc-clinical-progress-field .csheet-progress-card__title {
+        display: inline-flex;
     }
 }
 

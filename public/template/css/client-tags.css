@@ -115,9 +115,10 @@
 
 .client-tags-inline__add--empty {
     padding: 0 0.45rem 0 0.4rem;
-    color: var(--bs-secondary-color, #6c757d);
-    border: 1px dashed var(--bs-border-color, #ced4da);
-    background: rgba(108, 117, 125, 0.06);
+    /* Mesmo azul das chips — o estado vazio não deve parecer «desactivado» */
+    color: #1e40af;
+    border: 1px dashed #93c5fd;
+    background: rgba(219, 234, 254, 0.35);
 }
 
 .client-tags-inline__add-label {
@@ -126,16 +127,11 @@
     line-height: 1;
 }
 
-.client-tags-inline__add:hover {
+.client-tags-inline__add:hover,
+.client-tags-inline__add--empty:hover {
     background: rgba(219, 234, 254, 0.55);
     color: #1e3a8a;
     border-color: #60a5fa;
-}
-
-.client-tags-inline__add--empty:hover {
-    background: rgba(108, 117, 125, 0.1);
-    color: var(--bs-body-color, #495057);
-    border-color: var(--bs-secondary-color, #adb5bd);
 }
 
 .client-tags-inline__menu {
