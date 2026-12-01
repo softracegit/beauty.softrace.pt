@@ -770,6 +770,9 @@ class CalendarController extends Controller
             'birth_date.before_or_equal' => 'A data de nascimento não pode ser no futuro.',
         ]);
 
+        $actor = auth()->user();
+        $prestadorBlocksContacts = $actor instanceof User && $actor->isPrestador();
+
         if (array_key_exists('name', $validated)) {
             $client->name = trim((string) $validated['name']);
         }
@@ -778,11 +781,12 @@ class CalendarController extends Controller
                 ? $validated['nif']
                 : null;
         }
-        if (array_key_exists('email', $validated)) {
+        // Prestador: pode ver telm/email mascarados, mas não alterar.
+        if (array_key_exists('email', $validated) && ! $prestadorBlocksContacts) {
             $email = is_string($validated['email'] ?? null) ? trim($validated['email']) : '';
             $client->email = $email !== '' ? $email : null;
         }
-        if (array_key_exists('phone', $validated)) {
+        if (array_key_exists('phone', $validated) && ! $prestadorBlocksContacts) {
             $client->phone = trim((string) $validated['phone']);
         }
         if (array_key_exists('birth_date', $validated)) {

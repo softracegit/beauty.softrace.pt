@@ -278,6 +278,16 @@ document.addEventListener('DOMContentLoaded', function() {
             marcacoes.classList.add('d-none');
         }
         agendaSetClientProfileLinks(prefix, agendaCurrentClientIdForPrefix(prefix));
+        agendaOcSyncPrestadorClientActionButtons(prefix);
+        // Prestador: telm/email só leitura no painel.
+        if (isPrestadorStaff) {
+            [prefix + 'ClientPhoneInput', prefix + 'ClientEmailInput'].forEach(function(id) {
+                var el = $id(id);
+                if (!el) return;
+                el.disabled = true;
+                el.classList.add('d-none');
+            });
+        }
     }
 
     function agendaNifInputValue(raw) {
@@ -311,7 +321,24 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
     function agendaOcProfileFieldEditable(fieldKey) {
+        // Prestador: vê telm/email mascarados, sem editar.
+        if (isPrestadorStaff && (fieldKey === 'phone' || fieldKey === 'email')) {
+            return false;
+        }
         return !!canEditClientContacts;
+    }
+
+    /** Prestador: sem «ver ficha» nem «trocar cliente». */
+    function agendaOcSyncPrestadorClientActionButtons(prefix) {
+        if (!isPrestadorStaff) return;
+        var profileIcon = $id(prefix + 'ClientProfileIconLink');
+        var profileLink = $id(prefix + 'ClientProfileLink');
+        var changeBtn = $id(prefix + 'ClientEditBtn');
+        if (profileIcon) profileIcon.classList.add('d-none');
+        if (profileLink) profileLink.classList.add('d-none');
+        if (changeBtn) changeBtn.classList.add('d-none');
+        var profileFooter = profileLink && profileLink.closest('.agenda-oc-client-panel__profile-footer');
+        if (profileFooter) profileFooter.classList.add('d-none');
     }
 
     function agendaCurrentClientIdForPrefix(prefix) {
@@ -329,8 +356,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var base = String(clientesBaseUrl || '').replace(/\/$/, '');
         var url = (base && id) ? (base + '/' + encodeURIComponent(id)) : '';
         var marcacoesUrl = url ? (url + '#tab-marcacoes') : '';
-        var canLink = !crmPrivacyLockedUi && canViewClientProfile && !!url;
-        var hideProfileButton = crmPrivacyLockedUi || !canViewClientProfile;
+        var canLink = !crmPrivacyLockedUi && !isPrestadorStaff && canViewClientProfile && !!url;
+        var hideProfileButton = crmPrivacyLockedUi || isPrestadorStaff || !canViewClientProfile;
         // Mobile: novo separador evita bfcache/reload que esvazia data/hora/cliente no offcanvas.
         var openInNewTab = false;
         try {
@@ -6768,8 +6795,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (sc) sc.classList.remove('d-none');
         var cedit = $id('eventDetailOcClientEditBtn');
         var ceditCancel = $id('eventDetailOcClientCancelEditBtn');
-        if (cedit) cedit.classList.toggle('d-none', eventDetailMarcacaoClientLocked());
+        if (cedit) cedit.classList.toggle('d-none', isPrestadorStaff || eventDetailMarcacaoClientLocked());
         if (ceditCancel) ceditCancel.classList.add('d-none');
+        agendaOcSyncPrestadorClientActionButtons('eventDetailOc');
         eventDetailOcSetNifInlineMode(false);
         agendaRenderClientTags('eventDetailOcClientTagsMount', eventDetailSelectedClient);
         eventDetailOcClientBeforeEdit = null;
@@ -6795,7 +6823,7 @@ document.addEventListener('DOMContentLoaded', function() {
         eventDetailOcChoicesInstances.client = new Choices(clientSel, eventDetailOcClientChoicesOpts());
     }
     function eventDetailOcEnterClientSearchMode() {
-        if (eventDetailMarcacaoClientLocked()) {
+        if (isPrestadorStaff || eventDetailMarcacaoClientLocked()) {
             return;
         }
         eventDetailOcSetClientProfileEditMode(false);
@@ -6827,7 +6855,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function eventDetailOcCancelClientEdit() {
         var cedit = $id('eventDetailOcClientEditBtn');
         var ceditCancel = $id('eventDetailOcClientCancelEditBtn');
-        if (cedit) cedit.classList.remove('d-none');
+        if (cedit) cedit.classList.toggle('d-none', isPrestadorStaff);
         if (ceditCancel) ceditCancel.classList.add('d-none');
         if (eventDetailOcClientBeforeEdit) {
             eventDetailOcApplyClientFromApi(eventDetailOcClientBeforeEdit);
@@ -9552,8 +9580,9 @@ document.addEventListener('DOMContentLoaded', function() {
         agendaRenderClientTags('agendaOcClientTagsMount', agendaOcSelectedClient);
         var cedit = $id('agendaOcClientEditBtn');
         var ceditCancel = $id('agendaOcClientCancelEditBtn');
-        if (cedit) cedit.classList.remove('d-none');
+        if (cedit) cedit.classList.toggle('d-none', isPrestadorStaff);
         if (ceditCancel) ceditCancel.classList.add('d-none');
+        agendaOcSyncPrestadorClientActionButtons('agendaOc');
         agendaOcClientBeforeEdit = null;
         // Não fechar «ver mais dados» ao guardar um campo do perfil.
         agendaOcUpdateBirthdayBanner();
@@ -9576,6 +9605,9 @@ document.addEventListener('DOMContentLoaded', function() {
     var agendaOcClientBeforeEdit = null;
 
     function agendaOcEnterClientSearchMode() {
+        if (isPrestadorStaff) {
+            return;
+        }
         agendaOcSetClientProfileEditMode(false);
         agendaOcSetNifInlineMode(false);
         agendaOcClientBeforeEdit = agendaOcSelectedClient ? Object.assign({}, agendaOcSelectedClient) : null;
@@ -9600,7 +9632,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function agendaOcCancelClientEdit() {
         var cedit = $id('agendaOcClientEditBtn');
         var ceditCancel = $id('agendaOcClientCancelEditBtn');
-        if (cedit) cedit.classList.remove('d-none');
+        if (cedit) cedit.classList.toggle('d-none', isPrestadorStaff);
         if (ceditCancel) ceditCancel.classList.add('d-none');
         if (agendaOcClientBeforeEdit) {
             agendaOcApplyClientFromApi(agendaOcClientBeforeEdit);
