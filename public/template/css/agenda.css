@@ -1517,7 +1517,8 @@ body > .flatpickr-calendar.open {
         width: auto;
         max-width: 100%;
     }
-    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:not(.d-none) {
+    /* Círculos: só ícones (olho/trocar/alerta) — não o botão «Ver dados» */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:not(.d-none):not(.agenda-oc-client-panel__more-toggle) {
         display: inline-flex !important;
         align-items: center;
         justify-content: center;
@@ -1558,8 +1559,8 @@ body > .flatpickr-calendar.open {
         box-shadow: none;
         white-space: nowrap;
     }
-    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:hover,
-    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:focus,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:not(.agenda-oc-client-panel__more-toggle):hover,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:not(.agenda-oc-client-panel__more-toggle):focus,
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle:hover,
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle:focus {
         color: var(--accent-color, #4f46e5);
