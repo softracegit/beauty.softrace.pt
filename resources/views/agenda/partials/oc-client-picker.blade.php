@@ -14,6 +14,9 @@
             <select id="{{ $pfx }}Client" class="form-select form-select-sm" data-placeholder="Pesquisar cliente" aria-label="Pesquisar cliente" aria-labelledby="{{ $pfx }}ClientLabel">
                 <option value="">A carregar…</option>
             </select>
+            <button type="button" class="btn btn-link btn-sm px-0 mt-2 agenda-oc-client-cancel-search d-none" id="{{ $pfx }}ClientCancelEditBtn">
+                Cancelar
+            </button>
         </div>
     </div>
 

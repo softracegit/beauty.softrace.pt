@@ -738,10 +738,6 @@ class CalendarController extends Controller
      */
     public function updateClientProfile(Request $request, Client $client)
     {
-        if (auth()->user()->isPrestador()) {
-            return response()->json(['message' => 'Sem permissão.'], 403);
-        }
-
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255', new ClientFullName],
             'nif' => ['sometimes', 'nullable', 'digits:9'],
@@ -847,7 +843,7 @@ class CalendarController extends Controller
 
         $client->load('tags');
 
-        return response()->json($this->clientAgendaPayload($client));
+        return response()->json($this->sanitizeClientPayloadForUser($this->clientAgendaPayload($client)));
     }
 
     /**
@@ -3398,22 +3394,26 @@ class CalendarController extends Controller
 
         if ($this->shouldMaskClientContactData($user)) {
             $realPhone = trim((string) ($payload['client_phone'] ?? ''));
+            $realEmail = trim((string) ($payload['client_email'] ?? ''));
             $realNif = trim((string) ($payload['client_nif'] ?? ''));
-            $payload['client_email'] = ClientContactMask::email((string) ($payload['client_email'] ?? ''));
-            $payload['client_phone'] = ClientContactMask::phone((string) ($payload['client_phone'] ?? ''));
-            // Prestador vê NIF completo; com CRM bloqueado o NIF continua mascarado.
-            if ($this->shouldMaskClientNif()) {
-                $payload['client_nif'] = ClientContactMask::nif((string) ($payload['client_nif'] ?? ''));
-            }
+            $payload['client_email'] = ClientContactMask::email($realEmail);
+            $payload['client_phone'] = ClientContactMask::phone($realPhone);
+            // Prestador / CRM bloqueado: NIF só com os últimos 3 dígitos.
+            $payload['client_nif'] = ClientContactMask::nif($realNif);
             $payload['client_formatted_phone'] = $payload['client_phone'];
             $payload['client_has_email'] = $payload['client_email'] !== '';
-            // Pagamentos continuam permitidos com o CRM bloqueado — dados reais só para cobrança/fatura.
-            if ($user->canProcessPayments() && $realPhone !== '') {
+            // Valores reais para edição inline / pagamento (display continua mascarado).
+            if ($realPhone !== '') {
                 $payload['client_phone_for_payment'] = $realPhone;
             } else {
                 unset($payload['client_phone_for_payment']);
             }
-            if ($user->canProcessPayments() && $realNif !== '') {
+            if ($realEmail !== '') {
+                $payload['client_email_for_edit'] = $realEmail;
+            } else {
+                unset($payload['client_email_for_edit']);
+            }
+            if ($realNif !== '') {
                 $payload['client_nif_for_payment'] = $realNif;
             } else {
                 unset($payload['client_nif_for_payment']);
@@ -3514,19 +3514,24 @@ class CalendarController extends Controller
 
         if ($this->shouldMaskClientContactData($user)) {
             $realPhone = trim((string) ($payload['phone'] ?? ''));
+            $realEmail = trim((string) ($payload['email'] ?? ''));
             $realNif = trim((string) ($payload['nif'] ?? ''));
-            $payload['email'] = ClientContactMask::email((string) ($payload['email'] ?? ''));
-            $payload['phone'] = ClientContactMask::phone((string) ($payload['phone'] ?? ''));
+            $payload['email'] = ClientContactMask::email($realEmail);
+            $payload['phone'] = ClientContactMask::phone($realPhone);
             $payload['formatted_phone'] = $payload['phone'];
-            if ($this->shouldMaskClientNif()) {
-                $payload['nif'] = ClientContactMask::nif((string) ($payload['nif'] ?? ''));
-            }
-            if ($user->canProcessPayments() && $realPhone !== '') {
+            $payload['nif'] = ClientContactMask::nif($realNif);
+            // Valores reais para edição inline / pagamento (display continua mascarado).
+            if ($realPhone !== '') {
                 $payload['phone_for_payment'] = $realPhone;
             } else {
                 unset($payload['phone_for_payment']);
             }
-            if ($user->canProcessPayments() && $realNif !== '') {
+            if ($realEmail !== '') {
+                $payload['email_for_edit'] = $realEmail;
+            } else {
+                unset($payload['email_for_edit']);
+            }
+            if ($realNif !== '') {
                 $payload['nif_for_payment'] = $realNif;
             } else {
                 unset($payload['nif_for_payment']);
@@ -3538,6 +3543,7 @@ class CalendarController extends Controller
                 $payload['formatted_phone'],
                 $payload['nif'],
                 $payload['phone_for_payment'],
+                $payload['email_for_edit'],
                 $payload['nif_for_payment'],
             );
         }
@@ -3572,9 +3578,4 @@ class CalendarController extends Controller
         return ! $user->canViewClientContactDetails();
     }
 
-    /** NIF completo para prestador; mascarado só com CRM bloqueado. */
-    private function shouldMaskClientNif(): bool
-    {
-        return app(CrmPrivacyLock::class)->isActive();
-    }
 }

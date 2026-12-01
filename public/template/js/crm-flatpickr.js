@@ -24,6 +24,41 @@
     }
   }
 
+  /**
+   * Offcanvas/modais usam transform — absolute no body fica desalinhado («ao lado»).
+   * Fixar ao viewport com as coords do input.
+   */
+  function pinCalendarToInput(fp) {
+    if (!fp || !fp.calendarContainer) return;
+    var el = fp._input || fp.altInput || fp.input || fp.element;
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    var cal = fp.calendarContainer;
+    if (cal.parentNode !== document.body) {
+      document.body.appendChild(cal);
+    }
+    var rect = el.getBoundingClientRect();
+    var calW = cal.offsetWidth || 307;
+    var calH = cal.offsetHeight || 320;
+    var gap = 4;
+    var left = rect.left;
+    var top = rect.bottom + gap;
+    if (left + calW > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - calW - 8);
+    }
+    if (left < 8) left = 8;
+    if (top + calH > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - calH - gap);
+    }
+    cal.classList.add('crm-flatpickr-pinned');
+    cal.style.position = 'fixed';
+    cal.style.top = top + 'px';
+    cal.style.left = left + 'px';
+    cal.style.right = 'auto';
+    cal.style.bottom = 'auto';
+    cal.style.margin = '0';
+    cal.style.zIndex = '2100';
+  }
+
   function yearBounds(fp) {
     var nowY = new Date().getFullYear();
     var minY = nowY - 120;
@@ -141,6 +176,7 @@
   window.enhanceCrmFlatpickrInstance = function (fp) {
     if (!fp || !fp.calendarContainer) return;
     raiseCalendarZIndex(fp);
+    if (fp.isOpen) pinCalendarToInput(fp);
 
     if (fp._crmMonthYearEnhanced) {
       if (fp._crmMonthBtn && fp.calendarContainer.contains(fp._crmMonthBtn)) {
@@ -287,6 +323,10 @@
     chain('onReady', function (inst) { window.enhanceCrmFlatpickrInstance(inst); });
     chain('onOpen', function (inst) {
       window.enhanceCrmFlatpickrInstance(inst);
+      pinCalendarToInput(inst);
+      // Flatpickr ainda escreve top/left depois do onOpen — repor no frame seguinte
+      requestAnimationFrame(function () { pinCalendarToInput(inst); });
+      setTimeout(function () { pinCalendarToInput(inst); }, 0);
       syncCrmMonthYearLabels(inst);
     });
     chain('onMonthChange', function (inst) {
@@ -327,7 +367,9 @@
     root = root || document;
 
     var dateOpts = window.withCrmFlatpickrEnhancements(Object.assign({}, baseOpts(), {
-      dateFormat: 'Y-m-d'
+      dateFormat: 'Y-m-d',
+      appendTo: document.body,
+      disableMobile: true
     }));
 
     root.querySelectorAll('[data-crm-datepicker]').forEach(function (el) {
@@ -357,7 +399,9 @@
     var dtOpts = window.withCrmFlatpickrEnhancements(Object.assign({}, baseOpts(), {
       enableTime: true,
       time_24hr: true,
-      dateFormat: 'Y-m-d\\TH:i'
+      dateFormat: 'Y-m-d\\TH:i',
+      appendTo: document.body,
+      disableMobile: true
     }));
 
     root.querySelectorAll('[data-crm-datetime]').forEach(function (el) {

@@ -60,6 +60,10 @@ document.addEventListener('DOMContentLoaded', function() {
     if (isPrestadorStaff && calendarEl) {
         calendarEl.classList.add('agenda-calendar--prestador');
     }
+    // Classe no body: CSS mobile esconde «Prestador(a)» só neste papel (receção / posto mantém).
+    if (isPrestadorStaff && document.body) {
+        document.body.classList.add('agenda-role-prestador');
+    }
     const canProcessPayments = agendaPerms.canProcessPayments !== false;
     const canUsePaymentDraft = agendaPerms.canUsePaymentDraft !== false;
     const canCreateMarcacao = agendaPerms.canCreateMarcacao !== false;
@@ -72,9 +76,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const canViewClientContacts = agendaPerms.canViewClientContacts !== false;
     const canViewClientProfile = agendaPerms.canViewClientProfile !== false;
     const crmPrivacyLockedUi = !!(document.body && document.body.classList.contains('crm-privacy-locked'));
-    // Prestador: vê campos do cliente (telemóvel/email já vêm mascarados da API); não edita.
-    const showClientProfileFields = (canViewClientContacts || isPrestadorStaff) && !crmPrivacyLockedUi;
-    const canEditClientContacts = canViewClientContacts && !crmPrivacyLockedUi;
+    // Prestador: vê/edita (mascarado). Posto bloqueado: canViewClientContacts vem false do servidor,
+    // mas no offcanvas deve ver/editar como o prestador (display mascarado + *_for_edit).
+    const showClientProfileFields = canViewClientContacts || isPrestadorStaff || crmPrivacyLockedUi;
+    const canEditClientContacts = canViewClientContacts || isPrestadorStaff || crmPrivacyLockedUi;
     const canViewInvoices = agendaPerms.canViewInvoices !== false;
     const canReassignMarcacao = agendaPerms.canReassignMarcacao !== false;
     const canChangeMarcacaoClient = agendaPerms.canChangeMarcacaoClient !== false;
@@ -186,6 +191,14 @@ document.addEventListener('DOMContentLoaded', function() {
         if (allergiesField) {
             allergiesField.classList.toggle('d-none', !showClientProfileFields);
         }
+        var nationalityField = $id(prefix + 'ClientNationalityViewField');
+        if (nationalityField) {
+            nationalityField.classList.toggle('d-none', !showClientProfileFields);
+        }
+        var preferredScheduleField = $id(prefix + 'ClientPreferredScheduleViewField');
+        if (preferredScheduleField) {
+            preferredScheduleField.classList.toggle('d-none', !showClientProfileFields);
+        }
         [
             prefix + 'ClientPhoneAddBtn',
             prefix + 'ClientEmailAddBtn',
@@ -193,20 +206,33 @@ document.addEventListener('DOMContentLoaded', function() {
             prefix + 'ClientNifAddBtn',
             prefix + 'ClientOrigemAddBtn',
             prefix + 'ClientProfissaoAddBtn',
+            prefix + 'ClientNationalityAddBtn',
+            prefix + 'ClientPreferredScheduleAddBtn',
             prefix + 'ClientAllergiesAddBtn'
         ].forEach(function(id) {
             var btn = $id(id);
-            if (btn) {
-                btn.disabled = !canEditClientContacts;
-                if (!canEditClientContacts) {
-                    btn.classList.add('d-none');
-                }
+            if (!btn) return;
+            var fieldKey = null;
+            if (id.indexOf('Phone') !== -1) fieldKey = 'phone';
+            else if (id.indexOf('Email') !== -1) fieldKey = 'email';
+            else if (id.indexOf('BirthDate') !== -1) fieldKey = 'birth_date';
+            else if (id.indexOf('Nif') !== -1) fieldKey = 'nif';
+            else if (id.indexOf('Origem') !== -1) fieldKey = 'origem';
+            else if (id.indexOf('Profissao') !== -1) fieldKey = 'profissao';
+            else if (id.indexOf('Nationality') !== -1) fieldKey = 'nationality';
+            else if (id.indexOf('PreferredSchedule') !== -1) fieldKey = 'preferred_schedule';
+            else if (id.indexOf('Allergies') !== -1) fieldKey = 'allergies';
+            var editable = fieldKey ? agendaOcProfileFieldEditable(fieldKey) : canEditClientContacts;
+            btn.disabled = !editable;
+            if (!editable) {
+                btn.classList.add('d-none');
             }
+            // Com permissão, a visibilidade «Adicionar» vs valor fica a cargo do fill/display.
         });
         AGENDA_OC_PROFILE_FIELD_KEYS.forEach(function(fieldKey) {
             var textEl = $id(prefix + 'ClientSelected' + agendaOcProfileFieldSuffix(fieldKey));
             if (!textEl) return;
-            var locked = !canEditClientContacts;
+            var locked = !agendaOcProfileFieldEditable(fieldKey);
             textEl.classList.toggle('agenda-oc-client-panel__value-text--readonly', locked);
             textEl.tabIndex = locked ? -1 : 0;
             if (locked) {
@@ -218,33 +244,26 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!canEditClientContacts) {
             agendaOcExitAllProfileInlineEdits(prefix);
         }
-        var origemInput = $id(prefix + 'ClientOrigemInput');
-        if (origemInput) {
+        [
+            prefix + 'ClientPhoneInput',
+            prefix + 'ClientEmailInput',
+            prefix + 'ClientOrigemInput',
+            prefix + 'ClientProfissaoInput',
+            prefix + 'ClientNationalityInput',
+            prefix + 'ClientPreferredScheduleInput',
+            prefix + 'ClientAllergiesInput'
+        ].forEach(function(id) {
+            var el = $id(id);
+            if (!el) return;
             if (!canEditClientContacts) {
-                origemInput.value = '';
-                origemInput.disabled = true;
+                if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+                    el.value = '';
+                }
+                el.disabled = true;
             } else {
-                origemInput.disabled = false;
+                el.disabled = false;
             }
-        }
-        var profissaoInput = $id(prefix + 'ClientProfissaoInput');
-        if (profissaoInput) {
-            if (!canEditClientContacts) {
-                profissaoInput.value = '';
-                profissaoInput.disabled = true;
-            } else {
-                profissaoInput.disabled = false;
-            }
-        }
-        var allergiesInputPrivacy = $id(prefix + 'ClientAllergiesInput');
-        if (allergiesInputPrivacy) {
-            if (!canEditClientContacts) {
-                allergiesInputPrivacy.value = '';
-                allergiesInputPrivacy.disabled = true;
-            } else {
-                allergiesInputPrivacy.disabled = false;
-            }
-        }
+        });
         var profileFooter = null;
         var profile = $id(prefix + 'ClientProfileLink');
         if (profile) {
@@ -265,6 +284,34 @@ document.addEventListener('DOMContentLoaded', function() {
         var s = String(raw || '').trim();
         if (!s || s.indexOf('*') !== -1) return '';
         return s.replace(/\D+/g, '');
+    }
+    /** NIF real para o input de edição (nif_for_payment se mascarado na UI). */
+    function agendaNifEditValue(client) {
+        if (!client) return '';
+        var real = agendaNifInputValue(client.nif_for_payment);
+        if (real) return real;
+        return agendaNifInputValue(client.nif);
+    }
+    /** Telemóvel real para edição (phone_for_payment se mascarado). */
+    function agendaPhoneEditValue(client) {
+        if (!client) return '';
+        var real = String(client.phone_for_payment || '').trim();
+        if (real && real.indexOf('*') === -1) return real;
+        var phone = String(client.phone || '').trim();
+        if (phone && phone.indexOf('*') === -1) return phone;
+        return '';
+    }
+    /** Email real para edição (email_for_edit se mascarado). */
+    function agendaEmailEditValue(client) {
+        if (!client) return '';
+        var real = String(client.email_for_edit || '').trim();
+        if (real && real.indexOf('*') === -1) return real;
+        var email = String(client.email || '').trim();
+        if (email && email.indexOf('*') === -1) return email;
+        return '';
+    }
+    function agendaOcProfileFieldEditable(fieldKey) {
+        return !!canEditClientContacts;
     }
 
     function agendaCurrentClientIdForPrefix(prefix) {
@@ -2713,7 +2760,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var mount = $id(mountId);
         if (!mount || typeof window.ClientTags === 'undefined') return;
         window.ClientTags.mount(mount, client, {
-            readonly: isPrestadorStaff,
+            readonly: !canEditClientContacts,
             syncUrl: client && client.id ? agendaClientTagsSyncUrl(client.id) : '',
             variant: 'profile'
         });
@@ -2984,8 +3031,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (panel) panel.classList.toggle('is-details-open', isOpen);
         if (toggle) {
             toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            var labelText = isOpen ? 'Ver menos' : 'Ver dados';
             var label = toggle.querySelector('.agenda-oc-client-panel__more-toggle-label');
-            if (label) label.textContent = isOpen ? 'Ver menos' : 'Ver mais dados';
+            if (label) label.textContent = labelText;
+            toggle.setAttribute('title', labelText);
+            toggle.setAttribute('aria-label', labelText);
         }
     }
     function agendaOcBindClientDetailsToggle(prefix) {
@@ -2998,10 +3048,27 @@ document.addEventListener('DOMContentLoaded', function() {
             agendaOcSetClientDetailsOpen(prefix, nextOpen);
         });
     }
+    function agendaOcBindClientAllergiesIcon(prefix) {
+        var btn = $id(prefix + 'ClientAllergiesIconBtn');
+        if (!btn || btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', function() {
+            if (prefix === 'eventDetailOc' && typeof eventDetailOcStartProfileInlineEdit === 'function') {
+                eventDetailOcStartProfileInlineEdit('allergies');
+                return;
+            }
+            if (prefix === 'agendaOc' && typeof agendaOcStartProfileInlineEdit === 'function') {
+                agendaOcStartProfileInlineEdit('allergies');
+                return;
+            }
+            var addBtn = $id(prefix + 'ClientAllergiesAddBtn');
+            if (addBtn && typeof addBtn.click === 'function') addBtn.click();
+        });
+    }
     function agendaOcSaveProfileInlineEditOnOutsideClick(ev) {
         var target = ev && ev.target;
         if (!target || !target.closest) return;
-        if (target.closest('.flatpickr-calendar')) return;
+        if (target.closest('.flatpickr-calendar') || target.closest('.flatpickr-crm-panel')) return;
         /* Select nativo de mês/ano: o clique nas <option> muitas vezes não está dentro de .flatpickr-calendar */
         var openCal = document.querySelector('.flatpickr-calendar.open');
         if (openCal) {
@@ -3117,6 +3184,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (allergiesInput && !allergiesInput.disabled) allergiesInput.value = alerts;
         var alertsWrap = $id(pfx + 'ClientAllergiesViewField');
         if (alertsWrap) alertsWrap.classList.toggle('has-allergies', !!alerts);
+        var allergiesIcon = $id(pfx + 'ClientAllergiesIconBtn');
+        if (allergiesIcon) {
+            // Vazio: ícone no hero (mobile). Preenchido: painel de alergias.
+            allergiesIcon.classList.toggle('d-none', !!alerts);
+        }
     }
 
     var agendaClinicalSchemaUrl = C.agendaClinicalSchemaUrl || '';
@@ -6326,6 +6398,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 id: data.client_id,
                 name: data.client_name,
                 email: data.client_email || '',
+                email_for_edit: data.client_email_for_edit || '',
                 phone: data.client_phone || '',
                 phone_for_payment: data.client_phone_for_payment || '',
                 nif: data.client_nif || '',
@@ -6618,8 +6691,15 @@ document.addEventListener('DOMContentLoaded', function() {
         if (birthdayBanner) birthdayBanner.classList.add('d-none');
         agendaOcApplyClientTechnicalSheet('eventDetailOc', null);
     }
-    function eventDetailOcApplyClientFromApi(c) {
+    function eventDetailOcApplyClientFromApi(c, opts) {
         if (!c) return;
+        opts = opts || {};
+        /* Se o utilizador já abriu outro campo (ex.: clicou noutro Adicionar), reabrir depois do fill. */
+        var resumeField = null;
+        if (opts.preserveNewerInlineEdit && opts.savedField
+            && eventDetailOcInlineField && eventDetailOcInlineField !== opts.savedField) {
+            resumeField = eventDetailOcInlineField;
+        }
         eventDetailSelectedClient = {
             id: String(c.id),
             name: c.name || '',
@@ -6633,6 +6713,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 : (String(c.nif || '').indexOf('*') === -1 ? String(c.nif || '') : ''),
             formatted_phone: c.formatted_phone || '',
             email: c.email || '',
+            email_for_edit: (c.email_for_edit != null && String(c.email_for_edit).trim() !== '')
+                ? String(c.email_for_edit)
+                : (String(c.email || '').indexOf('*') === -1 ? String(c.email || '') : ''),
             avatar_url: c.avatar_url || '',
             birth_date: c.birth_date || '',
             origem: c.origem || '',
@@ -6652,7 +6735,11 @@ document.addEventListener('DOMContentLoaded', function() {
         $id('eventDetailOcClientSelectedName').textContent = c.name || '';
         eventDetailOcFillClientProfileFields(eventDetailSelectedClient);
         agendaOcSetAvatarFallback('eventDetailOc', c.name || '');
-        eventDetailOcSetClientProfileEditMode(false);
+        if (resumeField) {
+            eventDetailOcStartProfileInlineEdit(resumeField);
+        } else {
+            eventDetailOcSetClientProfileEditMode(false);
+        }
         var pl = $id('eventDetailOcClientProfileLink');
         if (pl) {
             if (crmPrivacyLockedUi || !canViewClientProfile) {
@@ -6686,7 +6773,7 @@ document.addEventListener('DOMContentLoaded', function() {
         eventDetailOcSetNifInlineMode(false);
         agendaRenderClientTags('eventDetailOcClientTagsMount', eventDetailSelectedClient);
         eventDetailOcClientBeforeEdit = null;
-        agendaOcSetClientDetailsOpen('eventDetailOc', false);
+        // Não fechar «ver mais dados» ao guardar um campo (ApplyClientFromApi corre após cada save).
         eventDetailOcUpdateBirthdayBanner();
         if (eventDetailCurrentData) {
             setEventDetailPaymentAndReadOnly(
@@ -6857,7 +6944,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         var nifInput = $id('eventDetailOcClientNifInput');
         if (nifInput && !nifInput.disabled) {
-            nifInput.value = agendaNifInputValue(c && c.nif);
+            nifInput.value = agendaNifEditValue(c);
         }
         var phoneInput = $id('eventDetailOcClientPhoneInput');
         if (phoneInput && !phoneInput.disabled) {
@@ -6894,6 +6981,7 @@ document.addEventListener('DOMContentLoaded', function() {
             preferredScheduleInput.value = String((c && c.preferred_schedule) || '');
         }
         agendaOcApplyClientTechnicalSheet('eventDetailOc', c);
+        applyAgendaClientPrivacyUi('eventDetailOc');
     }
     var eventDetailOcClientProfileEditing = false;
     var eventDetailOcClientProfileSaving = false;
@@ -6908,15 +6996,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     function eventDetailOcStartProfileInlineEdit(fieldKey) {
-        if (crmPrivacyLockedUi) {
-            showToast('Não é possível editar o cliente em modo posto.', 'warning');
-            return;
-        }
         if (!eventDetailSelectedClient || !eventDetailSelectedClient.id) {
             showToast('Selecione um cliente primeiro.', 'error');
             return;
         }
-        if (!canViewClientContacts) return;
+        if (!agendaOcProfileFieldEditable(fieldKey)) return;
         var suffix = agendaOcProfileFieldSuffix(fieldKey);
         if (!suffix) return;
         agendaOcExitAllProfileInlineEdits('eventDetailOc');
@@ -6935,7 +7019,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fieldKey === 'name') {
             input.value = String(c.name || '');
         } else if (fieldKey === 'nif') {
-            input.value = agendaNifInputValue(c.nif);
+            input.value = agendaNifEditValue(c);
+        } else if (fieldKey === 'phone') {
+            input.value = agendaPhoneEditValue(c);
+        } else if (fieldKey === 'email') {
+            input.value = agendaEmailEditValue(c);
         } else if (fieldKey === 'birth_date') {
             var bd = String(c.birth_date || '').trim();
             var birthVal = /^\d{4}-\d{2}-\d{2}/.test(bd) ? bd.slice(0, 10) : '';
@@ -6944,10 +7032,6 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 input.value = birthVal;
             }
-        } else if (fieldKey === 'phone') {
-            input.value = String(c.phone || '');
-        } else if (fieldKey === 'email') {
-            input.value = String(c.email || '');
         } else if (fieldKey === 'origem') {
             agendaOcEnsureOrigemOption(input, c.origem);
         } else if (fieldKey === 'profissao') {
@@ -6963,13 +7047,11 @@ document.addEventListener('DOMContentLoaded', function() {
             agendaFocusInputCaretEnd(input);
         }, 0);
     }
-    function eventDetailOcSaveClientProfileField(payload, successMsg) {
+    function eventDetailOcSaveClientProfileField(payload, successMsg, opts) {
         if (!eventDetailSelectedClient || !eventDetailSelectedClient.id) {
             return Promise.reject(new Error('Selecione um cliente primeiro.'));
         }
-        if (crmPrivacyLockedUi) {
-            return Promise.reject(new Error('Não é possível editar o cliente em modo posto.'));
-        }
+        opts = opts || {};
         return fetch(agendaClientsUrl + '/' + encodeURIComponent(eventDetailSelectedClient.id) + '/profile', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' },
@@ -6989,7 +7071,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             })
             .then(function(client) {
-                eventDetailOcApplyClientFromApi(client);
+                eventDetailOcApplyClientFromApi(client, opts);
                 if (successMsg) showToast(successMsg, 'success');
                 return client;
             });
@@ -7014,21 +7096,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 try { input.focus(); input.select(); } catch (e) { /* ignore */ }
                 return;
             }
+            var existingNif = agendaNifEditValue(eventDetailSelectedClient);
+            if (raw === '' && existingNif !== '') {
+                /* Evitar gravar vazio por clique acidental + fora */
+                eventDetailOcSetClientProfileEditMode(false);
+                return;
+            }
             payload.nif = raw !== '' ? raw : null;
         } else if (fieldKey === 'phone') {
             if (raw === '') {
                 showToast('Indique o telemóvel.', 'error');
-                try { input.focus(); input.select(); } catch (e) { /* ignore */ }
+                try { input.focus(); } catch (e) { /* ignore */ }
                 return;
             }
             payload.phone = raw;
         } else if (fieldKey === 'email') {
-            if (raw !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
-                showToast('Indique um email válido.', 'error');
-                try { input.focus(); input.select(); } catch (e) { /* ignore */ }
-                return;
-            }
-            payload.email = raw;
+            payload.email = raw !== '' ? raw : null;
         } else if (fieldKey === 'birth_date') {
             if (raw !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
                 showToast('Indique uma data de nascimento válida.', 'error');
@@ -7049,12 +7132,18 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             return;
         }
+        var savedField = fieldKey;
         eventDetailOcClientProfileSaving = true;
         input.disabled = true;
-        eventDetailOcSaveClientProfileField(payload, null)
+        eventDetailOcSaveClientProfileField(payload, null, {
+            preserveNewerInlineEdit: true,
+            savedField: savedField
+        })
             .then(function(client) {
-                eventDetailOcInlineField = null;
-                eventDetailOcClientProfileEditing = false;
+                if (!eventDetailOcInlineField || eventDetailOcInlineField === savedField) {
+                    eventDetailOcInlineField = null;
+                    eventDetailOcClientProfileEditing = false;
+                }
                 if (eventDetailCurrentData && client) {
                     eventDetailCurrentData.client_allergies = client.allergies || '';
                     eventDetailCurrentData.client_contraindications = client.contraindications || '';
@@ -7078,10 +7167,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     function eventDetailOcStartClientNifEdit() {
-        if (crmPrivacyLockedUi) {
-            showToast('Não é possível editar o NIF em modo posto.', 'warning');
-            return;
-        }
         if (!eventDetailSelectedClient || !eventDetailSelectedClient.id) {
             showToast('Selecione um cliente primeiro.', 'error');
             return;
@@ -7093,7 +7178,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         var input = $id('eventDetailOcClientNifInput');
         if (!input) return;
-        input.value = agendaNifInputValue(eventDetailSelectedClient.nif);
+        input.value = agendaNifEditValue(eventDetailSelectedClient);
         eventDetailOcSetNifInlineMode(true);
         setTimeout(function() {
             agendaFocusInputCaretEnd(input);
@@ -7104,7 +7189,7 @@ document.addEventListener('DOMContentLoaded', function() {
         eventDetailOcSetNifInlineMode(false);
         eventDetailOcFillClientProfileFields(eventDetailSelectedClient);
         var nifInput = $id('eventDetailOcClientNifInput');
-        if (nifInput) nifInput.value = agendaNifInputValue(eventDetailSelectedClient && eventDetailSelectedClient.nif);
+        if (nifInput) nifInput.value = agendaNifEditValue(eventDetailSelectedClient);
     }
     function eventDetailOcSaveClientNifInline() {
         var card = $id('eventDetailOcClientSelectedCard');
@@ -8165,6 +8250,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var ceditCancel = $id('eventDetailOcClientCancelEditBtn');
         if (ceditCancel) ceditCancel.addEventListener('click', function() { eventDetailOcCancelClientEdit(); });
         agendaOcBindClientDetailsToggle('eventDetailOc');
+        agendaOcBindClientAllergiesIcon('eventDetailOc');
         var eventDetailOcProfileFieldBind = [
             { field: 'name', text: 'eventDetailOcClientSelectedName', input: 'eventDetailOcClientNameInput' },
             { field: 'phone', add: 'eventDetailOcClientPhoneAddBtn', text: 'eventDetailOcClientSelectedPhone', input: 'eventDetailOcClientPhoneInput' },
@@ -9079,7 +9165,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         var nifInput = $id('agendaOcClientNifInput');
         if (nifInput && !nifInput.disabled) {
-            nifInput.value = agendaNifInputValue(c && c.nif);
+            nifInput.value = agendaNifEditValue(c);
         }
         var phoneInput = $id('agendaOcClientPhoneInput');
         if (phoneInput && !phoneInput.disabled) {
@@ -9116,6 +9202,7 @@ document.addEventListener('DOMContentLoaded', function() {
             preferredScheduleInput.value = String((c && c.preferred_schedule) || '');
         }
         agendaOcApplyClientTechnicalSheet('agendaOc', c);
+        applyAgendaClientPrivacyUi('agendaOc');
     }
     var agendaOcClientProfileEditing = false;
     var agendaOcClientProfileSaving = false;
@@ -9129,15 +9216,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     function agendaOcStartProfileInlineEdit(fieldKey) {
-        if (crmPrivacyLockedUi) {
-            showToast('Não é possível editar o cliente em modo posto.', 'warning');
-            return;
-        }
         if (!agendaOcSelectedClient || !agendaOcSelectedClient.id) {
             showToast('Selecione um cliente primeiro.', 'error');
             return;
         }
-        if (!canViewClientContacts) return;
+        if (!agendaOcProfileFieldEditable(fieldKey)) return;
         var suffix = agendaOcProfileFieldSuffix(fieldKey);
         if (!suffix) return;
         agendaOcExitAllProfileInlineEdits('agendaOc');
@@ -9156,7 +9239,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fieldKey === 'name') {
             input.value = String(c.name || '');
         } else if (fieldKey === 'nif') {
-            input.value = agendaNifInputValue(c.nif);
+            input.value = agendaNifEditValue(c);
+        } else if (fieldKey === 'phone') {
+            input.value = agendaPhoneEditValue(c);
+        } else if (fieldKey === 'email') {
+            input.value = agendaEmailEditValue(c);
         } else if (fieldKey === 'birth_date') {
             var bd = String(c.birth_date || '').trim();
             var birthVal = /^\d{4}-\d{2}-\d{2}/.test(bd) ? bd.slice(0, 10) : '';
@@ -9165,10 +9252,6 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 input.value = birthVal;
             }
-        } else if (fieldKey === 'phone') {
-            input.value = String(c.phone || '');
-        } else if (fieldKey === 'email') {
-            input.value = String(c.email || '');
         } else if (fieldKey === 'origem') {
             agendaOcEnsureOrigemOption(input, c.origem);
         } else if (fieldKey === 'profissao') {
@@ -9184,13 +9267,11 @@ document.addEventListener('DOMContentLoaded', function() {
             agendaFocusInputCaretEnd(input);
         }, 0);
     }
-    function agendaOcSaveClientProfileField(payload, successMsg) {
+    function agendaOcSaveClientProfileField(payload, successMsg, opts) {
         if (!agendaOcSelectedClient || !agendaOcSelectedClient.id) {
             return Promise.reject(new Error('Selecione um cliente primeiro.'));
         }
-        if (crmPrivacyLockedUi) {
-            return Promise.reject(new Error('Não é possível editar o cliente em modo posto.'));
-        }
+        opts = opts || {};
         return fetch(agendaClientsUrl + '/' + encodeURIComponent(agendaOcSelectedClient.id) + '/profile', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' },
@@ -9210,7 +9291,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             })
             .then(function(client) {
-                agendaOcApplyClientFromApi(client);
+                agendaOcApplyClientFromApi(client, opts);
                 if (successMsg) showToast(successMsg, 'success');
                 return client;
             });
@@ -9235,21 +9316,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 try { input.focus(); input.select(); } catch (e) { /* ignore */ }
                 return;
             }
+            var existingNifOc = agendaNifEditValue(agendaOcSelectedClient);
+            if (raw === '' && existingNifOc !== '') {
+                agendaOcSetClientProfileEditMode(false);
+                return;
+            }
             payload.nif = raw !== '' ? raw : null;
         } else if (fieldKey === 'phone') {
             if (raw === '') {
                 showToast('Indique o telemóvel.', 'error');
-                try { input.focus(); input.select(); } catch (e) { /* ignore */ }
+                try { input.focus(); } catch (e) { /* ignore */ }
                 return;
             }
             payload.phone = raw;
         } else if (fieldKey === 'email') {
-            if (raw !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
-                showToast('Indique um email válido.', 'error');
-                try { input.focus(); input.select(); } catch (e) { /* ignore */ }
-                return;
-            }
-            payload.email = raw;
+            payload.email = raw !== '' ? raw : null;
         } else if (fieldKey === 'birth_date') {
             if (raw !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
                 showToast('Indique uma data de nascimento válida.', 'error');
@@ -9270,12 +9351,18 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             return;
         }
+        var savedField = fieldKey;
         agendaOcClientProfileSaving = true;
         input.disabled = true;
-        agendaOcSaveClientProfileField(payload, null)
+        agendaOcSaveClientProfileField(payload, null, {
+            preserveNewerInlineEdit: true,
+            savedField: savedField
+        })
             .then(function(client) {
-                agendaOcInlineField = null;
-                agendaOcClientProfileEditing = false;
+                if (!agendaOcInlineField || agendaOcInlineField === savedField) {
+                    agendaOcInlineField = null;
+                    agendaOcClientProfileEditing = false;
+                }
                 if (client && (fieldKey === 'allergies' || Object.prototype.hasOwnProperty.call(payload, 'allergies'))) {
                     agendaSyncClientAlertsOnCalendar(client.id, agendaClientHasAlertsFromPayload(client));
                 }
@@ -9295,10 +9382,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     function agendaOcStartClientNifEdit() {
-        if (crmPrivacyLockedUi) {
-            showToast('Não é possível editar o NIF em modo posto.', 'warning');
-            return;
-        }
         if (!agendaOcSelectedClient || !agendaOcSelectedClient.id) {
             showToast('Selecione um cliente primeiro.', 'error');
             return;
@@ -9310,7 +9393,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         var input = $id('agendaOcClientNifInput');
         if (!input) return;
-        input.value = agendaNifInputValue(agendaOcSelectedClient.nif);
+        input.value = agendaNifEditValue(agendaOcSelectedClient);
         agendaOcSetNifInlineMode(true);
         setTimeout(function() {
             agendaFocusInputCaretEnd(input);
@@ -9321,7 +9404,7 @@ document.addEventListener('DOMContentLoaded', function() {
         agendaOcSetNifInlineMode(false);
         agendaOcFillClientProfileFields(agendaOcSelectedClient);
         var nifInput = $id('agendaOcClientNifInput');
-        if (nifInput) nifInput.value = agendaNifInputValue(agendaOcSelectedClient && agendaOcSelectedClient.nif);
+        if (nifInput) nifInput.value = agendaNifEditValue(agendaOcSelectedClient);
     }
     function agendaOcSaveClientNifInline() {
         var card = $id('agendaOcClientSelectedCard');
@@ -9391,15 +9474,30 @@ document.addEventListener('DOMContentLoaded', function() {
         if (birthdayBanner) birthdayBanner.classList.add('d-none');
     }
 
-    function agendaOcApplyClientFromApi(c) {
+    function agendaOcApplyClientFromApi(c, opts) {
         if (!c) return;
+        opts = opts || {};
+        var resumeField = null;
+        if (opts.preserveNewerInlineEdit && opts.savedField
+            && agendaOcInlineField && agendaOcInlineField !== opts.savedField) {
+            resumeField = agendaOcInlineField;
+        }
         agendaOcSelectedClient = {
             id: String(c.id),
             name: c.name || '',
             phone: c.phone || '',
+            phone_for_payment: (c.phone_for_payment != null && String(c.phone_for_payment).trim() !== '')
+                ? String(c.phone_for_payment)
+                : (String(c.phone || '').indexOf('*') === -1 ? String(c.phone || '') : ''),
             nif: c.nif || '',
+            nif_for_payment: (c.nif_for_payment != null && String(c.nif_for_payment).trim() !== '')
+                ? String(c.nif_for_payment)
+                : (String(c.nif || '').indexOf('*') === -1 ? String(c.nif || '') : ''),
             formatted_phone: c.formatted_phone || '',
             email: c.email || '',
+            email_for_edit: (c.email_for_edit != null && String(c.email_for_edit).trim() !== '')
+                ? String(c.email_for_edit)
+                : (String(c.email || '').indexOf('*') === -1 ? String(c.email || '') : ''),
             avatar_url: c.avatar_url || '',
             birth_date: c.birth_date || '',
             origem: c.origem || '',
@@ -9419,7 +9517,11 @@ document.addEventListener('DOMContentLoaded', function() {
         $id('agendaOcClientSelectedName').textContent = c.name || '';
         agendaOcFillClientProfileFields(agendaOcSelectedClient);
         agendaOcSetAvatarFallback('agendaOc', c.name || '');
-        agendaOcSetClientProfileEditMode(false);
+        if (resumeField) {
+            agendaOcStartProfileInlineEdit(resumeField);
+        } else {
+            agendaOcSetClientProfileEditMode(false);
+        }
         var pl = $id('agendaOcClientProfileLink');
         if (pl) {
             if (crmPrivacyLockedUi || !canViewClientProfile) {
@@ -9453,7 +9555,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (cedit) cedit.classList.remove('d-none');
         if (ceditCancel) ceditCancel.classList.add('d-none');
         agendaOcClientBeforeEdit = null;
-        agendaOcSetClientDetailsOpen('agendaOc', false);
+        // Não fechar «ver mais dados» ao guardar um campo do perfil.
         agendaOcUpdateBirthdayBanner();
         agendaSyncClientDisplayOnCalendar(agendaOcSelectedClient);
     }
@@ -10472,6 +10574,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     agendaOcEnterClientSearchMode();
                 });
                 agendaOcBindClientDetailsToggle('agendaOc');
+                agendaOcBindClientAllergiesIcon('agendaOc');
                 var ocCancelEdit = $id('agendaOcClientCancelEditBtn');
                 if (ocCancelEdit) {
                     ocCancelEdit.addEventListener('click', function() { agendaOcCancelClientEdit(); });

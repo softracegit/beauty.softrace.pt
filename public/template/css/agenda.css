@@ -284,8 +284,31 @@
         border-left: none;
         border-radius: 0 !important;
     }
+    /* Ficha técnica + pagamento: mesmo padding horizontal da marcação (1rem) */
     .agenda-oc-clinical-layer {
+        --agenda-oc-clinical-pad: 1rem;
         box-shadow: none;
+    }
+    .agenda-oc-payment-layer {
+        --agenda-oc-payment-pad: 1rem;
+    }
+    .agenda-oc-clinical-layer__close,
+    .agenda-oc-payment-layer__close {
+        top: 1.15rem;
+        right: 1rem;
+    }
+    .agenda-oc-clinical-layer__body,
+    .agenda-oc-clinical-layer__body.csheet-modal-body {
+        padding-top: 1.15rem;
+    }
+    .agenda-oc-payment-layer .payment-pos-in-layer .modal-body {
+        padding-top: 1.15rem;
+    }
+    .agenda-oc-clinical-layer__footer {
+        padding: 0.65rem 1rem 0.85rem;
+    }
+    .agenda-oc-payment-layer .payment-pos-in-layer .modal-footer.payment-pos-modal-footer {
+        padding: 0.65rem 1rem 0.85rem !important;
     }
 }
 /* Foco no contentor ao abrir (focus trap): sem anel/outline extra do tema por cima dessa borda */
@@ -431,18 +454,17 @@
     padding: 0;
     pointer-events: none;
 }
-.agenda-marcacao-test-offcanvas--wide .agenda-oc-client-column-heading__cancel {
-    position: static;
-    transform: none;
-    pointer-events: auto;
-    flex-shrink: 0;
-    font-size: 1rem;
-    line-height: 1;
+.agenda-marcacao-test-offcanvas .agenda-oc-client-cancel-search {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
     color: #4b5563;
+    text-decoration: none;
 }
-.agenda-marcacao-test-offcanvas--wide .agenda-oc-client-column-heading__cancel:hover,
-.agenda-marcacao-test-offcanvas--wide .agenda-oc-client-column-heading__cancel:focus {
-    color: #111827;
+.agenda-marcacao-test-offcanvas .agenda-oc-client-cancel-search:hover,
+.agenda-marcacao-test-offcanvas .agenda-oc-client-cancel-search:focus {
+    color: var(--accent-color, #4f46e5);
+    text-decoration: underline;
 }
 .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client .text-body-secondary,
 .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client .agenda-oc-client-edit-btn {
@@ -561,6 +583,10 @@
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client:has(.agenda-oc-client-selected-card--panel:not(.d-none)) {
         padding-top: 0.85rem;
         padding-bottom: 0.65rem;
+    }
+    /* Picker (troca/novo cliente): descer conteúdo para não colidir com o X do offcanvas */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client:has(.agenda-oc-client-picker:not(.d-none)) {
+        padding: 3.25rem 1rem 1rem;
     }
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-shell__right {
         min-height: auto;
@@ -982,7 +1008,15 @@
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
     justify-content: flex-end;
+}
+/* Calendário CRM (append body + fixed): acima do offcanvas, sem herdar flex da linha */
+.flatpickr-calendar.crm-flatpickr-pinned,
+body > .flatpickr-calendar.open {
+    position: fixed !important;
+    z-index: 2100 !important;
 }
 .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__field--row input.flatpickr-input.agenda-oc-client-panel__inline-input,
 .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__field--row .flatpickr-input.form-control {
@@ -1172,6 +1206,9 @@
 .agenda-oc-client-choice-card--new:not(.is-expanded) {
     min-height: 10.5rem;
     justify-content: center;
+}
+.agenda-oc-client-picker > .agenda-oc-client-choice-card--new {
+    margin-bottom: 0.85rem;
 }
 .agenda-oc-client-choice-card.is-active {
     border-color: var(--bs-primary, #0d6efd);
@@ -1375,44 +1412,282 @@
     #eventDetailEditModal .event-detail-footer-save-btn {
         gap: 0.35rem;
     }
-    .agenda-marcacao-test-offcanvas .event-detail-status-select__current > span:last-child {
-        max-width: none;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .agenda-marcacao-test-offcanvas .event-detail-status-select {
-        width: 40%;
-        max-width: 11rem;
-    }
+
     .agenda-marcacao-test-offcanvas .offcanvas-header {
         padding: 0.75rem 1rem;
     }
     .agenda-marcacao-test-offcanvas .offcanvas-body {
         padding: 1rem;
     }
+    /*
+     * Padding horizontal unificado (cliente + dados da marcação).
+     * #eventDetailEditModal .agenda-oc-shell__right-body (1.75rem) ganhava em especificidade
+     * e desalinhava à esquerda face à área do cliente.
+     */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-shell__right-body,
+    #eventDetailEditModal .agenda-oc-shell__right-body,
+    #agendaMarcacaoTestOffcanvas .agenda-oc-shell__right-body {
+        padding: 1.15rem 1rem 1rem;
+    }
+    /*
+     * Cliente: mesmo padding L/R que a marcação (1rem).
+     * Espaço para o X fica só no nome (não nos campos de «Ver dados»).
+     * Picker: conteúdo abaixo do close via padding-top.
+     */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client {
+        padding: 0.65rem 1rem 0.45rem;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client:has(.agenda-oc-client-selected-card--panel:not(.d-none)) {
+        padding-top: 0.65rem;
+        padding-bottom: 0.4rem;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-split__client:has(.agenda-oc-client-picker:not(.d-none)) {
+        padding: 3.75rem 1rem 1.15rem;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-picker .agenda-oc-client-choice-card--new {
+        margin-bottom: 1.25rem;
+    }
     .agenda-marcacao-test-offcanvas-footer {
-        padding: 0.85rem 1rem 1rem;
+        padding: 0.65rem 1rem 0.85rem;
     }
 
-    #eventDetailPaymentWrap {
-        flex-wrap: wrap;
-        gap: 0.5rem;
+    /* Cliente mobile: sem avatar; nome → etiquetas → botões; sem telm no hero */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero {
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        text-align: left;
+        gap: 0.45rem;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .agenda-oc-client-card__avatar-link {
+        display: none !important;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+        gap: 0.1rem;
+        text-align: left;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__name-row {
+        justify-items: start;
+        width: 100%;
+        padding-right: 1.75rem;
+        box-sizing: border-box;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__name-row > .agenda-oc-client-name,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__name-row > .agenda-oc-client-panel__name-input {
+        padding-left: 0;
+        padding-right: 0;
+        text-align: left;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .agenda-oc-client-name {
+        text-align: left;
+        font-size: 1.0625rem;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-phone,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .agenda-oc-client-phone {
+        display: none !important;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .agenda-oc-client-panel__tags,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .agenda-oc-client-card__tags,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .uview-header-tags {
+        display: flex !important;
+        justify-content: flex-start;
+        margin-top: 0.25rem;
+        margin-bottom: 0;
         width: 100%;
     }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .client-tags-inline--profile .client-tags-inline__row,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .client-tags-inline__row {
+        justify-content: flex-start;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions {
+        flex: 0 0 auto;
+        display: inline-flex;
+        justify-content: flex-start;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin: 0.75rem 0 0;
+        padding-right: 0;
+        width: auto;
+        max-width: 100%;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 2.15rem;
+        height: 2.15rem;
+        margin: 0;
+        padding: 0 !important;
+        border-radius: 999px;
+        border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+        background: var(--bs-body-bg, #fff);
+        color: #4b5563;
+        font-size: 1.05rem;
+        line-height: 1;
+        text-decoration: none;
+        box-shadow: none;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        gap: 0.3rem;
+        width: auto;
+        min-height: 2.15rem;
+        height: auto;
+        margin: 0;
+        padding: 0.35rem 0.7rem !important;
+        border-radius: 999px;
+        border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+        background: var(--bs-body-bg, #fff);
+        color: #4b5563;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.2;
+        text-decoration: none;
+        box-shadow: none;
+        white-space: nowrap;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:hover,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .btn-link:focus,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle:hover,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions > .agenda-oc-client-panel__more-toggle:focus {
+        color: var(--accent-color, #4f46e5);
+        border-color: color-mix(in srgb, var(--accent-color, #4f46e5) 35%, var(--border-color, #ddd));
+        background: color-mix(in srgb, var(--accent-color, #4f46e5) 6%, #fff);
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__more-toggle-label {
+        display: inline !important;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero-actions .agenda-oc-client-panel__more-toggle-icon {
+        margin: 0;
+        font-size: 0.95rem;
+        transition: transform 0.15s ease;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel.is-details-open .agenda-oc-client-panel__hero-actions .agenda-oc-client-panel__more-toggle-icon {
+        transform: rotate(180deg);
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel .agenda-oc-client-panel__footer-cards {
+        margin-top: 0.55rem;
+        padding-top: 0.55rem;
+    }
+    /* Alergias vazias: só ícone no hero; preenchidas (ou a editar): painel */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-alerts-wrap:not(.has-allergies):not(.is-editing) {
+        display: none !important;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__footer-cards:not(:has(.agenda-oc-client-alerts-wrap.has-allergies)):not(:has(.agenda-oc-client-alerts-wrap.is-editing)):not(:has(.agenda-client-birthday-banner:not(.d-none))) {
+        display: none;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__details {
+        margin-top: 0.25rem;
+    }
 
+    /* Simplificar labels: Estado / Data / Hora sem label; Prestador só some para login prestador */
+    .agenda-marcacao-test-offcanvas .event-detail-status-field > .form-label {
+        display: none !important;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-field {
+        margin-top: 0;
+    }
+    .agenda-marcacao-test-offcanvas .agenda-oc-schedule-row__date > .form-label,
+    .agenda-marcacao-test-offcanvas .agenda-oc-schedule-row__time > .form-label {
+        display: none !important;
+    }
+    body.agenda-role-prestador .agenda-marcacao-test-offcanvas .agenda-oc-field--member {
+        display: none !important;
+    }
+
+    /* Rodapé: uma linha — Fatura só ícone; sem wrap em 2 linhas */
+    .event-detail-oc-footer-actions,
+    #eventDetailFooterActionsRow {
+        flex-wrap: nowrap !important;
+        gap: 0.35rem;
+        align-items: center;
+    }
+    #eventDetailPaymentWrap {
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+        width: auto;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
     #eventDetailPaymentWrap .btn,
-    #eventDetailPaymentWrap .dropdown-toggle {
+    #eventDetailPaymentWrap .dropdown-toggle,
+    #eventDetailFooterRightActions .btn {
         flex: 0 0 auto;
         min-width: 0;
     }
-
+    #eventDetailFooterRightActions {
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+        gap: 0.35rem;
+        margin-left: 0 !important;
+    }
+    .agenda-marcacao-test-offcanvas--wide .agenda-marcacao-test-offcanvas-footer .btn,
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-clinical-layer__footer .btn {
+        padding-left: 0.65rem;
+        padding-right: 0.65rem;
+    }
+    .event-detail-fatura-btn-label {
+        display: none !important;
+    }
+    #eventDetailFaturasWrap .event-detail-invoice-btn.dropdown-toggle::after,
+    .event-detail-oc-footer-actions .event-detail-invoice-btn.dropdown-toggle::after {
+        margin-left: 0.2rem;
+    }
+    #eventDetailFaturasWrap .event-detail-invoice-btn,
+    .event-detail-oc-footer-actions .event-detail-invoice-btn {
+        padding-left: 0.5rem;
+        padding-right: 0.45rem;
+    }
     #eventDetailPaymentWrap:has(#eventDetailOpenCashRegisterBtn:not(.d-none)) .event-detail-pay-btn-label--short {
         display: inline;
     }
-
     #eventDetailPaymentWrap:has(#eventDetailOpenCashRegisterBtn:not(.d-none)) .event-detail-pay-btn-label--long {
         display: none;
+    }
+
+    /* Modal alterações: botões lado a lado */
+    #eventDetailUnsavedChangesModal .modal-footer {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        justify-content: stretch;
+        align-items: stretch;
+        gap: 0.5rem;
+    }
+    #eventDetailUnsavedChangesModal .modal-footer .btn {
+        flex: 1 1 0;
+        margin: 0;
+        white-space: normal;
+        font-size: 0.8125rem;
+        line-height: 1.25;
+        padding: 0.55rem 0.5rem;
+    }
+
+    /* Cancelar / Registar falta: mesmo modal — Fechar + ação numa linha */
+    #cancelMarcacaoModal .modal-footer {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        justify-content: stretch;
+        align-items: stretch;
+        gap: 0.5rem;
+    }
+    #cancelMarcacaoModal .modal-footer .btn {
+        flex: 1 1 0;
+        margin: 0;
+        white-space: normal;
+        font-size: 0.8125rem;
+        line-height: 1.25;
+        padding: 0.55rem 0.5rem;
     }
 }
 
@@ -2498,22 +2773,28 @@ body.page-agenda .app-wrapper .container-fluid {
     display: flex;
     flex-direction: column;
 }
-@media (max-width: 991.98px) {
+@media (min-width: 768px) {
+    /* Ícone de alergias no hero = só mobile */
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-allergies-icon-btn {
+        display: none !important;
+    }
+}
+@media (max-width: 991.98px) and (min-width: 768px) {
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__more-toggle {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 0.3rem;
-        align-self: center;
         width: auto;
-        margin: 0.1rem 0 0.1rem;
-        padding: 0.15rem 0;
+        margin: 0;
+        padding: 0.15rem 0.25rem;
         border: 0;
         background: transparent;
         color: #4b5563;
         font-size: 0.75rem;
         font-weight: 500;
         line-height: 1.25;
+        text-decoration: none;
     }
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__more-toggle:hover,
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__more-toggle:focus {
@@ -2528,6 +2809,8 @@ body.page-agenda .app-wrapper .container-fluid {
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel.is-details-open .agenda-oc-client-panel__more-toggle-icon {
         transform: rotate(180deg);
     }
+}
+@media (max-width: 991.98px) {
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__more {
         display: none;
     }
@@ -5352,4 +5635,41 @@ body.modal-open .agenda-mobile-controls {
 .agenda-pending-remarcacao-card__dismiss:hover {
     background: rgba(0, 0, 0, 0.05);
     color: var(--bs-body-color, #212529);
+}
+
+/* Mobile: estado � regras no fim para vencer o ellipsis base */
+@media (max-width: 767.98px) {
+    .agenda-marcacao-test-offcanvas .event-detail-status-select-row {
+        flex-wrap: nowrap;
+        gap: 0.45rem;
+        align-items: center;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-select {
+        width: max-content;
+        min-width: 11.75rem;
+        max-width: calc(100% - 5rem);
+        flex: 0 1 auto;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-select__toggle.form-select {
+        width: max-content;
+        min-width: 11.75rem;
+        max-width: 100%;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-select-row .event-detail-marcacao-source-badge {
+        flex: 0 1 auto;
+        max-width: 40%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-select__current {
+        overflow: visible;
+        max-width: none;
+    }
+    .agenda-marcacao-test-offcanvas .event-detail-status-select__current > span:last-child {
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap;
+    }
 }

@@ -56,11 +56,6 @@
         <form id="agendaMarcacaoTestForm" class="agenda-oc-test-form agenda-oc-shell" autocomplete="off" novalidate>
             <div class="agenda-oc-shell__grid">
                 <div class="agenda-oc-split__client">
-                    <div class="agenda-oc-client-column-heading">
-                        <button type="button" class="btn btn-link p-1 lh-1 text-body-secondary text-decoration-none agenda-oc-client-edit-btn agenda-oc-client-column-heading__cancel d-none" id="agendaOcClientCancelEditBtn" title="Cancelar alteração de cliente" aria-label="Cancelar alteração de cliente">
-                            <i class="ph ph-x" aria-hidden="true"></i>
-                        </button>
-                    </div>
                     @include('agenda.partials.oc-client-picker', ['prefix' => 'agendaOc'])
                     @include('agenda.partials.oc-client-selected-panel', ['prefix' => 'agendaOc'])
                 </div>
@@ -85,13 +80,13 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="agenda-oc-field">
+                        <div class="agenda-oc-field agenda-oc-field--member">
                             <label class="form-label fw-semibold" for="agendaOcMember">Prestador(a) do serviço</label>
                             <select id="agendaOcMember" class="form-select form-select-sm">
                                 <option value="">Selecionar</option>
                             </select>
                         </div>
-                        <div class="agenda-oc-field">
+                        <div class="agenda-oc-field agenda-oc-field--services">
                             <div class="d-flex align-items-center justify-content-between gap-2 mb-1 agenda-oc-services-head">
                                 <label class="form-label fw-semibold mb-0" for="agendaOcService">Serviços</label>
                                 <div id="agendaOcAddMoreServicesWrap" class="d-none flex-shrink-0">
@@ -391,11 +386,6 @@
             <input type="hidden" id="eventDetailEditEnd" name="end_at">
             <div class="agenda-oc-shell__grid" id="eventDetailOcMarcacaoSection">
                 <div class="agenda-oc-split__client">
-                    <div class="agenda-oc-client-column-heading">
-                        <button type="button" class="btn btn-link p-1 lh-1 text-body-secondary text-decoration-none agenda-oc-client-edit-btn agenda-oc-client-column-heading__cancel d-none" id="eventDetailOcClientCancelEditBtn" title="Cancelar alteração de cliente" aria-label="Cancelar alteração de cliente">
-                            <i class="ph ph-x" aria-hidden="true"></i>
-                        </button>
-                    </div>
                     @include('agenda.partials.oc-client-picker', ['prefix' => 'eventDetailOc'])
                     @include('agenda.partials.oc-client-selected-panel', ['prefix' => 'eventDetailOc'])
                 </div>
@@ -426,13 +416,13 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="agenda-oc-field">
+                            <div class="agenda-oc-field agenda-oc-field--member">
                                 <label class="form-label fw-semibold" for="eventDetailOcMember">Prestador(a) do serviço</label>
                                 <select id="eventDetailOcMember" class="form-select form-select-sm">
                                     <option value="">Selecionar</option>
                                 </select>
                             </div>
-                            <div class="agenda-oc-field">
+                            <div class="agenda-oc-field agenda-oc-field--services">
                                 <div class="d-flex align-items-center justify-content-between gap-2 mb-1 agenda-oc-services-head">
                                     <label class="form-label fw-semibold mb-0" for="eventDetailOcService">Serviços</label>
                                     <div id="eventDetailOcAddMoreServicesWrap" class="d-none flex-shrink-0">

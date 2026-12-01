@@ -19,6 +19,9 @@
                     <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text" role="button" tabindex="0" title="Clique para editar">…</strong>
                     <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" autocomplete="name" placeholder="Nome e apelido" aria-label="Nome do cliente">
                 </div>
+                <div class="uview-header-tags agenda-oc-client-card__tags agenda-oc-client-panel__tags">
+                    <span id="{{ $pfx }}ClientTagsMount" class="agenda-oc-client-tags-mount"></span>
+                </div>
                 {{-- Visível em mobile (dados colapsados); oculto em desktop (está na lista de dados) --}}
                 <div id="{{ $pfx }}ClientHeroPhone" class="agenda-oc-client-phone agenda-oc-client-panel__hero-phone">…</div>
                 <div class="agenda-oc-client-panel__hero-actions" role="group" aria-label="Ações do cliente">
@@ -28,25 +31,26 @@
                     <button type="button" class="btn btn-link p-0 lh-1 text-body-secondary agenda-oc-client-change-btn" id="{{ $pfx }}ClientEditBtn" title="Alterar cliente" aria-label="Alterar cliente">
                         <i class="ph ph-arrows-left-right" aria-hidden="true"></i>
                     </button>
-                </div>
-                <div class="uview-header-tags agenda-oc-client-card__tags agenda-oc-client-panel__tags">
-                    <span id="{{ $pfx }}ClientTagsMount" class="agenda-oc-client-tags-mount"></span>
+                    <button type="button" class="btn btn-link p-0 lh-1 text-body-secondary agenda-oc-client-allergies-icon-btn d-none" id="{{ $pfx }}ClientAllergiesIconBtn" title="Alergias ou contraindicações" aria-label="Alergias ou contraindicações">
+                        <i class="ph ph-warning-circle" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-link p-0 lh-1 text-body-secondary agenda-oc-client-panel__more-toggle"
+                        id="{{ $pfx }}ClientDetailsToggle"
+                        aria-expanded="false"
+                        aria-controls="{{ $pfx }}ClientProfileView"
+                        title="Ver dados"
+                        aria-label="Ver dados"
+                    >
+                        <span class="agenda-oc-client-panel__more-toggle-label">Ver dados</span>
+                        <i class="ph ph-caret-down agenda-oc-client-panel__more-toggle-icon" aria-hidden="true"></i>
+                    </button>
                 </div>
             </div>
         </div>
 
         <div class="agenda-oc-client-panel__details" id="{{ $pfx }}ClientDetails">
-            <button
-                type="button"
-                class="agenda-oc-client-panel__more-toggle"
-                id="{{ $pfx }}ClientDetailsToggle"
-                aria-expanded="false"
-                aria-controls="{{ $pfx }}ClientProfileView"
-            >
-                <span class="agenda-oc-client-panel__more-toggle-label">Ver mais dados</span>
-                <i class="ph ph-caret-down agenda-oc-client-panel__more-toggle-icon" aria-hidden="true"></i>
-            </button>
-
             <div class="agenda-oc-client-panel__fields agenda-oc-client-panel__more" id="{{ $pfx }}ClientProfileView">
                     <div class="agenda-oc-client-panel__field agenda-oc-client-panel__field--row" id="{{ $pfx }}ClientPhoneViewField" data-profile-field="phone">
                         <div class="form-label agenda-oc-client-panel__label">Telemóvel</div>
