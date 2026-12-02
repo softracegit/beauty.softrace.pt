@@ -81,5 +81,14 @@ class MarcacoesCanalTest extends TestCase
         $this->assertSame(['agenda' => 0, 'booking' => 1, 'total' => 1, 'pct_agenda' => 0, 'pct_booking' => 100], $canal['amanha']);
         $this->assertSame(6, $canal['mes']['total']);
         $this->assertSame(3, $canal['mes']['booking']);
+
+        // Outros períodos: meses anteriores e anos completos.
+        $outros = $response->viewData('canalOutrosPeriodos');
+        $this->assertSame('Outubro 2026', $outros['m-2026-10']);
+        $this->assertArrayHasKey('m-2025-11', $outros);
+        $this->assertSame('Ano 2026', $outros['ano-2026']);
+        $this->assertSame(6, $canal['ano-2026']['total']);
+        $this->assertSame(0, $canal['ano-2025']['total']);
+        $this->assertSame(0, $canal['m-2026-10']['total']);
     }
 }

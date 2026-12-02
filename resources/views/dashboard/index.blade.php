@@ -36,6 +36,14 @@
     .dash-canal-panel[hidden] {
         display: none !important;
     }
+    .form-select.dash-canal-select {
+        width: auto;
+        min-width: 11rem;
+    }
+    .form-select.dash-canal-select.is-active {
+        border-color: var(--primary-color, #4f6bed);
+        font-weight: 600;
+    }
     .progress .progress-bar.dash-canal-bar-agenda {
         background-color: var(--primary-color, #4f6bed);
     }
@@ -181,15 +189,40 @@
 <div class="card mb-4">
     <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <h5 class="card-title mb-0">Agenda vs Booking</h5>
-        <div class="dash-chart-tabs" id="dashCanalTabs" role="tablist">
-            <button type="button" class="dash-chart-tab active" data-canal-period="hoje" aria-selected="true">Hoje</button>
-            <button type="button" class="dash-chart-tab" data-canal-period="amanha" aria-selected="false">Amanhã</button>
-            <button type="button" class="dash-chart-tab" data-canal-period="semana" aria-selected="false">Semana</button>
-            <button type="button" class="dash-chart-tab" data-canal-period="mes" aria-selected="false">Mês</button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="dash-chart-tabs" id="dashCanalTabs" role="tablist">
+                <button type="button" class="dash-chart-tab active" data-canal-period="hoje" aria-selected="true">Hoje</button>
+                <button type="button" class="dash-chart-tab" data-canal-period="amanha" aria-selected="false">Amanhã</button>
+                <button type="button" class="dash-chart-tab" data-canal-period="semana" aria-selected="false">Semana</button>
+                <button type="button" class="dash-chart-tab" data-canal-period="mes" aria-selected="false">Mês</button>
+            </div>
+            @if (!empty($canalOutrosPeriodos))
+                <select class="form-select form-select-sm dash-canal-select" id="dashCanalOutro" aria-label="Outro período">
+                    <option value="">Outro período…</option>
+                    <optgroup label="Ano todo">
+                        @foreach ($canalOutrosPeriodos as $key => $label)
+                            @if (str_starts_with($key, 'ano-'))
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endif
+                        @endforeach
+                    </optgroup>
+                    <optgroup label="Meses anteriores">
+                        @foreach ($canalOutrosPeriodos as $key => $label)
+                            @if (str_starts_with($key, 'm-'))
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endif
+                        @endforeach
+                    </optgroup>
+                </select>
+            @endif
         </div>
     </div>
     <div class="card-body">
-        @foreach (['hoje' => 'Hoje', 'amanha' => 'Amanhã', 'semana' => 'Esta semana', 'mes' => 'Este mês'] as $periodKey => $periodLabel)
+        @php
+            $canalPeriodos = ['hoje' => 'Hoje', 'amanha' => 'Amanhã', 'semana' => 'Esta semana', 'mes' => 'Este mês'] + ($canalOutrosPeriodos ?? []);
+        @endphp
+        @foreach ($canalPeriodos as $periodKey => $periodLabel)
+            @continue(!isset($canalPorPeriodo[$periodKey]))
             @php $c = $canalPorPeriodo[$periodKey]; @endphp
             <div class="dash-canal-panel" data-canal-panel="{{ $periodKey }}" @if($periodKey !== 'hoje') hidden @endif>
                 <div class="d-flex gap-4 flex-wrap align-items-center">
@@ -537,22 +570,42 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     var canalTabs = document.getElementById('dashCanalTabs');
+    var canalOutro = document.getElementById('dashCanalOutro');
+    function showCanalPeriod(period) {
+        document.querySelectorAll('[data-canal-panel]').forEach(function(panel) {
+            if (panel.getAttribute('data-canal-panel') === period) {
+                panel.removeAttribute('hidden');
+            } else {
+                panel.setAttribute('hidden', '');
+            }
+        });
+    }
     if (canalTabs) {
         canalTabs.querySelectorAll('[data-canal-period]').forEach(function(tab) {
             tab.addEventListener('click', function() {
-                var period = this.getAttribute('data-canal-period');
                 canalTabs.querySelectorAll('[data-canal-period]').forEach(function(t) {
                     t.classList.toggle('active', t === tab);
                     t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
                 });
-                document.querySelectorAll('[data-canal-panel]').forEach(function(panel) {
-                    if (panel.getAttribute('data-canal-panel') === period) {
-                        panel.removeAttribute('hidden');
-                    } else {
-                        panel.setAttribute('hidden', '');
-                    }
-                });
+                if (canalOutro) {
+                    canalOutro.value = '';
+                    canalOutro.classList.remove('is-active');
+                }
+                showCanalPeriod(this.getAttribute('data-canal-period'));
             });
+        });
+    }
+    if (canalOutro) {
+        canalOutro.addEventListener('change', function() {
+            if (!this.value) return;
+            if (canalTabs) {
+                canalTabs.querySelectorAll('[data-canal-period]').forEach(function(t) {
+                    t.classList.remove('active');
+                    t.setAttribute('aria-selected', 'false');
+                });
+            }
+            this.classList.add('is-active');
+            showCanalPeriod(this.value);
         });
     }
 

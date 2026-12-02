@@ -485,6 +485,20 @@ class DashboardController extends Controller
             'semana' => $this->marcacoesCanalEntre($startOfWeek, $endOfWeek, $storeIds),
             'mes' => $this->marcacoesCanalEntre($startOfMonth, $endOfMonth, $storeIds),
         ];
+        // Outros períodos (menu do cartão): os 12 meses anteriores e os anos completos.
+        $canalOutrosPeriodos = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $mStart = $startOfMonth->copy()->subMonthsNoOverflow($i)->startOfMonth();
+            $key = 'm-'.$mStart->format('Y-m');
+            $canalOutrosPeriodos[$key] = mb_convert_case($mStart->copy()->locale('pt_PT')->translatedFormat('F Y'), MB_CASE_TITLE, 'UTF-8');
+            $canalPorPeriodo[$key] = $this->marcacoesCanalEntre($mStart, $mStart->copy()->endOfMonth()->endOfDay(), $storeIds);
+        }
+        foreach ([$today->year, $today->year - 1] as $year) {
+            $yStart = $today->copy()->setDate($year, 1, 1)->startOfDay();
+            $key = 'ano-'.$year;
+            $canalOutrosPeriodos[$key] = 'Ano '.$year;
+            $canalPorPeriodo[$key] = $this->marcacoesCanalEntre($yStart, $yStart->copy()->endOfYear()->endOfDay(), $storeIds);
+        }
 
         $receitaHoje = $this->receitaMarcacoesEntre($today, $endOfToday);
         $receitaEstaSemana = $this->receitaMarcacoesEntre($startOfWeek, $endOfWeek);
@@ -583,6 +597,7 @@ class DashboardController extends Controller
             'variacaoMarcacoes',
             'confirmacaoPorPeriodo',
             'canalPorPeriodo',
+            'canalOutrosPeriodos',
             'receitaHoje',
             'receitaEstaSemana',
             'receitaEsteMes',
