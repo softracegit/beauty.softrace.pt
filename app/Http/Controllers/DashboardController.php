@@ -618,7 +618,8 @@ class DashboardController extends Controller
 
     /**
      * Agenda vs Booking online no período (exclui canceladas e anuladas).
-     * Booking = origem "online" ou ligada a uma reserva do booking (mesma regra de CalendarEvent::resolvedMarcacaoSource()).
+     * Booking = origem "online" ou, sem origem gravada, ligada a uma reserva do booking
+     * (mesma regra de CalendarEvent::resolvedMarcacaoSource() e do Year Recap).
      *
      * @param  list<int>  $storeIds
      * @return array{agenda: int, booking: int, total: int, pct_agenda: int, pct_booking: int}
@@ -638,10 +639,17 @@ class DashboardController extends Controller
             ->whereBetween('start_at', [$startUtc, $endUtc])
             ->selectRaw(
                 'COUNT(*) as total,
-                 SUM(CASE WHEN marcacao_source = ?
-                     OR EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id)
-                     THEN 1 ELSE 0 END) as booking',
-                [ActivityLogMarcacaoOrigin::ONLINE]
+                 SUM(CASE
+                     WHEN marcacao_source = ? THEN 1
+                     WHEN marcacao_source IN (?, ?, ?) THEN 0
+                     WHEN EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) THEN 1
+                     ELSE 0 END) as booking',
+                [
+                    ActivityLogMarcacaoOrigin::ONLINE,
+                    ActivityLogMarcacaoOrigin::AGENDA,
+                    ActivityLogMarcacaoOrigin::IMPORT,
+                    ActivityLogMarcacaoOrigin::SISTEMA,
+                ]
             )
             ->first();
 

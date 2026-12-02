@@ -39,7 +39,7 @@ class YearRecapBuilder
     ];
 
     /** Versão da estrutura em cache: subir quando os slides mudam. */
-    private const CACHE_VERSION = 4;
+    private const CACHE_VERSION = 5;
 
     /**
      * @return array{year: int, store_name: string, audience: string, is_partial_year: bool, slides: list<array<string, mixed>>}

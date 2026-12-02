@@ -39,6 +39,9 @@ final class RecapData
 
             return $this->eventsQuery($this->ctx->startUtc(), $this->ctx->endUtc())
                 ->select(['id', 'start_at', 'end_at', 'client_id', 'user_id', 'marcacao_source'])
+                // Mesma regra do CRM (CalendarEvent::resolvedMarcacaoSource): sem origem gravada,
+                // uma reserva do booking ligada à marcação conta como online.
+                ->selectRaw('EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) as has_booking')
                 ->orderBy('start_at')
                 ->get()
                 ->map(function (object $row) use ($tz): object {
@@ -56,10 +59,21 @@ final class RecapData
                         'minutes' => $minutes,
                         'client_id' => $row->client_id !== null ? (int) $row->client_id : null,
                         'user_id' => $row->user_id !== null ? (int) $row->user_id : null,
-                        'online' => $row->marcacao_source === 'online',
+                        'online' => self::isOnline($row->marcacao_source, (bool) $row->has_booking),
                     ];
                 });
         });
+    }
+
+    /** Origem online, como em CalendarEvent::resolvedMarcacaoSource(). */
+    public static function isOnline(?string $source, bool $hasBooking): bool
+    {
+        $normalized = CalendarEvent::normalizeMarcacaoSource($source);
+        if ($normalized !== null) {
+            return $normalized === \App\Support\ActivityLogMarcacaoOrigin::ONLINE;
+        }
+
+        return $hasBooking;
     }
 
     public function previousYearCount(): int

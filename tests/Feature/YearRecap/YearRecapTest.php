@@ -395,4 +395,14 @@ class YearRecapTest extends TestCase
         $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
         $this->assertSame(15, $slides['canais']['split'][1]['pct']);
     }
+    public function test_origem_online_segue_a_regra_do_crm(): void
+    {
+        $online = [\App\Services\YearRecap\RecapData::class, 'isOnline'];
+        $this->assertTrue($online('online', false));
+        $this->assertTrue($online(null, true));   // sem origem gravada, mas com reserva do booking
+        $this->assertTrue($online('', true));
+        $this->assertFalse($online(null, false));
+        $this->assertFalse($online('agenda', true));
+        $this->assertFalse($online('import', false)); // importadas (Zappy) contam como agenda
+    }
 }
