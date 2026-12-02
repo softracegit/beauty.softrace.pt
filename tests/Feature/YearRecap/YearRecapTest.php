@@ -313,4 +313,65 @@ class YearRecapTest extends TestCase
             ->assertSee('Faturação do ano')
             ->assertSee('SMS enviadas');
     }
+    public function test_aviso_de_novidade_aparece_uma_vez_e_o_menu_fica(): void
+    {
+        $fx = $this->fixture();
+        config(['year-recap.announce_year' => 2026]);
+        $session = [SetCurrentStore::SESSION_KEY => $fx['store']->id];
+
+        // 1.ª visita a qualquer página do CRM: aviso + ícone no menu.
+        $this->actingAs($fx['ana'])->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('id="yearRecapAnnouncement"', false)
+            ->assertSee('O teu ano em revista')
+            ->assertSee('iconbar-item--recap', false);
+
+        // O aviso foi mostrado: o browser avisa o servidor.
+        $this->actingAs($fx['ana'])->withSession($session)
+            ->post(route('year-recap.seen'))
+            ->assertNoContent();
+        $this->assertSame(2026, (int) $fx['ana']->fresh()->year_recap_seen_year);
+
+        // Não volta a aparecer; o ícone continua no menu.
+        $this->actingAs($fx['ana']->fresh())->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('id="yearRecapAnnouncement"', false)
+            ->assertSee('iconbar-item--recap', false);
+
+        // Quem abre o recap pelo menu também já não vê o aviso.
+        $this->actingAs($fx['admin'])->withSession($session)->get(route('year-recap.show'))->assertOk();
+        $this->assertSame(2026, (int) $fx['admin']->fresh()->year_recap_seen_year);
+
+        // Desligado na config (0): sem aviso e sem ícone no menu.
+        config(['year-recap.announce_year' => 0]);
+        $this->actingAs($fx['sara'])->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('id="yearRecapAnnouncement"', false)
+            ->assertDontSee('iconbar-item--recap', false);
+    }
+    public function test_crm_bloqueado_esconde_e_bloqueia_o_year_recap(): void
+    {
+        $fx = $this->fixture();
+        config(['year-recap.announce_year' => 2026]);
+        \App\Models\CrmSetting::setPrivacyLockPinHash(Hash::make('1234'), $fx['store']->id);
+        $locked = [SetCurrentStore::SESSION_KEY => $fx['store']->id, 'crm_privacy_locked' => true];
+
+        // Ex.: uma técnica na receção com o CRM bloqueado.
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->get(route('year-recap.show'))
+            ->assertRedirect(route('agenda.index'));
+
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->postJson(route('year-recap.seen'))
+            ->assertForbidden();
+
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('iconbar-item--recap', false)
+            ->assertDontSee('id="yearRecapAnnouncement"', false);
+    }
 }

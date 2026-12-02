@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Services\YearRecap\YearRecapBuilder;
 use App\Support\CurrentStore;
+use App\Support\YearRecapAnnouncement;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 /**
@@ -40,6 +42,9 @@ class YearRecapController extends Controller
             return view('year-recap.index', compact('recap'));
         }
 
+        // Quem abre o recap já não precisa do aviso de novidade.
+        YearRecapAnnouncement::markSeen($user);
+
         $recap = $builder->build(
             viewer: $user,
             storeId: (int) $store->id,
@@ -51,6 +56,14 @@ class YearRecapController extends Controller
         $recap['is_demo'] = false;
 
         return view('year-recap.index', compact('recap'));
+    }
+
+    /** O aviso de novidade foi mostrado: não volta a aparecer. */
+    public function seen(Request $request): Response
+    {
+        YearRecapAnnouncement::markSeen($request->user());
+
+        return response()->noContent();
     }
 
     /** Dados de demonstração (protótipo original). */

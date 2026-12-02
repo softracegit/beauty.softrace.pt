@@ -209,6 +209,9 @@
       <button type="button" class="yr__icon-btn" data-yr-pause aria-label="Pausar" title="Pausar">
         <i class="ph-duotone ph-pause" data-yr-pause-icon aria-hidden="true"></i>
       </button>
+      <button type="button" class="yr__icon-btn" data-yr-share aria-label="Partilhar este slide" title="Partilhar este slide">
+        <i class="ph-duotone ph-export" aria-hidden="true"></i>
+      </button>
     </div>
     <div class="yr__nav-btns">
       <button type="button" class="yr__nav-btn" data-yr-prev aria-label="Anterior" disabled>
@@ -217,6 +220,33 @@
       <button type="button" class="yr__nav-btn" data-yr-next aria-label="Seguinte">
         <i class="ph-duotone ph-arrow-right" aria-hidden="true"></i>
       </button>
+    </div>
+  </div>
+
+  {{-- Assinatura que só aparece na imagem partilhada --}}
+  <div class="yr__stamp" aria-hidden="true">Year Recap {{ $recap['year'] }} · {{ $recap['store_name'] }}</div>
+
+  {{-- Partilhar o slide: pré-visualização da imagem + Partilhar / Guardar --}}
+  <div class="yr__share" data-yr-share-sheet hidden>
+    <div class="yr__share-backdrop" data-yr-share-close></div>
+    <div class="yr__share-panel" role="dialog" aria-modal="true" aria-label="Partilhar este slide">
+      <div class="yr__share-preview">
+        <div class="yr__share-loading" data-yr-share-loading>
+          <span class="yr__share-spinner" aria-hidden="true"></span>
+          A criar a imagem…
+        </div>
+        <img alt="Imagem do slide para partilhar" data-yr-share-img hidden>
+      </div>
+      <p class="yr__share-error" data-yr-share-error hidden>Não foi possível criar a imagem. Tenta outra vez.</p>
+      <div class="yr__share-actions">
+        <button type="button" class="yr__btn yr__btn--primary" data-yr-share-native hidden>
+          <i class="ph-duotone ph-share-network" aria-hidden="true"></i> Partilhar
+        </button>
+        <a class="yr__btn yr__btn--ghost" data-yr-share-download hidden download>
+          <i class="ph-duotone ph-download-simple" aria-hidden="true"></i> Guardar imagem
+        </a>
+        <button type="button" class="yr__share-cancel" data-yr-share-close>Fechar</button>
+      </div>
     </div>
   </div>
 </div>
@@ -230,4 +260,6 @@
 <script src="{{ asset('template/js/year-recap-bombom.js') }}?v={{ filemtime(public_path('template/js/year-recap-bombom.js')) }}"></script>
 @endif
 <script src="{{ asset('template/js/year-recap.js') }}?v={{ filemtime(public_path('template/js/year-recap.js')) }}"></script>
+<script src="{{ asset('template/vendor/modern-screenshot/modern-screenshot.min.js') }}?v={{ filemtime(public_path('template/vendor/modern-screenshot/modern-screenshot.min.js')) }}" defer></script>
+<script src="{{ asset('template/js/year-recap-share.js') }}?v={{ filemtime(public_path('template/js/year-recap-share.js')) }}" defer></script>
 @endsection

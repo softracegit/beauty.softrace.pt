@@ -81,6 +81,14 @@
           </a>
         </li>
         @endif
+        @if(!$crmPrivacyLocked && \App\Support\YearRecapAnnouncement::showInMenu($navUser))
+        @php($recapYear = \App\Support\YearRecapAnnouncement::year())
+        <li>
+          <a href="{{ route('year-recap.show', ['year' => $recapYear]) }}" class="iconbar-item iconbar-item--recap {{ request()->routeIs('year-recap.*') ? 'active' : '' }}" data-navigate-on-click data-bs-toggle="tooltip" data-bs-placement="right" data-bs-title="Year Recap {{ $recapYear }}" aria-label="Year Recap {{ $recapYear }}">
+            <i class="ph ph-confetti"></i>
+          </a>
+        </li>
+        @endif
       </ul>
     </nav>
 

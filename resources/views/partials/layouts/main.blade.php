@@ -12,6 +12,7 @@
 
   @yield('css')
   @include('partials.head-css')
+  <link href="{{ asset('template/css/year-recap-announcement.css') }}?v={{ file_exists(public_path('template/css/year-recap-announcement.css')) ? filemtime(public_path('template/css/year-recap-announcement.css')) : time() }}" rel="stylesheet">
 </head>
 
 @php
@@ -42,6 +43,9 @@
   <script src="{{ asset('template/js/crm-notifications.js') }}?v={{ file_exists(public_path('template/js/crm-notifications.js')) ? filemtime(public_path('template/js/crm-notifications.js')) : time() }}"></script>
   <script src="{{ asset('template/js/crm-flatpickr.js') }}?v={{ file_exists(public_path('template/js/crm-flatpickr.js')) ? filemtime(public_path('template/js/crm-flatpickr.js')) : time() }}"></script>
   @include('partials.toast-container')
+  @if(!$crmPrivacyLocked && \App\Support\YearRecapAnnouncement::shouldShow(auth()->user()))
+    @include('partials.year-recap-announcement')
+  @endif
   @if(!empty($cashRegisterCanManage))
     @include('partials.cash-register-modals')
     <script>

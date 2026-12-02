@@ -242,6 +242,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
 
     // Year Recap (dados reais por perfil; ?demo=1 para os dados de demonstração)
     Route::get('/year-recap', [YearRecapController::class, 'show'])->name('year-recap.show');
+    Route::post('/year-recap/aviso-visto', [YearRecapController::class, 'seen'])->name('year-recap.seen');
 
     Route::get('/activity', [ActivityLogController::class, 'index'])->name('activity.index');
     Route::get('/activity/navegacao', [ActivityLogController::class, 'navigation'])->name('activity.navigation');

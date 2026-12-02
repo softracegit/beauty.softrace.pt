@@ -13,6 +13,10 @@
 
 return [
 
+    // Ano anunciado no aviso "novidade" (aparece uma vez a cada utilizador) e no ícone do menu.
+    // 0 desliga o aviso e esconde o ícone (o endereço /year-recap continua a abrir, para testes).
+    'announce_year' => (int) env('YEAR_RECAP_ANNOUNCE_YEAR', 2026),
+
     // Minutos em cache para o ano corrente. Anos fechados ficam 30 dias.
     'cache_minutes' => (int) env('YEAR_RECAP_CACHE_MINUTES', 60),
 

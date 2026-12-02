@@ -24,6 +24,14 @@
   var paused = false;
   var busy = false;
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Modo captura (iframe que gera a imagem de um slide para partilhar): #yr-capture=N
+  var captureMatch = /[#&]yr-capture=(\d+)/.exec(window.location.hash);
+  var captureMode = !!captureMatch;
+  if (captureMode) {
+    root.classList.add('is-capture-mode', 'is-capturing');
+    paused = true;
+    reduced = true;
+  }
   // Só o Gloss tem fundo por slide (data-bg) e transição em overlay (.yr__morph)
   var hasBg = isGloss;
   var useMorph = hasBg && !reduced;
@@ -38,6 +46,82 @@
     if (i === slides.length - 1) return 'plum';
     return morphColors[(i - 1) % morphColors.length];
   }
+
+  /* ---- Confetti no último slide ---- */
+  var confettiColors = ['#ff4f8b', '#b9a2ff', '#9fe8cf', '#ffe08a', '#ff9dbb', '#7a5cff', '#ff7a3d'];
+
+  function confetti() {
+    if (reduced || captureMode) return;
+    var canvas = document.createElement('canvas');
+    canvas.className = 'yr__confetti';
+    canvas.setAttribute('aria-hidden', 'true');
+    root.appendChild(canvas);
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = root.clientWidth;
+    var h = root.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.scale(dpr, dpr);
+
+    var pieces = [];
+    var count = Math.min(160, Math.round(w / 5));
+    for (var i = 0; i < count; i++) {
+      var fromLeft = i % 2 === 0;
+      pieces.push({
+        x: fromLeft ? -10 : w + 10,
+        y: h * (0.55 + Math.random() * 0.35),
+        vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 7) * (w / 400),
+        vy: -(9 + Math.random() * 9) * Math.min(1.4, h / 700),
+        size: 6 + Math.random() * 6,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.35,
+        color: confettiColors[i % confettiColors.length],
+        round: Math.random() < 0.35,
+        delay: Math.random() * 18
+      });
+    }
+
+    var frame = 0;
+    var maxFrames = 230;
+    function tick() {
+      frame++;
+      ctx.clearRect(0, 0, w, h);
+      pieces.forEach(function (p) {
+        if (frame < p.delay) return;
+        p.vy += 0.28;
+        p.vx *= 0.985;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        var fade = frame > maxFrames - 40 ? Math.max(0, (maxFrames - frame) / 40) : 1;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        if (p.round) {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size / 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        }
+        ctx.restore();
+      });
+      if (frame < maxFrames) {
+        window.requestAnimationFrame(tick);
+      } else if (canvas.parentNode) {
+        canvas.parentNode.removeChild(canvas);
+      }
+    }
+    window.requestAnimationFrame(tick);
+  }
+
+  root.addEventListener('yr:shown', function (e) {
+    if (e.detail && e.detail.index === slides.length - 1) confetti();
+  });
 
   function emit(name, i) {
     var ev;
@@ -251,10 +335,21 @@
 
   document.addEventListener('keydown', onKey);
 
+  // API mínima para outros scripts (partilhar)
+  root.yrRecap = {
+    index: function () { return index; },
+    count: function () { return slides.length; },
+    pause: function () { if (!paused) setPaused(true); },
+    isPaused: function () { return paused; },
+    isBusy: function () { return busy; },
+    captureMode: captureMode
+  };
+
   syncPauseUi();
+  var startIndex = captureMode ? Math.max(0, Math.min(slides.length - 1, parseInt(captureMatch[1], 10) || 0)) : 0;
   if (hasBg) {
-    root.setAttribute('data-bg', bgFor(0));
+    root.setAttribute('data-bg', bgFor(startIndex));
   }
-  setActive(0, { keepTimer: true, instant: true, force: true });
-  restartAuto();
+  setActive(startIndex, { keepTimer: true, instant: true, force: true });
+  if (!captureMode) restartAuto();
 })();
