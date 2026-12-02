@@ -648,12 +648,13 @@ body.page-year-recap .main-content {
   display: none;
 }
 
-/* Na fotografia: sem botões nem barra de progresso, com a assinatura em baixo */
+/* Na fotografia: sem botões (nem os do slide: Começar, Ver de novo…) nem barra de progresso, com a assinatura em baixo */
 .yr.is-capturing .yr__chrome,
 .yr.is-capturing .yr__progress,
 .yr.is-capturing .yr__nav,
 .yr.is-capturing .yr__hit,
-.yr.is-capturing .yr__morph {
+.yr.is-capturing .yr__morph,
+.yr.is-capturing .yr__actions-inline {
   display: none !important;
 }
 
