@@ -436,6 +436,9 @@
 
   .yr.yr--scrap .yr__template-switch { gap: 0.1rem; }
 
+  /* O autocolante de cima desce um pouco para não tocar no botão Sair */
+  .yr--scrap .yr__fx-blob--a { top: 6.8rem; }
+
   .yr.yr--scrap .yr__template-switch a { font-size: 0.55rem; letter-spacing: 0; padding: 0.28rem 0.34rem; }
 }
 

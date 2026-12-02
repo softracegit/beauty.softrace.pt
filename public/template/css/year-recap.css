@@ -635,3 +635,24 @@ body.page-year-recap .main-content {
   background: rgba(246, 241, 234, 0.18);
   color: var(--yr-paper);
 }
+
+/* ---- Botões dentro dos slides (Começar, Ver de novo, …) ----
+   As zonas de toque laterais (.yr__hit) cobrem o ecrã; o cartão fica por cima delas mas
+   deixa passar os toques (pointer-events: none), exceto nos botões e links. */
+
+.yr__slide.is-active .yr__card {
+  position: relative;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.yr__slide.is-active .yr__card a,
+.yr__slide.is-active .yr__card button {
+  pointer-events: auto;
+}
+
+/* Sair alinhado com a linha dos temas (no telemóvel os temas ficam na 2.ª linha) */
+.yr__chrome > .yr__close {
+  align-self: flex-end;
+  flex-shrink: 0;
+}
