@@ -203,6 +203,45 @@ class YearRecapTest extends TestCase
         $this->assertStringNotContainsString('1 425', json_encode($recap, JSON_UNESCAPED_UNICODE)); // total da loja
     }
 
+    public function test_prestadora_que_mudou_de_loja_ve_o_ano_inteiro_nas_duas_lojas(): void
+    {
+        $fx = $this->fixture();
+        $ana = $fx['ana'];
+
+        // A Ana passou da loja 1 para a loja 2: 5 marcações novas lá (cliente e serviço da loja 2).
+        $loja2 = Store::query()->create(['organization_id' => $fx['org']->id, 'name' => 'Studio Porto', 'slug' => 'studio-porto']);
+        $ana->stores()->sync([$fx['store']->id, $loja2->id]);
+        // Cada utilizador tem um só registo de agenda (agents.user_id é único): muda de loja.
+        Agent::query()->withoutGlobalScopes()->where('user_id', $ana->id)->update(['store_id' => $loja2->id]);
+        $cat = Category::query()->create(['store_id' => $loja2->id, 'name' => 'Unhas', 'sort_order' => 1]);
+        $gel2 = Service::query()->create([
+            'store_id' => $loja2->id, 'category_id' => $cat->id, 'name' => 'Verniz Gel',
+            'duration' => 60, 'price' => 30, 'online_price' => 30, 'sort_order' => 1,
+        ]);
+        $cliente2 = Client::query()->create(['store_id' => $loja2->id, 'name' => 'Cliente Porto', 'type' => Client::TYPE_POTENCIAL_CLIENTE]);
+        for ($i = 0; $i < 5; $i++) {
+            $start = Carbon::parse('2026-10-20 10:00', 'Europe/Lisbon')->addDays($i)->utc();
+            $this->marcacao($loja2, $ana, $cliente2, $gel2, $start, 60, 30.0, 'agenda', $fx['admin']);
+        }
+
+        // Vista a partir da loja 2: conta as 30 da loja 1 + as 5 da loja 2.
+        $slides = $this->slidesById($this->recapFor($ana, $loja2));
+        $this->assertSame('35', $slides['marcacoes']['value']);
+        $this->assertSame('11', $slides['clientes']['value']);
+        $this->assertSame('35 h', $slides['horas']['value']);
+        // 30 × 25 € + 5 × 30 € = 900 €; comissão 40% = 360 €.
+        $this->assertSame('900 €', $slides['faturacao_pessoal']['value']);
+        $this->assertSame('360 €', $slides['faturacao_pessoal']['stat_secondary']['value']);
+        // A loja atual volta a ser a loja 2 depois do cálculo.
+        $this->assertSame($loja2->id, app(CurrentStore::class)->id());
+
+        // O mesmo ano, visto a partir da loja 1.
+        $this->assertSame('35', $this->slidesById($this->recapFor($ana, $fx['store']))['marcacoes']['value']);
+
+        // A vista da loja (admin) continua só com a loja dela.
+        $this->assertSame('45', $this->slidesById($this->recapFor($fx['admin'], $fx['store']))['marcacoes']['value']);
+    }
+
     public function test_rececao_sees_store_without_financials(): void
     {
         $fx = $this->fixture();

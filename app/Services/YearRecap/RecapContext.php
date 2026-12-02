@@ -10,7 +10,7 @@ use Carbon\CarbonInterface;
  * Quem está a ver, de que loja, que ano e com que âmbito.
  *
  * - Âmbito "loja" (admin, receção): todas as marcações da loja.
- * - Âmbito "pessoal" (prestadora): só as marcações dela; texto em "tu".
+ * - Âmbito "pessoal" (prestadora): só as marcações dela, em todas as lojas onde trabalhou; texto em "tu".
  */
 final class RecapContext
 {

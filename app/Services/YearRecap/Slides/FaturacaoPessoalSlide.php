@@ -6,7 +6,7 @@ use App\Services\YearRecap\RecapContext;
 use App\Services\YearRecap\RecapData;
 use App\Services\YearRecap\RecapFormat as F;
 
-/** O que a própria prestadora faturou e a sua comissão. Só os números dela. */
+/** O que a própria prestadora faturou e a sua comissão (em todas as lojas). Só os números dela. */
 class FaturacaoPessoalSlide implements RecapSlide
 {
     public function key(): string
@@ -21,15 +21,9 @@ class FaturacaoPessoalSlide implements RecapSlide
 
     public function build(RecapContext $ctx, RecapData $data): ?array
     {
-        $userId = (int) $ctx->viewer->id;
-        $row = collect($data->financial()['comissoes_por_tecnica'] ?? [])
-            ->first(fn ($r) => (int) ($r->user_id ?? 0) === $userId);
-        if ($row === null) {
-            return null;
-        }
-
-        $receita = (float) ($row->receita ?? 0);
-        $comissao = (float) ($row->comissao ?? 0);
+        $earnings = $data->personalEarnings();
+        $receita = $earnings['receita'];
+        $comissao = $earnings['comissao'];
         if ($receita <= 0) {
             return null;
         }

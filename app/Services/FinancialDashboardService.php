@@ -306,8 +306,8 @@ class FinancialDashboardService
     private function comissoesPorTecnica(int $storeId, Carbon $start, Carbon $end, array $comissaoPorUserId): Collection
     {
         $attributed = $this->receitaAtribuidaPorTecnica($storeId, $start, $end)->keyBy('user_id');
+        // Sem filtro de loja: a técnica pode ter mudado de loja (agents.user_id é único).
         $agentRates = Agent::query()
-            ->where('store_id', $storeId)
             ->whereIn('user_id', array_unique(array_merge(
                 $attributed->keys()->all(),
                 array_keys($comissaoPorUserId),

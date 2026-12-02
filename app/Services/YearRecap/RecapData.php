@@ -4,8 +4,10 @@ namespace App\Services\YearRecap;
 
 use App\Models\CalendarEvent;
 use App\Models\Sale;
+use App\Models\Store;
 use App\Models\User;
 use App\Services\FinancialDashboardService;
+use App\Support\CurrentStore;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -16,6 +18,9 @@ use Illuminate\Support\Facades\DB;
  *
  * "Marcação realizada" = marcação da agenda (sem tempo pessoal), não cancelada,
  * não anulada e sem falta, com início dentro do período.
+ *
+ * Âmbito pessoal (prestadora): conta as marcações dela em TODAS as lojas onde
+ * trabalhou no ano (ex.: esteve na loja 1 e agora está na loja 2), não só na loja atual.
  */
 final class RecapData
 {
@@ -167,7 +172,62 @@ final class RecapData
             ->all());
     }
 
-    /** KPIs financeiros do ano (mesmas regras do dashboard financeiro). */
+    /**
+     * Lojas onde a prestadora teve marcações no ano (inclui sempre a loja atual).
+     *
+     * @return list<int>
+     */
+    public function personalStoreIds(): array
+    {
+        return $this->remember('personalStoreIds', function (): array {
+            $ids = $this->eventsQuery($this->ctx->startUtc(), $this->ctx->endUtc())
+                ->distinct()
+                ->pluck('calendar_events.store_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $ids[] = $this->ctx->storeId;
+
+            return array_values(array_unique($ids));
+        });
+    }
+
+    /**
+     * Faturação e comissão da própria prestadora, somadas em todas as lojas onde trabalhou no ano.
+     * Usa as mesmas regras do dashboard financeiro, loja a loja.
+     *
+     * @return array{receita: float, comissao: float}
+     */
+    public function personalEarnings(): array
+    {
+        return $this->remember('personalEarnings', function (): array {
+            $userId = (int) $this->ctx->viewer->id;
+            $currentStore = app(CurrentStore::class);
+            $previous = $currentStore->tryGet();
+            $receita = 0.0;
+            $comissao = 0.0;
+
+            try {
+                $stores = Store::query()->withoutGlobalScopes()->whereIn('id', $this->personalStoreIds())->get();
+                foreach ($stores as $store) {
+                    // Os relatórios de vendas/comissões leem a loja atual: troca-a só durante o cálculo.
+                    $currentStore->set($store);
+                    $row = collect(app(FinancialDashboardService::class)
+                        ->build((int) $store->id, $this->ctx->year, FinancialDashboardService::MONTH_WHOLE_YEAR)['comissoes_por_tecnica'] ?? [])
+                        ->first(fn ($r) => (int) ($r->user_id ?? 0) === $userId);
+                    $receita += (float) ($row->receita ?? 0);
+                    $comissao += (float) ($row->comissao ?? 0);
+                }
+            } finally {
+                if ($previous !== null) {
+                    $currentStore->set($previous);
+                }
+            }
+
+            return ['receita' => round($receita, 2), 'comissao' => round($comissao, 2)];
+        });
+    }
+
+    /** KPIs financeiros do ano da loja atual (mesmas regras do dashboard financeiro). */
     public function financial(): array
     {
         return $this->remember('financial', fn (): array => app(FinancialDashboardService::class)
@@ -250,8 +310,12 @@ final class RecapData
 
     private function applyEventFilters(Builder $query, ?Carbon $fromUtc, ?Carbon $toUtc): void
     {
+        // Âmbito pessoal: todas as lojas da prestadora (filtra só por ela, mais abaixo).
+        if (! $this->ctx->isPersonal()) {
+            $query->where('calendar_events.store_id', $this->ctx->storeId);
+        }
+
         $query
-            ->where('calendar_events.store_id', $this->ctx->storeId)
             ->where('calendar_events.event_type', CalendarEvent::TYPE_MARCACAO)
             ->whereNull('calendar_events.personal_time_type_id')
             ->whereNotIn('calendar_events.status', [
