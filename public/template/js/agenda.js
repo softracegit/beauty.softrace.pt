@@ -321,8 +321,8 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
     function agendaOcProfileFieldEditable(fieldKey) {
-        // Prestador: vê telm/email mascarados, sem editar.
-        if (isPrestadorStaff && (fieldKey === 'phone' || fieldKey === 'email')) {
+        // Prestador: vê telm/email mascarados e o nome, sem os editar.
+        if (isPrestadorStaff && (fieldKey === 'phone' || fieldKey === 'email' || fieldKey === 'name')) {
             return false;
         }
         return !!canEditClientContacts;
@@ -6128,7 +6128,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (ocClientPhoneInput) ocClientPhoneInput.disabled = lockClientFields;
         if (ocClientEmailInput) ocClientEmailInput.disabled = lockClientFields;
         var ocClientNameInput = $id('eventDetailOcClientNameInput');
-        if (ocClientNameInput) ocClientNameInput.disabled = lockClientFields;
+        if (ocClientNameInput) ocClientNameInput.disabled = lockClientFields || !agendaOcProfileFieldEditable('name');
         if (ocClientEmailSave) ocClientEmailSave.disabled = lockClientFields;
         if (ocClientBirthInput) ocClientBirthInput.disabled = lockClientFields;
         if (ocClientBirthSave) ocClientBirthSave.disabled = lockClientFields;
@@ -6155,8 +6155,9 @@ document.addEventListener('DOMContentLoaded', function() {
         AGENDA_OC_PROFILE_FIELD_KEYS.forEach(function(fieldKey) {
             var textEl = $id('eventDetailOcClientSelected' + agendaOcProfileFieldSuffix(fieldKey));
             if (!textEl) return;
-            textEl.style.pointerEvents = lockClientFields ? 'none' : '';
-            textEl.classList.toggle('agenda-oc-client-panel__value-text--readonly', lockClientFields);
+            var fieldLocked = lockClientFields || !agendaOcProfileFieldEditable(fieldKey);
+            textEl.style.pointerEvents = fieldLocked ? 'none' : '';
+            textEl.classList.toggle('agenda-oc-client-panel__value-text--readonly', fieldLocked);
         });
         if (lockClientFields && eventDetailOcClientProfileEditing) {
             eventDetailOcSetClientProfileEditMode(false);

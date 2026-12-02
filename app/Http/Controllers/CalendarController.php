@@ -781,6 +781,12 @@ class CalendarController extends Controller
         $actor = auth()->user();
         $prestadorBlocksContacts = $actor instanceof User && $actor->isPrestador();
 
+        // Prestador de serviço não pode alterar o nome do cliente.
+        if ($prestadorBlocksContacts && array_key_exists('name', $validated)
+            && trim((string) $validated['name']) !== trim((string) $client->name)) {
+            return response()->json(['message' => 'Sem permissão para alterar o nome do cliente.'], 403);
+        }
+
         if (array_key_exists('name', $validated)) {
             $client->name = trim((string) $validated['name']);
         }

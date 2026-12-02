@@ -1,6 +1,8 @@
 @php
     $pfx = $prefix ?? 'eventDetailOc';
     $crmPrivacyLocked = app(\App\Support\CrmPrivacyLock::class)->isActive();
+    // Prestador de serviço não pode alterar o nome do cliente.
+    $canEditClientName = ! (auth()->user()?->isPrestador() ?? false);
 @endphp
 {{-- Painel vertical do cliente (offcanvas detalhe / nova marcação) --}}
 <div id="{{ $pfx }}ClientSelectedCard" class="agenda-oc-client-selected-card agenda-oc-client-selected-card--panel d-none{{ !empty($class) ? ' ' . $class : '' }}">
@@ -16,8 +18,13 @@
             </a>
             <div class="agenda-oc-client-panel__hero-meta">
                 <div class="agenda-oc-client-panel__name-row" data-profile-field="name">
-                    <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text" role="button" tabindex="0" title="Clique para editar">…</strong>
-                    <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" autocomplete="name" placeholder="Nome e apelido" aria-label="Nome do cliente">
+                    @if ($canEditClientName)
+                        <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text" role="button" tabindex="0" title="Clique para editar">…</strong>
+                        <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" autocomplete="name" placeholder="Nome e apelido" aria-label="Nome do cliente">
+                    @else
+                        <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text agenda-oc-client-panel__value-text--readonly" tabindex="-1">…</strong>
+                        <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" aria-label="Nome do cliente" disabled>
+                    @endif
                 </div>
                 <div class="uview-header-tags agenda-oc-client-card__tags agenda-oc-client-panel__tags">
                     <span id="{{ $pfx }}ClientTagsMount" class="agenda-oc-client-tags-mount"></span>

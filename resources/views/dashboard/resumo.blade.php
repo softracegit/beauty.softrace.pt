@@ -1,6 +1,7 @@
 @extends('partials.layouts.main')
 @section('title', 'Dashboard - Resumo | Beauty CRM')
 @section('css')
+@include('dashboard.partials.dm-styles')
 <style>
 .dash-resumo-year-toggles {
     display: flex;
@@ -190,32 +191,13 @@
     </div>
 @endif
 
-<div class="dash-welcome mb-4">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title">Olá de novo, {{ auth()->user()->name }}</h2>
-            <p class="dash-welcome-text">Visão geral do seu negócio.</p>
-        </div>
-        <div class="dash-welcome-actions d-flex align-items-center gap-2 flex-wrap">
-            <div class="dash-resumo-clocks">
-                <div class="dash-date">
-                    <i class="bi bi-calendar3"></i>
-                    <span id="dashDate"></span>
-                </div>
-                <div class="dash-date">
-                    <i class="bi bi-clock"></i>
-                    <span id="dashTime" class="dash-resumo-clock"></span>
-                </div>
-            </div>
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'inputId' => 'dash_resumo_store_filter',
-            ])
-        </div>
-    </div>
-</div>
+@include('dashboard.partials.period-filter', [
+    'title' => 'Resumo',
+    'action' => route('dashboard'),
+    'formId' => 'dash-resumo-filters',
+    'clientTabs' => true,
+    'tabs' => ['ontem' => 'Ontem', 'hoje' => 'Hoje', 'amanha' => 'Amanhã', 'semana' => 'Semana', 'mes' => 'Mês', 'ano' => 'Ano'],
+])
 
 @php
     use App\Models\CalendarEvent;
@@ -228,8 +210,14 @@
         'amanha' => 'Amanhã',
         'semana' => 'Esta semana',
         'mes' => 'Este mês',
+        'ano' => 'Este ano',
     ];
-    $activePeriod = 'hoje';
+    if (! empty($intervaloLabel)) {
+        $periodTabs['intervalo'] = $intervaloLabel;
+    }
+    // Só existem painéis para os períodos calculados (o "Ano" só quando escolhido).
+    $periodTabs = array_intersect_key($periodTabs, $kpiPorPeriodo ?? []);
+    $activePeriod = $activePeriod ?? 'hoje';
 
     $privacyLocked = app()->bound(CrmPrivacyLock::class) && app(CrmPrivacyLock::class)->isActive();
     $canLinkMarcacoesReport = ! $privacyLocked
@@ -249,24 +237,6 @@
         ? route('dashboard.ocupacao')
         : null;
 @endphp
-
-<ul class="nav nav-tabs nav-tabs-bordered mb-4" id="resumoPeriodTabs" role="tablist">
-    @foreach($periodTabs as $periodKey => $periodLabel)
-        @php $isActive = $periodKey === $activePeriod; @endphp
-        <li class="nav-item" role="presentation">
-            <button
-                class="nav-link {{ $isActive ? 'active' : '' }}"
-                id="resumo-tab-{{ $periodKey }}"
-                data-bs-toggle="tab"
-                data-bs-target="#resumo-pane-{{ $periodKey }}"
-                type="button"
-                role="tab"
-                aria-controls="resumo-pane-{{ $periodKey }}"
-                aria-selected="{{ $isActive ? 'true' : 'false' }}"
-            >{{ $periodLabel }}</button>
-        </li>
-    @endforeach
-</ul>
 
 <div class="tab-content mb-4" id="resumoPeriodTabContent">
     @foreach($periodTabs as $periodKey => $periodLabel)
@@ -554,20 +524,38 @@
 @section('js')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    var dateEl = document.getElementById('dashDate');
-    var timeEl = document.getElementById('dashTime');
-    function updateDateTime() {
-        var now = new Date();
-        if (dateEl) dateEl.textContent = now.toLocaleDateString('pt-PT', { month: 'short', day: 'numeric', year: 'numeric' });
-        if (timeEl) {
-            var hh = String(now.getHours()).padStart(2, '0');
-            var mm = String(now.getMinutes()).padStart(2, '0');
-            var ss = String(now.getSeconds()).padStart(2, '0');
-            timeEl.textContent = hh + ':' + mm + ':' + ss;
-        }
+    // Tabs de período: trocam no browser e guardam a escolha na sessão do Resumo.
+    var resumoForm = document.getElementById('dash-resumo-filters');
+    if (resumoForm) {
+        resumoForm.querySelectorAll('[data-dm-tab]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var key = btn.getAttribute('data-dm-tab');
+                if (!document.getElementById('resumo-pane-' + key)) {
+                    // Período não calculado à partida (ex.: Ano): pede ao servidor.
+                    window.location.href = resumoForm.getAttribute('action') + '?periodo=' + encodeURIComponent(key);
+                    return;
+                }
+                resumoForm.querySelectorAll('[data-dm-tab]').forEach(function (b) {
+                    b.classList.toggle('active', b === btn);
+                    b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+                });
+                var range = resumoForm.querySelector('.dm-range');
+                if (range) range.classList.remove('is-active');
+                document.querySelectorAll('#resumoPeriodTabContent > .tab-pane').forEach(function (pane) {
+                    var on = pane.id === 'resumo-pane-' + key;
+                    pane.classList.toggle('show', on);
+                    pane.classList.toggle('active', on);
+                });
+                var token = document.querySelector('meta[name="csrf-token"]');
+                fetch(@json(route('dashboard.resumo.periodo')), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token ? token.content : '' },
+                    body: JSON.stringify({ periodo: key })
+                }).catch(function () {});
+            });
+        });
     }
-    updateDateTime();
-    setInterval(updateDateTime, 1000);
 
     var accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#6366f1';
     var infoColor = getComputedStyle(document.documentElement).getPropertyValue('--info-color').trim() || '#3b82f6';

@@ -2,8 +2,8 @@
 @section('title', 'Dashboard - Equipa | Beauty CRM')
 
 @section('css')
+@include('dashboard.partials.dm-styles')
 <style>
-    .dash-equipa-panel[hidden] { display: none !important; }
     .dash-equipa-card {
         border-top: 3px solid var(--equipa-accent, #6c757d);
         height: 100%;
@@ -147,96 +147,54 @@
         text-align: right;
         padding-right: 0.35rem;
     }
-#equipaPeriodTabs {
-    border-bottom: 1px solid var(--border-color);
-}
-#equipaPeriodTabs .nav-link {
-    position: relative;
-    border: none !important;
-    margin-bottom: 0;
-    padding-bottom: calc(0.625rem + 4px);
-    font-weight: 500;
-    background: transparent !important;
-}
-#equipaPeriodTabs .nav-link::after {
-    content: '';
-    position: absolute;
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: -1px;
-    height: 0;
-    background: var(--accent-color);
-    border-radius: 3px 3px 0 0;
-    transition: height 0.15s ease, opacity 0.15s ease;
-    z-index: 2;
-}
-#equipaPeriodTabs .nav-link:hover::after,
-#equipaPeriodTabs .nav-link:focus::after {
-    height: 2px;
-    opacity: 0.45;
-}
-#equipaPeriodTabs .nav-link.active {
-    color: var(--accent-color);
-    font-weight: 600;
-}
-#equipaPeriodTabs .nav-link.active::after {
-    height: 4px;
-    opacity: 1;
-}
 </style>
 @endsection
 
 @section('content')
 
-@php
-    $periodKeys = $periodKeys ?? ['ontem', 'hoje', 'amanha', 'semana', 'mes'];
-    $periodLabels = $periodLabels ?? [
-        'ontem' => 'Ontem',
-        'hoje' => 'Hoje',
-        'amanha' => 'Amanhã',
-        'semana' => 'Semana',
-        'mes' => 'Mês',
-    ];
-    $cardsByPeriod = $cardsByPeriod ?? [];
-@endphp
+@include('dashboard.partials.period-filter', [
+    'title' => 'Equipa',
+    'action' => route('dashboard.equipa'),
+    'formId' => 'dash-equipa-filters',
+])
 
-<div class="dash-welcome mb-4">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title mb-0">Equipa</h2>
+{{-- Totais da equipa no período --}}
+<div class="dm-kpis">
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-calendar-check"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ number_format($totais['marcacoes'], 0, ',', ' ') }}</div>
+            <div class="dash-kpi-label">Marcações</div>
+            <div class="dm-kpi-sub">{{ number_format($totais['concluidas'], 0, ',', ' ') }} concluídas · {{ $period['label'] }}</div>
         </div>
-        <div class="dash-welcome-actions d-flex align-items-center gap-2 flex-wrap">
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'inputId' => 'dash_equipa_store_filter',
-            ])
-            <a href="{{ route('equipa.index') }}" class="btn btn-primary btn-sm dash-welcome-filter-btn text-nowrap">
-                <i class="ph ph-users"></i><span class="dash-welcome-filter-btn-label">Ver equipa</span>
-            </a>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon success"><i class="ph-duotone ph-chart-pie-slice"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['preenchimento'] !== null ? $totais['preenchimento'].'%' : '—' }}</div>
+            <div class="dash-kpi-label">Preenchimento</div>
+            <div class="dm-kpi-sub">{{ $totais['horas_marcacao'] }} de {{ $totais['horas_capacidade'] }}</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon info"><i class="ph-duotone ph-hourglass-medium"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['horas_vagas'] }}</div>
+            <div class="dash-kpi-label">Horas vagas</div>
+            <div class="dm-kpi-sub">por preencher na agenda</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-coffee"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['horas_pessoal'] }}</div>
+            <div class="dash-kpi-label">Tempo pessoal</div>
+            <div class="dm-kpi-sub">{{ count($cards) }} {{ count($cards) === 1 ? 'técnica ativa' : 'técnicas ativas' }}</div>
         </div>
     </div>
 </div>
 
-<ul class="nav nav-tabs nav-tabs-bordered mb-4" id="equipaPeriodTabs" role="tablist">
-    @foreach ($periodKeys as $periodKey)
-        <li class="nav-item" role="presentation">
-            <button
-                type="button"
-                class="nav-link {{ $periodKey === 'hoje' ? 'active' : '' }}"
-                id="equipa-tab-{{ $periodKey }}"
-                data-equipa-period="{{ $periodKey }}"
-                role="tab"
-                aria-selected="{{ $periodKey === 'hoje' ? 'true' : 'false' }}"
-            >{{ $periodLabels[$periodKey] ?? $periodKey }}</button>
-        </li>
-    @endforeach
-</ul>
-
-@foreach ($periodKeys as $periodKey)
-    @php $cards = $cardsByPeriod[$periodKey] ?? []; @endphp
-    <div class="dash-equipa-panel" data-equipa-panel="{{ $periodKey }}" @if($periodKey !== 'hoje') hidden @endif>
+<div>
         @if (count($cards) === 0)
             <div class="card">
                 <div class="card-body text-muted">Não há técnicas activas nesta loja.</div>
@@ -348,32 +306,6 @@
                 @endforeach
             </div>
         @endif
-    </div>
-@endforeach
+</div>
 
-@endsection
-
-@section('js')
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    var tabs = document.getElementById('equipaPeriodTabs');
-    if (!tabs) return;
-    tabs.querySelectorAll('[data-equipa-period]').forEach(function(tab) {
-        tab.addEventListener('click', function() {
-            var period = this.getAttribute('data-equipa-period');
-            tabs.querySelectorAll('[data-equipa-period]').forEach(function(t) {
-                t.classList.toggle('active', t === tab);
-                t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-            });
-            document.querySelectorAll('[data-equipa-panel]').forEach(function(panel) {
-                if (panel.getAttribute('data-equipa-panel') === period) {
-                    panel.removeAttribute('hidden');
-                } else {
-                    panel.setAttribute('hidden', '');
-                }
-            });
-        });
-    });
-});
-</script>
 @endsection

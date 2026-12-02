@@ -10,10 +10,12 @@ use App\Models\Client;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Dashboard\ClientesDashboardService;
+use App\Services\Dashboard\FinanceiroDashboardService;
+use App\Services\Dashboard\MarcacoesDashboardService;
 use App\Services\FinancialDashboardService;
 use App\Services\MarcacaoGlueSuggestionsService;
 use App\Services\PrestadorDashboardService;
-use App\Support\ActivityLogMarcacaoOrigin;
 use App\Support\CrmPrivacyLock;
 use App\Support\CurrentStore;
 use App\Support\MarcacaoMoneyBatch;
@@ -37,7 +39,10 @@ class DashboardController extends Controller
     /**
      * Dashboard Resumo (página inicial do dashboard).
      */
-    public function resumo(Request $request, PrestadorDashboardService $prestadorDashboard)
+    /** Tabs do Resumo (trocam sem recarregar; o "Ano" e o intervalo personalizado são pedidos ao servidor). */
+    public const RESUMO_PERIODS = ['ontem', 'hoje', 'amanha', 'semana', 'mes', 'ano'];
+
+    public function resumo(Request $request, PrestadorDashboardService $prestadorDashboard, MarcacoesDashboardService $periods)
     {
         $user = auth()->user();
         $storeId = current_store_id();
@@ -65,7 +70,21 @@ class DashboardController extends Controller
         $prestadorAgents = $this->ocupacaoPrestadorAgents();
         $prestadorUserIds = $prestadorAgents->pluck('user_id')->filter()->map(fn ($id): int => (int) $id)->values();
 
-        $kpiPorPeriodo = $this->resumoKpiPorPeriodo($today, $store, $prestadorAgents, $prestadorUserIds);
+        // Período ativo (guardado na sessão do Resumo); as tabs vêm todas calculadas.
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'resumo', [...self::RESUMO_PERIODS, 'intervalo'], 'hoje');
+        // "Ano" é pesado (≈ +1 s): só é calculado quando é o período ativo; as outras tabs vêm já prontas.
+        $bounds = [];
+        foreach (self::RESUMO_PERIODS as $key) {
+            if ($key !== 'ano' || $periodo === 'ano') {
+                $bounds[$key] = $this->resumoPeriodBounds($key, $today);
+            }
+        }
+        $intervalo = $periods->resolvePeriod('intervalo', $desde, $ate, $today->copy());
+        if ($periodo === 'intervalo') {
+            $bounds['intervalo'] = [$intervalo['start']->copy()->startOfDay(), $intervalo['end']->copy()->endOfDay()];
+        }
+
+        $kpiPorPeriodo = $this->resumoKpiPorPeriodo($today, $store, $prestadorAgents, $prestadorUserIds, $bounds);
 
         $monthLabels = [];
         for ($month = 1; $month <= 12; $month++) {
@@ -79,9 +98,16 @@ class DashboardController extends Controller
 
         $clientesContacto = $this->resumoClientesContactoStats();
         $vendasMesCorrente = $this->resumoVendasDiariasDoMes($today);
-        $opsPorPeriodo = $this->resumoMarcacoesOpsPorPeriodo($today);
+        $opsPorPeriodo = $this->resumoMarcacoesOpsPorPeriodo($bounds);
+
+        // A barra de período mostra no De/até o intervalo escolhido (ou o mês, por omissão).
+        $rangeShown = $periodo === 'intervalo' ? $intervalo : $periods->resolvePeriod('mes', null, null, $today->copy());
 
         return view('dashboard.resumo', array_merge([
+            'activePeriod' => $periodo,
+            'period' => ['key' => $periodo, 'start' => $rangeShown['start'], 'end' => $rangeShown['end'], 'label' => $intervalo['label']],
+            'groupingRequested' => 'auto',
+            'intervaloLabel' => $periodo === 'intervalo' ? $intervalo['label'] : null,
             'kpiPorPeriodo' => $kpiPorPeriodo,
             'opsPorPeriodo' => $opsPorPeriodo,
             'monthLabels' => $monthLabels,
@@ -107,35 +133,58 @@ class DashboardController extends Controller
     /**
      * Dashboard Financeiro (receitas, rankings e pré-visualização de comissões/despesas).
      */
-    public function financeiro(Request $request)
+    public function financeiro(Request $request, MarcacoesDashboardService $periods, FinanceiroDashboardService $service)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
         }
 
         $filter = $this->resolveDashboardStoreContext($request);
-        $storeIds = $filter['store_ids'];
-        $storeId = $this->primaryDashboardStoreId();
-        $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
-        $year = (int) $request->input('year', $today->year);
-        $monthRaw = $request->input('month', (string) $today->month);
-        $month = ($monthRaw === '0' || $monthRaw === 0 || $monthRaw === 'all')
-            ? FinancialDashboardService::MONTH_WHOLE_YEAR
-            : max(1, min(12, (int) $monthRaw));
+        $now = StoreBusinessTime::nowForStore($this->primaryDashboardStoreId());
 
-        if (count($storeIds) === 1) {
-            $data = $this->financialDashboard->build($storeIds[0], $year, $month);
-        } else {
-            $data = $this->mergeFinancialDashboardBuilds($storeIds, $year, $month);
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'financeiro');
+        $period = $periods->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $now->copy()->startOfDay(),
+        );
+        $grouping = $periods->resolveGrouping($request->query('agrupar'), $period['days']);
+
+        return view('dashboard.financeiro', array_merge([
+            'period' => $period,
+            'grouping' => $grouping,
+            'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
+            'fin' => $service->build($filter['store_ids'], $period, $grouping, $now),
+        ], $this->dashStoreViewData($filter)));
+    }
+
+    /** Equipa do Financeiro (receita, comissões e margem), carregada à parte por ser o cálculo mais pesado. */
+    public function financeiroEquipa(Request $request, MarcacoesDashboardService $periods, FinanceiroDashboardService $service)
+    {
+        if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
+            return $redirect;
         }
 
-        return view('dashboard.financeiro', array_merge($data, $this->dashStoreViewData($filter)));
+        $filter = $this->resolveDashboardStoreContext($request);
+        $now = StoreBusinessTime::nowForStore($this->primaryDashboardStoreId());
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'financeiro');
+        $period = $periods->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $now->copy()->startOfDay(),
+        );
+
+        return view('dashboard.partials.financeiro-equipa', [
+            'team' => $service->team($filter['store_ids'], $period, $now),
+        ]);
     }
 
     /**
      * Dashboard Equipa — carga por técnica (marcações, horas, tempo pessoal).
      */
-    public function equipa(Request $request)
+    public function equipa(Request $request, MarcacoesDashboardService $periods)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -147,6 +196,15 @@ class DashboardController extends Controller
         $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
         $storeSchedule = $store->normalizedWeeklySchedule();
 
+        // Mesmo filtro de período dos outros dashboards (por omissão: mês; guarda o último escolhido na sessão).
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'equipa');
+        $period = $periods->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $today->copy(),
+        );
+
         $agents = Agent::query()
             ->whereIn('store_id', $filter['store_ids'])
             ->activeServiceProviders()
@@ -155,28 +213,31 @@ class DashboardController extends Controller
             ->orderBy('name')
             ->get();
 
-        $periodKeys = ['ontem', 'hoje', 'amanha', 'semana', 'mes'];
-        /** @var array<string, array{0: Carbon, 1: Carbon}> $bounds */
-        $bounds = [];
-        foreach ($periodKeys as $period) {
-            $bounds[$period] = $this->resumoPeriodBounds($period, $today);
-        }
+        $bounds = ['periodo' => [$period['start']->copy()->startOfDay(), $period['end']->copy()->endOfDay()]];
+        $cards = $this->equipaBuildCardsByPeriod($agents, $bounds, $storeSchedule, $filter['store_ids'])['periodo'] ?? [];
 
-        $cardsByPeriod = $this->equipaBuildCardsByPeriod($agents, $bounds, $storeSchedule, $filter['store_ids']);
-
-        $periodLabels = [
-            'ontem' => 'Ontem',
-            'hoje' => 'Hoje',
-            'amanha' => 'Amanhã',
-            'semana' => 'Semana',
-            'mes' => 'Mês',
+        $totais = [
+            'marcacoes' => array_sum(array_column($cards, 'marcacoes')),
+            'concluidas' => array_sum(array_column($cards, 'concluidas')),
+            'minutos_marcacao' => array_sum(array_column($cards, 'minutos_marcacao')),
+            'minutos_capacidade' => array_sum(array_column($cards, 'minutos_capacidade')),
+            'minutos_vagas' => array_sum(array_column($cards, 'minutos_vagas')),
+            'minutos_pessoal' => array_sum(array_column($cards, 'minutos_pessoal')),
         ];
+        $totais['preenchimento'] = $totais['minutos_capacidade'] > 0
+            ? (int) round(min(100, $totais['minutos_marcacao'] / $totais['minutos_capacidade'] * 100))
+            : null;
+        $totais['horas_marcacao'] = $this->equipaFormatMinutes($totais['minutos_marcacao']);
+        $totais['horas_capacidade'] = $this->equipaFormatMinutes($totais['minutos_capacidade']);
+        $totais['horas_vagas'] = $this->equipaFormatMinutes($totais['minutos_vagas']);
+        $totais['horas_pessoal'] = $this->equipaFormatMinutes($totais['minutos_pessoal']);
 
-        return view('dashboard.equipa', array_merge(compact(
-            'cardsByPeriod',
-            'periodLabels',
-            'periodKeys',
-        ), $this->dashStoreViewData($filter)));
+        return view('dashboard.equipa', array_merge([
+            'period' => $period,
+            'groupingRequested' => 'auto',
+            'cards' => $cards,
+            'totais' => $totais,
+        ], $this->dashStoreViewData($filter)));
     }
 
     /**
@@ -431,7 +492,7 @@ class DashboardController extends Controller
     /**
      * Dashboard Marcações.
      */
-    public function marcacoes(Request $request)
+    public function marcacoes(Request $request, MarcacoesDashboardService $service)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -439,295 +500,24 @@ class DashboardController extends Controller
 
         $filter = $this->resolveDashboardStoreContext($request);
         $storeIds = $filter['store_ids'];
-        $storeId = $this->primaryDashboardStoreId();
-        $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
-        $startOfWeek = $today->copy()->startOfWeek();
-        $endOfWeek = $today->copy()->endOfWeek()->endOfDay();
-        $startOfMonth = $today->copy()->startOfMonth();
-        $endOfMonth = $today->copy()->endOfMonth()->endOfDay();
-        $endOfToday = $today->copy()->endOfDay();
-        $startOfTomorrow = $today->copy()->addDay()->startOfDay();
-        $endOfTomorrow = $today->copy()->addDay()->endOfDay();
+        $now = StoreBusinessTime::nowForStore($this->primaryDashboardStoreId());
 
-        $marcacoesBase = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO);
-
-        [$hojeStartUtc, $hojeEndUtc] = $this->ocupacaoUtcQueryBounds($today, $endOfToday);
-        [$semanaStartUtc, $semanaEndUtc] = $this->ocupacaoUtcQueryBounds($startOfWeek, $endOfWeek);
-        [$mesStartUtc, $mesEndUtc] = $this->ocupacaoUtcQueryBounds($startOfMonth, $endOfMonth);
-
-        $marcacoesHoje = (clone $marcacoesBase)->whereBetween('start_at', [$hojeStartUtc, $hojeEndUtc])->count();
-        $marcacoesEstaSemana = (clone $marcacoesBase)
-            ->whereBetween('start_at', [$semanaStartUtc, $semanaEndUtc])->count();
-        $marcacoesEsteMes = (clone $marcacoesBase)
-            ->whereBetween('start_at', [$mesStartUtc, $mesEndUtc])->count();
-        $marcacoesMesAnterior = (clone $marcacoesBase)
-            ->whereBetween('start_at', [
-                StoreBusinessTime::toUtcInstant($startOfMonth->copy()->subMonth()->startOfMonth()),
-                StoreBusinessTime::toUtcInstant($startOfMonth->copy()->subMonth()->endOfMonth()->endOfDay()),
-            ])
-            ->count();
-
-        $variacaoMarcacoes = $marcacoesMesAnterior > 0
-            ? round((($marcacoesEsteMes - $marcacoesMesAnterior) / $marcacoesMesAnterior) * 100, 1)
-            : ($marcacoesEsteMes > 0 ? 100 : 0);
-
-        $confirmacaoPorPeriodo = [
-            'hoje' => $this->marcacoesConfirmacaoEntre($today, $endOfToday),
-            'amanha' => $this->marcacoesConfirmacaoEntre($startOfTomorrow, $endOfTomorrow),
-            'semana' => $this->marcacoesConfirmacaoEntre($startOfWeek, $endOfWeek),
-            'mes' => $this->marcacoesConfirmacaoEntre($startOfMonth, $endOfMonth),
-        ];
-
-        $canalPorPeriodo = [
-            'hoje' => $this->marcacoesCanalEntre($today, $endOfToday, $storeIds),
-            'amanha' => $this->marcacoesCanalEntre($startOfTomorrow, $endOfTomorrow, $storeIds),
-            'semana' => $this->marcacoesCanalEntre($startOfWeek, $endOfWeek, $storeIds),
-            'mes' => $this->marcacoesCanalEntre($startOfMonth, $endOfMonth, $storeIds),
-        ];
-        // Outros períodos (menu do cartão): os 12 meses anteriores e os anos completos.
-        $canalOutrosPeriodos = [];
-        for ($i = 1; $i <= 12; $i++) {
-            $mStart = $startOfMonth->copy()->subMonthsNoOverflow($i)->startOfMonth();
-            $key = 'm-'.$mStart->format('Y-m');
-            $canalOutrosPeriodos[$key] = mb_convert_case($mStart->copy()->locale('pt_PT')->translatedFormat('F Y'), MB_CASE_TITLE, 'UTF-8');
-            $canalPorPeriodo[$key] = $this->marcacoesCanalEntre($mStart, $mStart->copy()->endOfMonth()->endOfDay(), $storeIds);
-        }
-        foreach ([$today->year, $today->year - 1] as $year) {
-            $yStart = $today->copy()->setDate($year, 1, 1)->startOfDay();
-            $key = 'ano-'.$year;
-            $canalOutrosPeriodos[$key] = 'Ano '.$year;
-            $canalPorPeriodo[$key] = $this->marcacoesCanalEntre($yStart, $yStart->copy()->endOfYear()->endOfDay(), $storeIds);
-        }
-
-        $receitaHoje = $this->receitaMarcacoesEntre($today, $endOfToday);
-        $receitaEstaSemana = $this->receitaMarcacoesEntre($startOfWeek, $endOfWeek);
-        $receitaEsteMes = $this->receitaMarcacoesEntre($startOfMonth, $endOfMonth);
-        $receitaMesAnterior = $this->receitaMarcacoesEntre(
-            $startOfMonth->copy()->subMonth()->startOfMonth(),
-            $startOfMonth->copy()->subMonth()->endOfMonth()->endOfDay()
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'marcacoes');
+        $period = $service->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $now->copy()->startOfDay(),
         );
-        $variacaoReceita = $receitaMesAnterior > 0
-            ? round((($receitaEsteMes - $receitaMesAnterior) / $receitaMesAnterior) * 100, 1)
-            : ($receitaEsteMes > 0 ? 100 : 0);
+        $grouping = $service->resolveGrouping($request->query('agrupar'), $period['days']);
+        $dash = $service->build($storeIds, $period, $grouping, $now);
 
-        $totalClientes = Client::forOrganization(current_organization_id())->count();
-        $totalTecnicos = Agent::query()->whereIn('store_id', $storeIds)->where('status', Agent::STATUS_ACTIVE)->count();
-
-        $proximasMarcacoes = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->where('start_at', '>=', StoreBusinessTime::toUtcInstant($today))
-            ->with(['client', 'user', 'eventServices.category'])
-            ->orderBy('start_at')
-            ->limit(8)
-            ->get();
-
-        $marcacoesRecentes = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->with(['client', 'user', 'eventServices.category'])
-            ->orderBy('start_at', 'desc')
-            ->limit(5)
-            ->get();
-
-        // Marcações por serviço (independente de venda/faturação)
-        $porServico = CalendarEventService::query()
-            ->join('calendar_events', 'calendar_event_services.calendar_event_id', '=', 'calendar_events.id')
-            ->join('services', 'calendar_event_services.service_id', '=', 'services.id')
-            ->whereIn('calendar_events.store_id', $storeIds)
-            ->where('calendar_events.event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('calendar_events.status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->groupBy('services.id', 'services.name')
-            ->selectRaw('services.name as service_name, count(*) as total, sum(coalesce(calendar_event_services.price, services.price)) as receita')
-            ->orderByDesc('total')
-            ->limit(8)
-            ->get();
-
-        $porTecnico = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->selectRaw('user_id, count(*) as total')
-            ->groupBy('user_id')
-            ->orderByDesc('total')
-            ->limit(8)
-            ->get()
-            ->load('user');
-
-        // Receita por técnico: apenas vendas pagas de marcações concluídas
-        $receitaPorTecnico = Sale::query()
-            ->whereIn('sales.store_id', $storeIds)
-            ->join('calendar_events', 'sales.calendar_event_id', '=', 'calendar_events.id')
-            ->where('sales.status', Sale::STATUS_PAGO)
-            ->whereIn('calendar_events.store_id', $storeIds)
-            ->where('calendar_events.event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('calendar_events.status', CalendarEvent::STATUS_COMPLETO)
-            ->groupBy('calendar_events.user_id')
-            ->selectRaw('calendar_events.user_id, sum(sales.total) as receita')
-            ->get()
-            ->keyBy('user_id');
-
-        $porEstado = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->selectRaw('status, count(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status')
-            ->toArray();
-
-        $mensalMarcacoes = [];
-        $mensalReceita = [];
-        for ($i = 11; $i >= 0; $i--) {
-            $date = $today->copy()->subMonths($i);
-            $start = $date->copy()->startOfMonth()->startOfDay();
-            $end = $date->copy()->endOfMonth()->endOfDay();
-            $mensalMarcacoes[] = [
-                'month' => $date->locale('pt_PT')->translatedFormat('M y'),
-                'count' => (clone $marcacoesBase)->whereBetween('start_at', [
-                    StoreBusinessTime::toUtcInstant($start),
-                    StoreBusinessTime::toUtcInstant($end),
-                ])->count(),
-            ];
-            $mensalReceita[] = [
-                'month' => $date->locale('pt_PT')->translatedFormat('M y'),
-                'revenue' => round($this->receitaMarcacoesEntre($start, $end), 2),
-            ];
-        }
-
-        return view('dashboard.index', array_merge(compact(
-            'marcacoesHoje',
-            'marcacoesEstaSemana',
-            'marcacoesEsteMes',
-            'marcacoesMesAnterior',
-            'variacaoMarcacoes',
-            'confirmacaoPorPeriodo',
-            'canalPorPeriodo',
-            'canalOutrosPeriodos',
-            'receitaHoje',
-            'receitaEstaSemana',
-            'receitaEsteMes',
-            'receitaMesAnterior',
-            'variacaoReceita',
-            'totalClientes',
-            'totalTecnicos',
-            'proximasMarcacoes',
-            'marcacoesRecentes',
-            'porServico',
-            'porTecnico',
-            'receitaPorTecnico',
-            'porEstado',
-            'mensalMarcacoes',
-            'mensalReceita'
-        ), $this->dashStoreViewData($filter)));
-    }
-
-    /**
-     * Agenda vs Booking online no período (exclui canceladas e anuladas).
-     * Booking = origem "online" ou, sem origem gravada, ligada a uma reserva do booking
-     * (mesma regra de CalendarEvent::resolvedMarcacaoSource() e do Year Recap).
-     *
-     * @param  list<int>  $storeIds
-     * @return array{agenda: int, booking: int, total: int, pct_agenda: int, pct_booking: int}
-     */
-    private function marcacoesCanalEntre(Carbon $start, Carbon $end, array $storeIds): array
-    {
-        $empty = ['agenda' => 0, 'booking' => 0, 'total' => 0, 'pct_agenda' => 0, 'pct_booking' => 0];
-        if ($end->lt($start)) {
-            return $empty;
-        }
-
-        [$startUtc, $endUtc] = $this->ocupacaoUtcQueryBounds($start, $end);
-
-        $row = $this->calendarEventsQuery($storeIds)
-            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->whereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO])
-            ->whereBetween('start_at', [$startUtc, $endUtc])
-            ->selectRaw(
-                'COUNT(*) as total,
-                 SUM(CASE
-                     WHEN marcacao_source = ? THEN 1
-                     WHEN marcacao_source IN (?, ?, ?) THEN 0
-                     WHEN EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) THEN 1
-                     ELSE 0 END) as booking',
-                [
-                    ActivityLogMarcacaoOrigin::ONLINE,
-                    ActivityLogMarcacaoOrigin::AGENDA,
-                    ActivityLogMarcacaoOrigin::IMPORT,
-                    ActivityLogMarcacaoOrigin::SISTEMA,
-                ]
-            )
-            ->first();
-
-        $total = (int) ($row->total ?? 0);
-        if ($total === 0) {
-            return $empty;
-        }
-
-        $booking = (int) ($row->booking ?? 0);
-        $agenda = $total - $booking;
-        $pctBooking = (int) round(($booking / $total) * 100);
-
-        return [
-            'agenda' => $agenda,
-            'booking' => $booking,
-            'total' => $total,
-            'pct_agenda' => 100 - $pctBooking,
-            'pct_booking' => $pctBooking,
-        ];
-    }
-
-    /**
-     * Confirmadas vs não confirmadas no período (exclui cancelado/anulado/faltou).
-     *
-     * @return array{confirmadas: int, nao_confirmadas: int, total: int, pct_confirmadas: int, pct_nao_confirmadas: int}
-     */
-    private function marcacoesConfirmacaoEntre(Carbon $start, Carbon $end): array
-    {
-        if ($end->lt($start)) {
-            return [
-                'confirmadas' => 0,
-                'nao_confirmadas' => 0,
-                'total' => 0,
-                'pct_confirmadas' => 0,
-                'pct_nao_confirmadas' => 0,
-            ];
-        }
-
-        [$startUtc, $endUtc] = $this->ocupacaoUtcQueryBounds($start, $end);
-        $confirmados = [
-            CalendarEvent::STATUS_CONFIRMADO,
-            CalendarEvent::STATUS_CHEGOU,
-            CalendarEvent::STATUS_INICIADO,
-            CalendarEvent::STATUS_TERMINADO,
-            CalendarEvent::STATUS_COMPLETO,
-        ];
-        $naoConfirmados = [
-            CalendarEvent::STATUS_AGENDADO,
-            CalendarEvent::STATUS_NOTIFICADO,
-        ];
-
-        $row = $this->calendarEventsQuery()
-            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where(function ($q) use ($confirmados, $naoConfirmados): void {
-                $q->whereIn('status', array_merge($confirmados, $naoConfirmados))
-                    ->orWhereNull('status');
-            })
-            ->whereBetween('start_at', [$startUtc, $endUtc])
-            ->selectRaw(
-                'SUM(CASE WHEN status IN (?,?,?,?,?) THEN 1 ELSE 0 END) as confirmadas,
-                 SUM(CASE WHEN status IS NULL OR status IN (?,?) THEN 1 ELSE 0 END) as nao_confirmadas',
-                [...$confirmados, ...$naoConfirmados]
-            )
-            ->first();
-
-        $confirmadas = (int) ($row->confirmadas ?? 0);
-        $naoConfirmadas = (int) ($row->nao_confirmadas ?? 0);
-        $total = $confirmadas + $naoConfirmadas;
-        $pctConfirmadas = $total > 0 ? (int) round(($confirmadas / $total) * 100) : 0;
-        $pctNao = $total > 0 ? (100 - $pctConfirmadas) : 0;
-
-        return [
-            'confirmadas' => $confirmadas,
-            'nao_confirmadas' => $naoConfirmadas,
-            'total' => $total,
-            'pct_confirmadas' => $pctConfirmadas,
-            'pct_nao_confirmadas' => $pctNao,
-        ];
+        return view('dashboard.index', array_merge([
+            'period' => $period,
+            'grouping' => $grouping,
+            'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
+            'dash' => $dash,
+        ], $this->dashStoreViewData($filter)));
     }
 
     /**
@@ -752,6 +542,10 @@ class DashboardController extends Controller
                 $today->copy()->startOfMonth(),
                 $today->copy()->endOfMonth()->endOfDay(),
             ],
+            'ano' => [
+                $today->copy()->startOfYear(),
+                $today->copy()->endOfYear()->endOfDay(),
+            ],
             default => [
                 $today->copy()->startOfDay(),
                 $today->copy()->endOfDay(),
@@ -764,17 +558,13 @@ class DashboardController extends Controller
      *
      * @return array<string, array{total: int, concluidas: int, faltas: int, canceladas: int, ativas: int, desde: string, ate: string}>
      */
-    private function resumoMarcacoesOpsPorPeriodo(Carbon $today): array
+    private function resumoMarcacoesOpsPorPeriodo(array $bounds): array
     {
-        $periods = ['ontem', 'hoje', 'amanha', 'semana', 'mes'];
-        /** @var array<string, array{0: Carbon, 1: Carbon}> $bounds */
-        $bounds = [];
-        foreach ($periods as $period) {
-            $bounds[$period] = $this->resumoPeriodBounds($period, $today);
-        }
+        $periods = array_keys($bounds);
 
-        $coverStart = $bounds['hoje'][0]->copy();
-        $coverEnd = $bounds['hoje'][1]->copy();
+        $first = reset($bounds);
+        $coverStart = $first[0]->copy();
+        $coverEnd = $first[1]->copy();
         foreach ($bounds as [$start, $end]) {
             if ($start->lt($coverStart)) {
                 $coverStart = $start->copy();
@@ -869,16 +659,13 @@ class DashboardController extends Controller
         Store $store,
         Collection $prestadorAgents,
         Collection $prestadorUserIds,
+        array $bounds,
     ): array {
-        $periods = ['hoje', 'ontem', 'amanha', 'semana', 'mes'];
-        /** @var array<string, array{0: Carbon, 1: Carbon}> $bounds */
-        $bounds = [];
-        foreach ($periods as $period) {
-            $bounds[$period] = $this->resumoPeriodBounds($period, $today);
-        }
+        $periods = array_keys($bounds);
 
-        $coverStart = $bounds['hoje'][0]->copy();
-        $coverEnd = $bounds['hoje'][1]->copy();
+        $first = reset($bounds);
+        $coverStart = $first[0]->copy();
+        $coverEnd = $first[1]->copy();
         foreach ($bounds as [$start, $end]) {
             if ($start->lt($coverStart)) {
                 $coverStart = $start->copy();
@@ -1377,196 +1164,30 @@ class DashboardController extends Controller
     /**
      * Dashboard de Clientes (métricas baseadas em marcações de serviços)
      */
-    public function clientes(Request $request)
+    public function clientes(Request $request, MarcacoesDashboardService $periods, ClientesDashboardService $service)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
         }
 
         $filter = $this->resolveDashboardStoreContext($request);
-        $storeIds = $filter['store_ids'];
-        $storeId = $this->primaryDashboardStoreId();
+        $now = StoreBusinessTime::nowForStore($this->primaryDashboardStoreId());
 
-        $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
-        $startOfMonth = $today->copy()->startOfMonth();
-        $endOfMonth = $today->copy()->endOfMonth()->endOfDay();
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'clientes');
+        $period = $periods->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $now->copy()->startOfDay(),
+        );
+        $grouping = $periods->resolveGrouping($request->query('agrupar'), $period['days']);
 
-        $marcacoesBase = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->whereNotNull('client_id');
-
-        $totalClientes = Client::forOrganization(current_organization_id())->count();
-        $totalClientesComMarcacao = (clone $marcacoesBase)->distinct('client_id')->count('client_id');
-
-        $clientesEsteMes = Client::forOrganization(current_organization_id())->whereMonth('created_at', $today->month)
-            ->whereYear('created_at', $today->year)
-            ->count();
-
-        $marcacoesEsteMes = (clone $marcacoesBase)
-            ->whereBetween('start_at', [
-                StoreBusinessTime::toUtcInstant($startOfMonth),
-                StoreBusinessTime::toUtcInstant($endOfMonth),
-            ])
-            ->get();
-
-        $primeiraMarcacaoPorCliente = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->whereNotNull('client_id')
-            ->selectRaw('client_id, min(start_at) as primeira')
-            ->groupBy('client_id')
-            ->pluck('primeira', 'client_id');
-
-        $marcacoesNovosClientes = 0;
-        $marcacoesRecorrentes = 0;
-        foreach ($marcacoesEsteMes as $ev) {
-            $primeira = $primeiraMarcacaoPorCliente[$ev->client_id] ?? null;
-            if ($primeira === null) {
-                $marcacoesRecorrentes++;
-
-                continue;
-            }
-            $primeiraDt = $primeira instanceof \Carbon\Carbon ? $primeira : Carbon::parse($primeira);
-            if ($primeiraDt->between($startOfMonth, $endOfMonth)) {
-                $marcacoesNovosClientes++;
-            } else {
-                $marcacoesRecorrentes++;
-            }
-        }
-
-        $clientesComUmaOuMais = (clone $marcacoesBase)->distinct('client_id')->pluck('client_id');
-        $clientesComDuasOuMais = $this->calendarEventsQuery($storeIds)->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->whereNotNull('client_id')
-            ->selectRaw('client_id, count(*) as total')
-            ->groupBy('client_id')
-            ->havingRaw('count(*) >= 2')
-            ->pluck('client_id');
-        $taxaRetencao = $clientesComUmaOuMais->count() > 0
-            ? round(($clientesComDuasOuMais->count() / $clientesComUmaOuMais->count()) * 100, 1)
-            : 0;
-
-        $receitaPorCliente = $this->receitaPorCliente();
-        $topClientesPorMarcacoes = Client::query()
-            ->forOrganization(current_organization_id())
-            ->whereIn('id', $clientesComUmaOuMais)
-            ->withCount(['calendarEvents as marcacoes_count' => function ($q) use ($storeIds) {
-                $q->whereIn('store_id', $storeIds)
-                    ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-                    ->where('status', '!=', CalendarEvent::STATUS_CANCELADO);
-            }])
-            ->orderByDesc('marcacoes_count')
-            ->limit(10)
-            ->get()
-            ->map(function ($c) use ($receitaPorCliente) {
-                $c->receita = $receitaPorCliente->get($c->id, 0);
-
-                return $c;
-            });
-
-        $topClientesPorReceita = Client::query()
-            ->forOrganization(current_organization_id())
-            ->whereIn('id', $receitaPorCliente->keys())
-            ->withCount(['calendarEvents as marcacoes_count' => function ($q) use ($storeIds) {
-                $q->whereIn('store_id', $storeIds)
-                    ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-                    ->where('status', '!=', CalendarEvent::STATUS_CANCELADO);
-            }])
-            ->get()
-            ->sortByDesc(fn ($c) => $receitaPorCliente->get($c->id, 0))
-            ->take(10)
-            ->values()
-            ->map(function ($c) use ($receitaPorCliente) {
-                $c->receita = $receitaPorCliente->get($c->id, 0);
-
-                return $c;
-            });
-
-        $intervaloMedioDias = $this->intervaloMedioEntreVisitas();
-
-        $monthlyGrowth = [];
-        for ($i = 5; $i >= 0; $i--) {
-            $date = StoreBusinessTime::nowForStore($storeId)->subMonths($i);
-            $monthlyGrowth[] = [
-                'month' => $date->locale('pt_PT')->translatedFormat('M'),
-                'count' => Client::forOrganization(current_organization_id())->whereMonth('created_at', $date->month)->whereYear('created_at', $date->year)->count(),
-            ];
-        }
-
-        $recentClients = Client::forOrganization(current_organization_id())->orderBy('created_at', 'desc')->limit(10)->get();
-
-        return view('dashboard.clientes', array_merge(compact(
-            'totalClientes',
-            'totalClientesComMarcacao',
-            'clientesEsteMes',
-            'marcacoesNovosClientes',
-            'marcacoesRecorrentes',
-            'taxaRetencao',
-            'topClientesPorMarcacoes',
-            'topClientesPorReceita',
-            'intervaloMedioDias',
-            'monthlyGrowth',
-            'recentClients'
-        ), $this->dashStoreViewData($filter)));
-    }
-
-    /**
-     * Receita total por client_id baseada em vendas concluídas (pagas) de marcações completas.
-     */
-    private function receitaPorCliente()
-    {
-        $storeIds = $this->dashboardStoreIds();
-
-        return Sale::query()
-            ->whereIn('store_id', $storeIds)
-            ->where('status', Sale::STATUS_PAGO)
-            ->whereNotNull('client_id')
-            ->whereHas('calendarEvent', function ($q) use ($storeIds) {
-                $q->whereIn('store_id', $storeIds)
-                    ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-                    ->where('status', CalendarEvent::STATUS_COMPLETO);
-            })
-            ->groupBy('client_id')
-            ->selectRaw('client_id, sum(total) as total')
-            ->pluck('total', 'client_id')
-            ->mapWithKeys(function ($total, $clientId) {
-                return [(int) $clientId => (float) $total];
-            });
-    }
-
-    /**
-     * Intervalo médio em dias entre visitas consecutivas (clientes com 2+ marcações).
-     */
-    private function intervaloMedioEntreVisitas(): ?float
-    {
-        $clientIds = $this->calendarEventsQuery()->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-            ->whereNotNull('client_id')
-            ->selectRaw('client_id, count(*) as c')
-            ->groupBy('client_id')
-            ->havingRaw('count(*) >= 2')
-            ->pluck('client_id');
-
-        if ($clientIds->isEmpty()) {
-            return null;
-        }
-
-        $somas = 0;
-        $n = 0;
-        foreach ($clientIds as $clientId) {
-            $datas = $this->calendarEventsQuery()->where('client_id', $clientId)
-                ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-                ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-                ->orderBy('start_at')
-                ->pluck('start_at')
-                ->map(fn ($d) => $d->startOfDay()->timestamp);
-            $datas = $datas->values()->all();
-            for ($i = 1; $i < count($datas); $i++) {
-                $somas += ($datas[$i] - $datas[$i - 1]) / 86400;
-                $n++;
-            }
-        }
-
-        return $n > 0 ? round($somas / $n, 1) : null;
+        return view('dashboard.clientes', array_merge([
+            'period' => $period,
+            'grouping' => $grouping,
+            'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
+            'cli' => $service->build($filter['store_ids'], (int) current_organization_id(), $period, $grouping, $now),
+        ], $this->dashStoreViewData($filter)));
     }
 
     /**
@@ -1580,7 +1201,7 @@ class DashboardController extends Controller
     /**
      * Dashboard de Ocupação (taxa de ocupação, picos, dias, duração média).
      */
-    public function ocupacao(Request $request, MarcacaoGlueSuggestionsService $glueSuggestions)
+    public function ocupacao(Request $request, MarcacaoGlueSuggestionsService $glueSuggestions, MarcacoesDashboardService $periods)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -1596,17 +1217,24 @@ class DashboardController extends Controller
         $store = Store::query()->find($storeId) ?? current_store()->get();
         $tz = $store->bookingTimezone();
         $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
-        $year = (int) $request->input('year', $today->year);
-        $month = (int) $request->input('month', $today->month);
-        $year = max($this->ocupacaoMinYear($store), min($today->year, $year));
-        $month = max(1, min(12, $month));
-        if ($year === $today->year && $month > $today->month) {
-            $month = $today->month;
-        }
 
-        [$startOfMonth, $endOfMonth] = $this->ocupacaoStoreMonthBounds($store, $year, $month);
-        [$startOfMonthUtc, $endOfMonthUtc] = $this->ocupacaoUtcQueryBounds($startOfMonth, $endOfMonth);
-        [$startOfWeek, $endOfWeek] = $this->ocupacaoWeekRangeInMonth($startOfMonth, $endOfMonth, $today);
+        // Mesmo filtro de período do Marcações e do Financeiro.
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'ocupacao');
+        $period = $periods->resolvePeriod(
+            $periodo,
+            $desde,
+            $ate,
+            $today->copy(),
+        );
+        // O período escolhido (as secções abaixo dos indicadores usam-no).
+        $periodStart = $period['start']->copy()->setTimezone($tz)->startOfDay();
+        $periodEnd = $period['end']->copy()->setTimezone($tz)->endOfDay();
+        [$periodStartUtc, $periodEndUtc] = $this->ocupacaoUtcQueryBounds($periodStart, $periodEnd);
+        // Indicadores fixos: hoje, esta semana e este mês (como no Financeiro).
+        $startOfWeek = $today->copy()->startOfWeek(Carbon::MONDAY);
+        $endOfWeek = $startOfWeek->copy()->endOfWeek(Carbon::SUNDAY);
+        $startOfCurrentMonth = $today->copy()->startOfMonth();
+        $endOfCurrentMonth = $today->copy()->endOfMonth();
 
         $prestadorAgents = $this->ocupacaoPrestadorAgents();
         $prestadorUserIds = $prestadorAgents->pluck('user_id')->filter()->map(fn ($id): int => (int) $id)->values();
@@ -1615,11 +1243,18 @@ class DashboardController extends Controller
 
         $endOfToday = $today->copy()->endOfDay();
         $capacityMinutesHoje = $this->ocupacaoCapacityAcrossStores($today, $endOfToday, $prestadorAgents, true);
-        $capacityMinutesMonth = $this->ocupacaoCapacityAcrossStores($startOfMonth, $endOfMonth, $prestadorAgents, true);
+        $capacityMinutesMonth = $this->ocupacaoCapacityAcrossStores($startOfCurrentMonth, $endOfCurrentMonth, $prestadorAgents, true);
         $capacityMinutesWeek = $this->ocupacaoCapacityAcrossStores($startOfWeek, $endOfWeek, $prestadorAgents, true);
+        $capacityMinutesPeriodo = $this->ocupacaoCapacityAcrossStores($periodStart, $periodEnd, $prestadorAgents, true);
         $filledMinutesHoje = $this->ocupacaoFilledMinutesBetween($today, $endOfToday, $prestadorUserIds);
-        $filledMinutesMonth = $this->ocupacaoFilledMinutesBetween($startOfMonth, $endOfMonth, $prestadorUserIds);
+        $filledMinutesMonth = $this->ocupacaoFilledMinutesBetween($startOfCurrentMonth, $endOfCurrentMonth, $prestadorUserIds);
         $filledMinutesWeek = $this->ocupacaoFilledMinutesBetween($startOfWeek, $endOfWeek, $prestadorUserIds);
+        $filledMinutesPeriodo = $this->ocupacaoFilledMinutesBetween($periodStart, $periodEnd, $prestadorUserIds);
+        $taxaOcupacaoPeriodo = $capacityMinutesPeriodo > 0
+            ? round(min(100, ($filledMinutesPeriodo / $capacityMinutesPeriodo) * 100), 1)
+            : 0;
+        $horasOcupacaoPeriodo = $this->ocupacaoFormatDurationLabel((int) round($filledMinutesPeriodo))
+            .' / '.$this->ocupacaoFormatDurationLabel($capacityMinutesPeriodo);
 
         $taxaOcupacaoHoje = $capacityMinutesHoje > 0
             ? round(min(100, ($filledMinutesHoje / $capacityMinutesHoje) * 100), 1)
@@ -1639,7 +1274,7 @@ class DashboardController extends Controller
             .' / '.$this->ocupacaoFormatDurationLabel($capacityMinutesMonth);
 
         $marcacoesBase = $this->ocupacaoMarcacoesBase($prestadorUserIds)
-            ->whereBetween('start_at', [$startOfMonthUtc, $endOfMonthUtc]);
+            ->whereBetween('start_at', [$periodStartUtc, $periodEndUtc]);
 
         $porHora = array_fill(0, 24, 0);
         $diasNomes = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -1660,11 +1295,11 @@ class DashboardController extends Controller
         }
 
         $duracaoMediaGeral = CalendarEventService::query()
-            ->whereHas('event', function ($q) use ($prestadorUserIds, $startOfMonthUtc, $endOfMonthUtc, $storeIds) {
+            ->whereHas('event', function ($q) use ($prestadorUserIds, $periodStartUtc, $periodEndUtc, $storeIds) {
                 $q->whereIn('store_id', $storeIds)
                     ->where('event_type', CalendarEvent::TYPE_MARCACAO)
                     ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-                    ->whereBetween('start_at', [$startOfMonthUtc, $endOfMonthUtc])
+                    ->whereBetween('start_at', [$periodStartUtc, $periodEndUtc])
                     ->whereIn('user_id', $prestadorUserIds);
             })
             ->selectRaw('calendar_event_id, sum(duration) as total_min')
@@ -1673,11 +1308,11 @@ class DashboardController extends Controller
             ->avg('total_min');
 
         $duracaoMediaPorServico = CalendarEventService::query()
-            ->whereHas('event', function ($q) use ($prestadorUserIds, $startOfMonthUtc, $endOfMonthUtc, $storeIds) {
+            ->whereHas('event', function ($q) use ($prestadorUserIds, $periodStartUtc, $periodEndUtc, $storeIds) {
                 $q->whereIn('store_id', $storeIds)
                     ->where('event_type', CalendarEvent::TYPE_MARCACAO)
                     ->where('status', '!=', CalendarEvent::STATUS_CANCELADO)
-                    ->whereBetween('start_at', [$startOfMonthUtc, $endOfMonthUtc])
+                    ->whereBetween('start_at', [$periodStartUtc, $periodEndUtc])
                     ->whereIn('user_id', $prestadorUserIds);
             })
             ->join('services', 'calendar_event_services.service_id', '=', 'services.id')
@@ -1687,8 +1322,8 @@ class DashboardController extends Controller
             ->limit(10)
             ->get();
 
-        $ocupacaoPorTecnico = $this->ocupacaoPorTecnico($startOfMonth, $endOfMonth, $store, $prestadorAgents, $prestadorUserIds);
-        $slotsMaisVazios = $this->ocupacaoSlotsMaisVazios($startOfMonth, $endOfMonth, $store, $prestadorUserIds, $numTecnicos);
+        $ocupacaoPorTecnico = $this->ocupacaoPorTecnico($periodStart, $periodEnd, $store, $prestadorAgents, $prestadorUserIds);
+        $slotsMaisVazios = $this->ocupacaoSlotsMaisVazios($periodStart, $periodEnd, $store, $prestadorUserIds, $numTecnicos);
 
         $totalMarcacoesMes = (clone $marcacoesBase)->count();
         $horasTrabalhoMes = $totalMarcacoesMes > 0 && $duracaoMediaGeral
@@ -1712,16 +1347,8 @@ class DashboardController extends Controller
             ->map(fn (string $key) => $shortWeekdayLabels[$key] ?? $key)
             ->implode(', ');
 
-        $periodLabel = $startOfMonth->copy()->locale('pt')->translatedFormat('F Y');
-        $weekPeriodLabel = $startOfWeek->isSameDay($endOfWeek)
-            ? $startOfWeek->format('d/m/Y')
-            : $startOfWeek->format('d/m').'–'.$endOfWeek->format('d/m/Y');
-        $availableYears = range($this->ocupacaoMinYear($store), $today->year);
-        $monthOptions = [
-            1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril',
-            5 => 'Maio', 6 => 'Junho', 7 => 'Julho', 8 => 'Agosto',
-            9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro',
-        ];
+        $periodLabel = $period['label'];
+        $groupingRequested = 'auto';
         $storeHoursLabel = $store->hoursDisplayLabel();
         $ocupacaoTimezoneLabel = $tz;
 
@@ -1741,12 +1368,11 @@ class DashboardController extends Controller
             'slotsMaisVazios',
             'totalMarcacoesMes',
             'horasTrabalhoMes',
-            'year',
-            'month',
-            'availableYears',
-            'monthOptions',
+            'taxaOcupacaoPeriodo',
+            'horasOcupacaoPeriodo',
+            'period',
+            'groupingRequested',
             'periodLabel',
-            'weekPeriodLabel',
             'storeHoursLabel',
             'storeOpenDaysLabel',
             'avgUsefulHoursPerOpenDayPerTech',
@@ -1754,18 +1380,6 @@ class DashboardController extends Controller
             'glueSuggestionsData',
             'gluePeriod',
         ), $this->dashStoreViewData($filter)));
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon} Limites inclusivos no fuso horário da loja.
-     */
-    private function ocupacaoStoreMonthBounds(Store $store, int $year, int $month): array
-    {
-        $tz = $store->bookingTimezone();
-        $start = Carbon::create($year, $month, 1, 0, 0, 0, $tz)->startOfMonth();
-        $end = $start->copy()->endOfMonth()->endOfDay();
-
-        return [$start, $end];
     }
 
     /**
@@ -1777,40 +1391,6 @@ class DashboardController extends Controller
             StoreBusinessTime::toUtcInstant($startLocal),
             StoreBusinessTime::toUtcInstant($endLocal),
         ];
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    private function ocupacaoWeekRangeInMonth(Carbon $startOfMonth, Carbon $endOfMonth, Carbon $today): array
-    {
-        $anchor = $today->betweenIncluded($startOfMonth, $endOfMonth)
-            ? $today
-            : $startOfMonth->copy()->day(min(15, $startOfMonth->daysInMonth));
-
-        $weekStart = $anchor->copy()->startOfWeek();
-        $weekEnd = $anchor->copy()->endOfWeek();
-        if ($weekStart->lt($startOfMonth)) {
-            $weekStart = $startOfMonth->copy();
-        }
-        if ($weekEnd->gt($endOfMonth)) {
-            $weekEnd = $endOfMonth->copy();
-        }
-
-        return [$weekStart->startOfDay(), $weekEnd->endOfDay()];
-    }
-
-    private function ocupacaoMinYear(Store $store): int
-    {
-        $earliest = $this->calendarEventsQuery()
-            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-            ->min('start_at');
-
-        if ($earliest === null) {
-            return (int) StoreBusinessTime::nowForStore($this->primaryDashboardStoreId())->year;
-        }
-
-        return max(2000, (int) Carbon::parse($earliest)->timezone($store->bookingTimezone())->year);
     }
 
     private function ocupacaoPrestadorUserIds(): Collection
@@ -2386,6 +1966,50 @@ class DashboardController extends Controller
         return CalendarEvent::query()->whereIn('store_id', $storeIds ?? $this->dashboardStoreIds());
     }
 
+    /** Guarda a tab ativa do Resumo (as tabs trocam no browser, sem recarregar). */
+    public function resumoPeriodo(Request $request)
+    {
+        $periodo = (string) $request->input('periodo', '');
+        if (in_array($periodo, self::RESUMO_PERIODS, true)) {
+            $request->session()->put(self::DASHBOARD_PERIOD_SESSION_KEY.'.resumo', [$periodo, null, null]);
+        }
+
+        return response()->noContent();
+    }
+
+    /** Sessão: último período escolhido em cada dashboard (dashboard.periodo.<dashboard>). */
+    private const DASHBOARD_PERIOD_SESSION_KEY = 'dashboard.periodo';
+
+    /**
+     * Período pedido (periodo, desde, ate). Sem "periodo" no URL usa o último guardado na sessão
+     * para esse dashboard; por omissão, o mês corrente (no Resumo, hoje).
+     *
+     * @param  list<string>  $allowed  períodos aceites (o Resumo também tem "ontem")
+     * @return array{0: string, 1: ?string, 2: ?string}
+     */
+    private function dashboardPeriodInput(Request $request, string $dashboard, array $allowed = MarcacoesDashboardService::PERIODS, string $default = 'mes'): array
+    {
+        $key = self::DASHBOARD_PERIOD_SESSION_KEY.'.'.$dashboard;
+        $periodo = (string) $request->query('periodo', '');
+        if (in_array($periodo, $allowed, true)) {
+            $input = [
+                $periodo,
+                $periodo === 'intervalo' ? $request->query('desde') : null,
+                $periodo === 'intervalo' ? $request->query('ate') : null,
+            ];
+            $request->session()->put($key, $input);
+
+            return $input;
+        }
+
+        $saved = $request->session()->get($key);
+        if (is_array($saved) && in_array($saved[0] ?? null, $allowed, true)) {
+            return [(string) $saved[0], $saved[1] ?? null, $saved[2] ?? null];
+        }
+
+        return [$default, null, null];
+    }
+
     /**
      * @param  array{store_id: ?int, scope: string, store_ids: list<int>}  $filter
      * @return array{dashStoreFilter: array, dashStoreSelected: int|string}
@@ -2455,78 +2079,4 @@ class DashboardController extends Controller
         return $total;
     }
 
-    /**
-     * @param  list<int>  $storeIds
-     * @return array<string, mixed>
-     */
-    private function mergeFinancialDashboardBuilds(array $storeIds, int $year, int $month): array
-    {
-        $builds = [];
-        foreach ($storeIds as $sid) {
-            $store = Store::query()->find((int) $sid);
-            if ($store instanceof Store) {
-                app(CurrentStore::class)->set($store);
-            }
-            $builds[] = $this->financialDashboard->build((int) $sid, $year, $month);
-        }
-
-        $primaryStore = Store::query()->find($this->primaryDashboardStoreId());
-        if ($primaryStore instanceof Store) {
-            app(CurrentStore::class)->set($primaryStore);
-        }
-
-        if ($builds === []) {
-            return $this->financialDashboard->build($this->primaryDashboardStoreId(), $year, $month);
-        }
-
-        $merged = $builds[0];
-        $sumKpiKeys = [
-            'receita', 'receita_anterior', 'receita_semana', 'receita_semana_anterior',
-            'num_faturas', 'clientes_unicos', 'dias_com_vendas', 'taxas', 'descontos',
-            'comissoes_estimadas', 'margem_estimada',
-        ];
-
-        for ($i = 1; $i < count($builds); $i++) {
-            $b = $builds[$i];
-            foreach ($sumKpiKeys as $key) {
-                $merged['kpis'][$key] = (float) ($merged['kpis'][$key] ?? 0) + (float) ($b['kpis'][$key] ?? 0);
-            }
-
-            $seriesA = $merged['receita_diaria'] ?? null;
-            $seriesB = $b['receita_diaria'] ?? null;
-            if (is_array($seriesA) && is_array($seriesB) && count($seriesA) === count($seriesB)) {
-                foreach ($seriesA as $idx => $row) {
-                    $merged['receita_diaria'][$idx]['receita'] = round(
-                        (float) ($row['receita'] ?? 0) + (float) ($seriesB[$idx]['receita'] ?? 0),
-                        2
-                    );
-                }
-            }
-        }
-
-        $k = &$merged['kpis'];
-        $k['receita'] = round((float) $k['receita'], 2);
-        $k['receita_anterior'] = round((float) $k['receita_anterior'], 2);
-        $k['receita_semana'] = round((float) $k['receita_semana'], 2);
-        $k['receita_semana_anterior'] = round((float) $k['receita_semana_anterior'], 2);
-        $k['taxas'] = round((float) $k['taxas'], 2);
-        $k['descontos'] = round((float) $k['descontos'], 2);
-        $k['comissoes_estimadas'] = round((float) $k['comissoes_estimadas'], 2);
-        $k['margem_estimada'] = round((float) $k['receita'] - (float) $k['comissoes_estimadas'], 2);
-        $k['ticket_medio'] = ((int) $k['num_faturas'] > 0)
-            ? round((float) $k['receita'] / (int) $k['num_faturas'], 2)
-            : null;
-        $k['receita_media_dia'] = ((int) $k['dias_com_vendas'] > 0)
-            ? round((float) $k['receita'] / (int) $k['dias_com_vendas'], 2)
-            : null;
-        $k['variacao_receita'] = ((float) $k['receita_anterior'] > 0)
-            ? round((((float) $k['receita'] - (float) $k['receita_anterior']) / (float) $k['receita_anterior']) * 100, 1)
-            : (((float) $k['receita'] > 0) ? 100.0 : 0.0);
-        $k['variacao_receita_semana'] = ((float) $k['receita_semana_anterior'] > 0)
-            ? round((((float) $k['receita_semana'] - (float) $k['receita_semana_anterior']) / (float) $k['receita_semana_anterior']) * 100, 1)
-            : (((float) $k['receita_semana'] > 0) ? 100.0 : 0.0);
-
-        // Rankings / destaques: loja primária (primeira) — agregação multi-loja não ordena bem.
-        return $merged;
-    }
 }

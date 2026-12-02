@@ -1,5 +1,18 @@
 @extends('partials.layouts.main')
 @section('title', 'Dashboard - Clientes | Beauty CRM')
+
+@section('css')
+@include('dashboard.partials.dm-styles')
+<style>
+    .dc-split { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--border-color, #eef0f4); }
+    .dc-split > span { display: block; height: 100%; }
+    .dc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8125rem; color: var(--muted-color); }
+    .dc-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+    .dc-big { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .dc-stat + .dc-stat { border-top: 1px solid var(--border-color, rgba(0,0,0,.06)); padding-top: 1rem; margin-top: 1rem; }
+</style>
+@endsection
+
 @section('content')
 
 @if (session('success'))
@@ -9,185 +22,141 @@
     </div>
 @endif
 
-<!-- Welcome Banner -->
-<div class="dash-welcome mb-4">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title mb-0">Clientes</h2>
+@include('dashboard.partials.period-filter', [
+    'title' => 'Clientes',
+    'action' => route('dashboard.clientes'),
+    'formId' => 'dash-clientes-filters',
+])
+
+@php
+    $k = $cli['kpis'];
+    $v = $cli['variacao'];
+    $num = fn ($n) => number_format((float) $n, 0, ',', ' ');
+    $eur = fn ($n) => number_format((float) $n, 0, ',', ' ').' €';
+    $trend = function ($value) use ($cli) {
+        if ($value === null) {
+            return '';
+        }
+        $cls = $value > 0 ? 'up' : ($value < 0 ? 'down' : '');
+
+        return '<span class="dm-trend '.$cls.'" title="vs '.e($cli['comparacao']).'">'.($value > 0 ? '+' : '').number_format($value, 1, ',', ' ').'%</span>';
+    };
+    $split = $cli['marcacoes_split'];
+    $splitTotal = $split['novos'] + $split['recorrentes'];
+    $pctNovosMarc = $splitTotal > 0 ? round($split['novos'] / $splitTotal * 100) : 0;
+    $groupingLabels = ['dia' => 'Por dia', 'semana' => 'Por semana', 'mes' => 'Por mês'];
+@endphp
+
+{{-- Indicadores do período --}}
+<div class="dm-kpis">
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-users-three"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $num($k['atendidos']) }} {!! $trend($v['atendidos']) !!}</div>
+            <div class="dash-kpi-label">Clientes atendidos</div>
+            <div class="dm-kpi-sub">{{ $num($k['marcacoes']) }} marcações · {{ $period['label'] }}</div>
         </div>
-        <div class="dash-welcome-actions d-flex align-items-center gap-2 flex-wrap">
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'inputId' => 'dash_clientes_store_filter',
-            ])
-            <a href="{{ route('clientes.create') }}" class="btn btn-primary btn-sm dash-welcome-filter-btn text-nowrap">
-                <i class="ph ph-plus"></i><span class="dash-welcome-filter-btn-label">Novo Cliente</span>
-            </a>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon info"><i class="ph-duotone ph-sparkle"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $num($k['novos']) }} {!! $trend($v['novos']) !!}</div>
+            <div class="dash-kpi-label">Clientes novos</div>
+            <div class="dm-kpi-sub">1.ª marcação no período</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon success"><i class="ph-duotone ph-repeat"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $k['pct_recorrentes'] !== null ? $k['pct_recorrentes'].'%' : '—' }}</div>
+            <div class="dash-kpi-label">Recorrentes</div>
+            <div class="dm-kpi-sub">{{ $num($k['recorrentes']) }} já tinham vindo antes</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-user-plus"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $num($k['registados']) }} {!! $trend($v['registados']) !!}</div>
+            <div class="dash-kpi-label">Registados</div>
+            <div class="dm-kpi-sub">{{ $num($k['total_clientes']) }} clientes no total</div>
         </div>
     </div>
 </div>
 
-<!-- KPI Strip -->
-<div class="dash-kpi-strip mb-4">
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon primary">
-            <i class="ph-duotone ph-users"></i>
-        </div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $totalClientes ?? 0 }}</div>
-            <div class="dash-kpi-label">Total Clientes (ativos)</div>
-        </div>
-    </div>
-
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon success">
-            <i class="ph-duotone ph-calendar-check"></i>
-        </div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $totalClientesComMarcacao ?? 0 }}</div>
-            <div class="dash-kpi-label">Com marcações</div>
-        </div>
-    </div>
-
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon info">
-            <i class="ph-duotone ph-user-plus"></i>
-        </div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $clientesEsteMes ?? 0 }}</div>
-            <div class="dash-kpi-label">Registados este mês</div>
-        </div>
-    </div>
-
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon warning">
-            <i class="ph-duotone ph-repeat"></i>
-        </div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $taxaRetencao ?? 0 }}%</div>
-            <div class="dash-kpi-label">Taxa de retenção</div>
-        </div>
-    </div>
-</div>
-
-<!-- Marcações este mês: Novos vs Recorrentes -->
+{{-- Evolução + novos vs recorrentes --}}
 <div class="dash-grid dash-grid-charts mb-4">
     <div class="card dash-chart-main">
-        <div class="card-header">
-            <h5 class="card-title">Marcações este mês: clientes novos vs recorrentes</h5>
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <h5 class="card-title mb-0">Evolução</h5>
+            <div class="d-flex flex-wrap align-items-center gap-2 dm-series-tools">
+                <select class="form-select form-select-sm w-auto" form="dash-clientes-filters" name="agrupar" aria-label="Agrupar"
+                    onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+                    <option value="" @selected($groupingRequested === 'auto')>Automático ({{ mb_strtolower($groupingLabels[$grouping]) }})</option>
+                    @foreach ($groupingLabels as $gKey => $gLabel)
+                        <option value="{{ $gKey }}" @selected($groupingRequested === $gKey)>{{ $gLabel }}</option>
+                    @endforeach
+                </select>
+            </div>
         </div>
         <div class="card-body">
-            <p class="text-muted small mb-3">Marcações de clientes que marcaram pela 1.ª vez este mês vs clientes que já tinham histórico.</p>
-            <div class="d-flex gap-4 flex-wrap align-items-center">
-                <div class="d-flex align-items-center gap-2">
-                    <span class="dash-traffic-dot" style="--dot-color: var(--info-color)"></span>
-                    <span><strong>{{ $marcacoesNovosClientes ?? 0 }}</strong> novas (1.ª vez no período)</span>
-                </div>
-                <div class="d-flex align-items-center gap-2">
-                    <span class="dash-traffic-dot" style="--dot-color: var(--success-color)"></span>
-                    <span><strong>{{ $marcacoesRecorrentes ?? 0 }}</strong> recorrentes</span>
-                </div>
-            </div>
-            @php
-                $totalMarcMes = ($marcacoesNovosClientes ?? 0) + ($marcacoesRecorrentes ?? 0);
-                $pctNovos = $totalMarcMes > 0 ? round((($marcacoesNovosClientes ?? 0) / $totalMarcMes) * 100) : 0;
-                $pctRec = $totalMarcMes > 0 ? round((($marcacoesRecorrentes ?? 0) / $totalMarcMes) * 100) : 0;
-            @endphp
-            <div class="progress mt-3" style="height: 1.5rem;">
-                <div class="progress-bar bg-info" style="width: {{ $pctNovos }}%">{{ $pctNovos }}%</div>
-                <div class="progress-bar bg-success" style="width: {{ $pctRec }}%">{{ $pctRec }}%</div>
-            </div>
+            <div id="dcEvolucaoChart" style="min-height: 320px"></div>
         </div>
     </div>
 
     <div class="card">
         <div class="card-header">
-            <h5 class="card-title">Intervalo médio entre visitas</h5>
-        </div>
-        <div class="card-body d-flex align-items-center justify-content-center flex-column">
-            @if(isset($intervaloMedioDias) && $intervaloMedioDias !== null)
-                <div class="display-4 fw-bold text-primary">{{ number_format($intervaloMedioDias, 0) }}</div>
-                <div class="text-muted">dias</div>
-                <p class="small text-muted mt-2 mb-0">Média para clientes com 2+ marcações</p>
-            @else
-                <p class="text-muted mb-0">Dados insuficientes (é preciso pelo menos um cliente com 2+ marcações).</p>
-            @endif
-        </div>
-    </div>
-</div>
-
-<!-- Gráfico crescimento + Distribuição -->
-<div class="dash-grid dash-grid-charts mb-4">
-    <div class="card dash-chart-main">
-        <div class="card-header">
-            <h5 class="card-title">Novos clientes (últimos 6 meses)</h5>
+            <h5 class="card-title mb-0">Novos vs recorrentes</h5>
         </div>
         <div class="card-body">
-            <div class="chart-container" id="growthChart"></div>
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-header">
-            <h5 class="card-title">Retenção</h5>
-        </div>
-        <div class="card-body">
-            <div class="chart-container" id="retencaoDonutChart"></div>
-            <div class="dash-traffic-legend mt-2">
-                <div class="dash-traffic-item">
-                    <span class="dash-traffic-dot" style="--dot-color: var(--success-color)"></span>
-                    <span class="dash-traffic-name">Com 2+ marcações</span>
-                    <span class="dash-traffic-val">{{ $taxaRetencao ?? 0 }}%</span>
+            <div class="dc-stat">
+                <div class="small text-muted mb-2">Marcações no período</div>
+                <div class="dc-split mb-2" title="{{ $pctNovosMarc }}% de clientes novos">
+                    <span style="width: {{ $pctNovosMarc }}%; background: var(--info-color, #0ea5e9)"></span>
+                    <span style="width: {{ $splitTotal > 0 ? 100 - $pctNovosMarc : 0 }}%; background: var(--success-color, #10b981)"></span>
                 </div>
-                <div class="dash-traffic-item">
-                    <span class="dash-traffic-dot" style="--dot-color: var(--muted-color)"></span>
-                    <span class="dash-traffic-name">Apenas 1 marcação</span>
-                    <span class="dash-traffic-val">{{ 100 - ($taxaRetencao ?? 0) }}%</span>
+                <div class="dc-legend">
+                    <span><i style="background: var(--info-color, #0ea5e9)"></i><strong class="text-body">{{ $num($split['novos']) }}</strong> de clientes novos</span>
+                    <span><i style="background: var(--success-color, #10b981)"></i><strong class="text-body">{{ $num($split['recorrentes']) }}</strong> de recorrentes</span>
                 </div>
+            </div>
+            <div class="dc-stat">
+                <div class="small text-muted mb-1">Intervalo médio entre visitas</div>
+                @if ($k['intervalo_medio'] !== null)
+                    <div class="dc-big">{{ $num($k['intervalo_medio']) }} <span class="fs-6 fw-normal text-muted">dias</span></div>
+                    <div class="small text-muted">desde a visita anterior, nas visitas do período</div>
+                @else
+                    <div class="text-muted small">Ainda sem regressos no período.</div>
+                @endif
+            </div>
+            <div class="dc-stat">
+                <div class="small text-muted mb-1">Visitas por cliente</div>
+                <div class="dc-big">{{ $k['visitas_por_cliente'] !== null ? number_format($k['visitas_por_cliente'], 1, ',', ' ') : '—' }}</div>
+                <div class="small text-muted">média de marcações por cliente atendido</div>
             </div>
         </div>
     </div>
 </div>
 
-<!-- Top clientes por marcações e por receita -->
-<div class="dash-grid dash-grid-content mb-4">
-    <div class="card">
-        <div class="card-header">
-            <h5 class="card-title">Top clientes por marcações</h5>
-            <div class="card-actions">
-                <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver Todos</a>
-            </div>
+{{-- Melhores clientes no período --}}
+<div class="dm-grid-2 mb-4">
+    <div class="card mb-0">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0">Mais marcações</h5>
+            <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver todos</a>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table dash-table">
-                    <thead>
-                        <tr>
-                            <th>Cliente</th>
-                            <th>Marcações</th>
-                            <th>Receita</th>
-                            <th></th>
-                        </tr>
-                    </thead>
+                <table class="table dash-table dm-table mb-0">
+                    <thead><tr><th>Cliente</th><th class="text-end">Marcações</th><th class="text-end">Receita</th></tr></thead>
                     <tbody>
-                        @forelse($topClientesPorMarcacoes ?? [] as $c)
+                        @forelse ($cli['top_marcacoes'] as $row)
                             <tr>
-                                <td>
-                                    <a href="{{ route('clientes.show', $c) }}" class="fw-medium">{{ $c->name }}</a>
-                                    @if($c->email)<br><span class="small text-muted">{{ $c->email }}</span>@endif
-                                </td>
-                                <td>{{ $c->marcacoes_count ?? 0 }}</td>
-                                <td>{{ number_format($c->receita ?? 0, 0, ',', '.') }} €</td>
-                                <td>
-                                    <a href="{{ route('clientes.show', $c) }}" class="btn btn-sm btn-light" title="Ver"><i class="ph ph-eye"></i></a>
-                                </td>
+                                <td><a href="{{ route('clientes.show', $row->client) }}" class="fw-medium">{{ $row->client->name }}</a></td>
+                                <td class="text-end">{{ $num($row->marcacoes) }}</td>
+                                <td class="text-end">{{ $row->receita > 0 ? $eur($row->receita) : '—' }}</td>
                             </tr>
                         @empty
-                            <tr>
-                                <td colspan="4" class="text-center text-muted py-3">Nenhum cliente com marcações.</td>
-                            </tr>
+                            <tr><td colspan="3" class="dm-empty">Sem marcações no período.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -195,41 +164,24 @@
         </div>
     </div>
 
-    <div class="card">
-        <div class="card-header">
-            <h5 class="card-title">Top clientes por receita</h5>
-            <div class="card-actions">
-                <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver Todos</a>
-            </div>
+    <div class="card mb-0">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0">Mais receita</h5>
+            <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver todos</a>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table dash-table">
-                    <thead>
-                        <tr>
-                            <th>Cliente</th>
-                            <th>Receita</th>
-                            <th>Marcações</th>
-                            <th></th>
-                        </tr>
-                    </thead>
+                <table class="table dash-table dm-table mb-0">
+                    <thead><tr><th>Cliente</th><th class="text-end">Receita</th><th class="text-end">Marcações</th></tr></thead>
                     <tbody>
-                        @forelse($topClientesPorReceita ?? [] as $c)
+                        @forelse ($cli['top_receita'] as $row)
                             <tr>
-                                <td>
-                                    <a href="{{ route('clientes.show', $c) }}" class="fw-medium">{{ $c->name }}</a>
-                                    @if($c->email)<br><span class="small text-muted">{{ $c->email }}</span>@endif
-                                </td>
-                                <td class="fw-semibold">{{ number_format($c->receita ?? 0, 0, ',', '.') }} €</td>
-                                <td>{{ $c->marcacoes_count ?? 0 }}</td>
-                                <td>
-                                    <a href="{{ route('clientes.show', $c) }}" class="btn btn-sm btn-light" title="Ver"><i class="ph ph-eye"></i></a>
-                                </td>
+                                <td><a href="{{ route('clientes.show', $row->client) }}" class="fw-medium">{{ $row->client->name }}</a></td>
+                                <td class="text-end fw-semibold">{{ $eur($row->receita) }}</td>
+                                <td class="text-end">{{ $num($row->marcacoes) }}</td>
                             </tr>
                         @empty
-                            <tr>
-                                <td colspan="4" class="text-center text-muted py-3">Nenhum cliente com receita.</td>
-                            </tr>
+                            <tr><td colspan="3" class="dm-empty">Sem receita de marcações concluídas no período.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -238,43 +190,26 @@
     </div>
 </div>
 
-<!-- Clientes recentes -->
+{{-- Registados no período --}}
 <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="card-title mb-0">Clientes recentes</h5>
-        <div class="card-actions">
-            <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver Todos</a>
-        </div>
+        <h5 class="card-title mb-0">Registados · {{ $period['label'] }}</h5>
+        <a href="{{ route('clientes.index') }}" class="btn btn-sm btn-outline-primary">Ver todos</a>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table dash-table">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Nome</th>
-                        <th>Email</th>
-                        <th>Telefone</th>
-                        <th>Data Registo</th>
-                        <th>Ações</th>
-                    </tr>
-                </thead>
+            <table class="table dash-table dm-table mb-0">
+                <thead><tr><th>Nome</th><th>Email</th><th>Telefone</th><th class="text-end">Registo</th></tr></thead>
                 <tbody>
-                    @forelse($recentClients ?? [] as $client)
+                    @forelse ($cli['registados_lista'] as $client)
                         <tr>
-                            <td><a href="{{ route('clientes.show', $client) }}" class="fw-medium">{{ $client->client_id }}</a></td>
-                            <td>{{ $client->name }}</td>
-                            <td>{{ $client->email ?? '—' }}</td>
-                            <td>{{ $client->phone ?? '—' }}</td>
-                            <td>{{ $client->created_at->format('d/m/Y') }}</td>
-                            <td>
-                                <a href="{{ route('clientes.show', $client) }}" class="btn btn-sm btn-light" title="Ver"><i class="ph ph-eye"></i></a>
-                            </td>
+                            <td><a href="{{ route('clientes.show', $client) }}" class="fw-medium">{{ $client->name }}</a></td>
+                            <td>{{ $client->email ?: '—' }}</td>
+                            <td class="text-nowrap">{{ $client->phone ?: '—' }}</td>
+                            <td class="text-end text-nowrap">{{ $client->created_at?->timezone($period['start']->getTimezone())->format('d/m/Y') }}</td>
                         </tr>
                     @empty
-                        <tr>
-                            <td colspan="6" class="text-center text-muted py-3">Nenhum cliente encontrado.</td>
-                        </tr>
+                        <tr><td colspan="4" class="dm-empty">Nenhum cliente registado no período.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -286,52 +221,38 @@
 
 @section('js')
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#6366f1';
-    const successColor = getComputedStyle(document.documentElement).getPropertyValue('--success-color').trim() || '#10b981';
-    const mutedColor = getComputedStyle(document.documentElement).getPropertyValue('--muted-color').trim() || '#6b7280';
-    const borderColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color').trim() || '#e5e7eb';
-
-    var growthData = @json($monthlyGrowth ?? []);
-    var categories = growthData.map(function(d) { return d.month; });
-    var counts = growthData.map(function(d) { return d.count; });
-
-    var growthOptions = {
-        series: [{ name: 'Novos Clientes', data: counts }],
-        chart: { type: 'line', height: 320, fontFamily: 'inherit', toolbar: { show: false } },
-        stroke: { curve: 'smooth', width: 3 },
-        colors: [accentColor],
-        xaxis: { categories: categories, labels: { style: { colors: mutedColor } } },
-        yaxis: { labels: { style: { colors: mutedColor } } },
-        grid: { borderColor: borderColor, strokeDashArray: 4 },
-        markers: { size: 5, colors: [accentColor], strokeColors: accentColor, strokeWidth: 2 }
-    };
-    var growthChart = new ApexCharts(document.querySelector('#growthChart'), growthOptions);
-    growthChart.render();
-
-    var taxaRetencao = {{ $taxaRetencao ?? 0 }};
-    var retencaoOptions = {
-        series: [taxaRetencao, 100 - taxaRetencao],
-        chart: { type: 'donut', height: 240, fontFamily: 'inherit' },
-        labels: ['Com 2+ marcações', 'Apenas 1 marcação'],
-        colors: [successColor, mutedColor],
-        plotOptions: {
-            pie: {
-                donut: {
-                    size: '72%',
-                    labels: {
-                        show: true,
-                        total: { show: true, label: 'Retenção', formatter: function() { return taxaRetencao + '%'; } }
-                    }
-                }
-            }
-        },
+document.addEventListener('DOMContentLoaded', function () {
+    var css = getComputedStyle(document.documentElement);
+    var color = function (name, fallback) { return (css.getPropertyValue(name) || '').trim() || fallback; };
+    var muted = color('--muted-color', '#6b7280');
+    var border = color('--border-color', '#e5e7eb');
+    var series = @json($cli['series']);
+    var el = document.querySelector('#dcEvolucaoChart');
+    if (!el || !window.ApexCharts) return;
+    new ApexCharts(el, {
+        series: [
+            { name: 'Atendidos', type: 'column', data: series.atendidos },
+            { name: 'Novos', type: 'line', data: series.novos },
+            { name: 'Registados', type: 'line', data: series.registados }
+        ],
+        chart: { height: 320, fontFamily: 'inherit', toolbar: { show: false } },
+        plotOptions: { bar: { borderRadius: 4, columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
+        colors: [color('--accent-color', '#6366f1'), color('--info-color', '#0ea5e9'), color('--warning-color', '#f59e0b')],
+        stroke: { width: [0, 3, 2], dashArray: [0, 0, 5], curve: 'smooth' },
+        markers: { size: series.categories.length > 31 ? 0 : 3 },
         dataLabels: { enabled: false },
-        legend: { show: false },
-        stroke: { width: 3, colors: ['var(--surface-color)'] }
-    };
-    var retencaoChart = new ApexCharts(document.querySelector('#retencaoDonutChart'), retencaoOptions);
-    retencaoChart.render();
+        legend: { position: 'top', horizontalAlign: 'right', fontSize: '12px' },
+        xaxis: {
+            categories: series.categories,
+            axisBorder: { show: false },
+            axisTicks: { show: false },
+            labels: { rotate: -45, hideOverlappingLabels: true, style: { colors: muted, fontSize: '11px' } },
+            tickAmount: window.innerWidth < 600 ? Math.min(6, series.categories.length) : (series.categories.length > 31 ? 16 : undefined)
+        },
+        yaxis: { min: 0, forceNiceScale: true, labels: { style: { colors: muted, fontSize: '12px' }, formatter: function (v) { return Math.round(v); } } },
+        grid: { borderColor: border, strokeDashArray: 4, xaxis: { lines: { show: false } } },
+        tooltip: { shared: true, intersect: false }
+    }).render();
 });
 </script>
 @endsection

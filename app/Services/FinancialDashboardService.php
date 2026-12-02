@@ -167,6 +167,42 @@ class FinancialDashboardService
         ];
     }
 
+    /**
+     * Receita atribuída e comissão por técnica numa loja, para qualquer intervalo de datas
+     * (data da marcação). Mesmas regras do relatório de comissões.
+     *
+     * @return Collection<int, object{user_id: int, nome: string, receita: float, comissao: float, taxa: ?string, num_faturas: int}>
+     */
+    public function teamForRange(int $storeId, Carbon $start, Carbon $end): Collection
+    {
+        $comissaoPorUserId = $this->comissoesReportService->comissaoPorUserId([
+            'desde' => $start->toDateString(),
+            'ate' => $end->toDateString(),
+            'store_ids' => [$storeId],
+        ]);
+
+        return $this->comissoesPorTecnica($storeId, $start, $end, $comissaoPorUserId);
+    }
+
+    /**
+     * Total de comissões (c/ IVA) de várias lojas num intervalo, como no rodapé do relatório.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{comissoes: float, historico: bool}
+     */
+    public function commissionTotalsForRange(array $storeIds, Carbon $start, Carbon $end): array
+    {
+        $filters = ['desde' => $start->toDateString(), 'ate' => $end->toDateString(), 'store_ids' => $storeIds];
+        $sales = $this->comissoesReportService->salesForReport($filters);
+        $lines = $this->comissoesReportService->linesCollection($sales, null, null, $storeIds);
+        $totais = $this->comissoesReportService->totaisRodape($lines, $filters);
+
+        return [
+            'comissoes' => round((float) $totais['total_comissao_com_iva'], 2),
+            'historico' => $this->comissoesReportService->footerUsesHistoricalOverride($filters),
+        ];
+    }
+
     private function receitaForPeriod(Carbon $start, Carbon $end): float
     {
         return $this->vendasReportService->sumVendasPagasPorMarcacao($start, $end);
@@ -216,6 +252,7 @@ class FinancialDashboardService
             'desde' => $start->toDateString(),
             'ate' => $end->toDateString(),
             'data_criterio' => VendasReportService::DATE_CRITERION_MARCACAO,
+            'store_ids' => [$storeId],
         ])
             ->where('store_id', $storeId)
             ->with(['items.calendarEventService.event', 'items.service', 'calendarEvent', 'client', 'settledEvents'])
