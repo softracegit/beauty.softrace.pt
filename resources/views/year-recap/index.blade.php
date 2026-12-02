@@ -134,7 +134,7 @@
                 {{ $slide['cta'] ?? 'Ver de novo' }}
               </button>
               <a class="yr__btn yr__btn--ghost" href="{{ route('dashboard') }}">
-                {{ $slide['exit'] ?? 'Voltar ao dashboard' }}
+                {{ $slide['exit'] ?? 'Dashboard' }}
               </a>
             </div>
 

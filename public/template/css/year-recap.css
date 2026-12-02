@@ -816,3 +816,20 @@ body.page-year-recap .main-content {
   }
   .yr__share-preview img { max-height: 52vh; }
 }
+
+/* Dois botões no fim (Ver de novo · Dashboard): sempre lado a lado, também no iPhone */
+.yr .yr__actions-inline {
+  flex-wrap: nowrap;
+}
+
+.yr .yr__actions-inline > .yr__btn:not(:only-child) {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  white-space: nowrap;
+  text-align: center;
+}

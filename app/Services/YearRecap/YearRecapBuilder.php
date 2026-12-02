@@ -186,7 +186,7 @@ class YearRecapBuilder
                 'body' => 'Ainda não há marcações suficientes em '.$ctx->year.' para contar esta história. Volta mais perto do fim do ano.',
                 'highlights' => [],
                 'cta' => 'Ver de novo',
-                'exit' => 'Voltar ao dashboard',
+                'exit' => 'Dashboard',
             ];
         }
 
@@ -219,7 +219,7 @@ class YearRecapBuilder
             ),
             'highlights' => $highlights,
             'cta' => 'Ver de novo',
-            'exit' => 'Voltar ao dashboard',
+            'exit' => 'Dashboard',
         ];
     }
 

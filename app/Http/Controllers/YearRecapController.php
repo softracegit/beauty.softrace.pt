@@ -194,7 +194,7 @@ class YearRecapController extends Controller
                         ['label' => 'Faturação', 'value' => '148k €'],
                     ],
                     'cta' => 'Ver de novo',
-                    'exit' => 'Voltar ao dashboard',
+                    'exit' => 'Dashboard',
                 ],
             ],
         ];
