@@ -19,7 +19,7 @@
 @php
   $slides = $recap['slides'] ?? [];
   $total = count($slides);
-  $template = $recap['template'] ?? 'gloss';
+  $template = $recap['template'] ?? 'bombom';
   $firstTheme = $slides[0]['theme'] ?? 'cover';
   // Logo da marca na capa
   $logoPath = 'booking-assets/img/logo-fada.png';

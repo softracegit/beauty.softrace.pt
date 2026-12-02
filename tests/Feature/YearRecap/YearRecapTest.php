@@ -301,6 +301,7 @@ class YearRecapTest extends TestCase
             ->get(route('year-recap.show'))
             ->assertOk()
             ->assertSee('O teu ano, Ana')
+            ->assertSee('yr--bombom', false) // tema por omissão
             ->assertDontSee('O que faturaste')
             ->assertDontSee('Faturação do ano')
             ->assertDontSee('Pagamentos recebidos');

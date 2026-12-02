@@ -29,9 +29,9 @@ class YearRecapController extends Controller
         $year = (int) $request->integer('year', $currentYear);
         $year = max(2020, min($currentYear, $year));
 
-        $template = (string) $request->query('template', 'gloss');
+        $template = (string) $request->query('template', 'bombom');
         if (! in_array($template, self::TEMPLATES, true)) {
-            $template = 'gloss';
+            $template = 'bombom';
         }
 
         if ($request->boolean('demo')) {
