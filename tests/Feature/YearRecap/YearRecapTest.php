@@ -275,8 +275,8 @@ class YearRecapTest extends TestCase
         $this->assertSame('45', $slides['pagamentos']['value']);
         $this->assertSame('12', $slides['sms']['value']);
         $this->assertSame('split', $slides['canais']['type']);
-        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // 10 de 45 online
-        $this->assertStringStartsWith('Desde junho, o booking online', $slides['canais']['body']);
+        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // online desde agosto (antes não conta)
+        $this->assertStringStartsWith('Desde agosto, o booking online', $slides['canais']['body']);
         $this->assertCount(4, $slides['finale']['highlights']);
     }
 
@@ -388,7 +388,7 @@ class YearRecapTest extends TestCase
 
         $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
         $this->assertSame('65', $slides['marcacoes']['value']); // o total do ano conta tudo
-        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // canais: só desde junho (10 de 45)
+        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // canais: só desde agosto
 
         // Sem data configurada, conta o ano inteiro (10 de 65).
         config(['year-recap.canais_desde' => '']);

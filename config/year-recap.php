@@ -18,8 +18,9 @@ return [
     'announce_year' => (int) env('YEAR_RECAP_ANNOUNCE_YEAR', 2026),
 
     // Os canais (agenda vs booking online) só contam a partir desta data: antes, as marcações
-    // vieram importadas do Zappy sem origem. Em anos seguintes já não tem efeito.
-    'canais_desde' => env('YEAR_RECAP_CANAIS_DESDE', '2026-06-01'),
+    // vieram importadas do Zappy sem origem (o CRM arrancou a 12 de julho; agosto por segurança).
+    // Em anos seguintes já não tem efeito.
+    'canais_desde' => env('YEAR_RECAP_CANAIS_DESDE', '2026-08-01'),
 
     // Minutos em cache para o ano corrente. Anos fechados ficam 30 dias.
     'cache_minutes' => (int) env('YEAR_RECAP_CACHE_MINUTES', 60),
