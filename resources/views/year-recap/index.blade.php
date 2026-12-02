@@ -52,13 +52,8 @@
       @if(!empty($recap['is_demo']))
         <span class="yr__demo-badge">Pré-visualização</span>
       @endif
-      <nav class="yr__template-switch" aria-label="Template">
-        <a href="{{ route('year-recap.show', ['template' => 'gloss']) }}" class="{{ $template === 'gloss' ? 'is-active' : '' }}">Gloss</a>
-        <a href="{{ route('year-recap.show', ['template' => 'scrap']) }}" class="{{ $template === 'scrap' ? 'is-active' : '' }}">Scrap</a>
-        <a href="{{ route('year-recap.show', ['template' => 'bombom']) }}" class="{{ $template === 'bombom' ? 'is-active' : '' }}">Bombom</a>
-      </nav>
     </div>
-    {{-- Sair no canto superior direito, na linha dos temas (abaixo da barra de progresso) --}}
+    {{-- Sair no canto superior direito, alinhado com o título (abaixo da barra de progresso) --}}
     <a class="yr__close" href="{{ route('dashboard') }}" title="Sair">
       <i class="ph-duotone ph-x" aria-hidden="true"></i>
       Sair

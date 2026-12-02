@@ -61,9 +61,6 @@
 .yr--scrap .yr__progress-seg > span { background: var(--s-ink); }
 .yr--scrap .yr__nav { background: none; }
 
-.yr.yr--scrap .yr__template-switch { background: #fff; border: 1.5px solid var(--s-ink); }
-.yr.yr--scrap .yr__template-switch a { color: var(--s-ink); font-weight: 600; }
-.yr.yr--scrap .yr__template-switch a.is-active { background: var(--s-ink); color: #fff; }
 
 /* ---- Slides ---- */
 
@@ -431,15 +428,7 @@
 @media (max-width: 640px) {
   /* Barra de progresso no topo (como nas stories); cabeçalho por baixo */
   .yr--scrap .yr__progress { top: 0.7rem; }
-  .yr--scrap .yr__chrome { padding-top: 1.45rem; align-items: flex-start; }
-  .yr--scrap .yr__brand { padding-top: 0.5rem; }
-
-  .yr.yr--scrap .yr__template-switch { gap: 0.1rem; }
-
-  /* O autocolante de cima desce um pouco para não tocar no botão Sair */
-  .yr--scrap .yr__fx-blob--a { top: 6.8rem; }
-
-  .yr.yr--scrap .yr__template-switch a { font-size: 0.55rem; letter-spacing: 0; padding: 0.28rem 0.34rem; }
+  .yr--scrap .yr__chrome { padding-top: 1.45rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -82,21 +82,6 @@
   color: var(--g-ink);
 }
 
-.yr.yr--gloss .yr__template-switch {
-  background: color-mix(in srgb, var(--g-ink) 12%, transparent);
-  border-color: transparent;
-}
-
-.yr.yr--gloss .yr__template-switch a {
-  color: var(--g-ink);
-  font-weight: 600;
-}
-
-.yr.yr--gloss .yr__template-switch a.is-active {
-  background: var(--g-ink);
-  color: var(--g-bg);
-}
-
 .yr--gloss .yr__progress-seg {
   height: 4px;
   background: var(--g-line);
@@ -680,16 +665,7 @@
 
   /* Barra de progresso no topo (como nas stories); cabeçalho por baixo */
   .yr--gloss .yr__progress { top: 0.7rem; }
-  .yr--gloss .yr__chrome { padding-top: 1.45rem; align-items: flex-start; }
-  .yr--gloss .yr__brand { padding-top: 0.5rem; }
-
-  .yr.yr--gloss .yr__template-switch { gap: 0.1rem; }
-
-  .yr.yr--gloss .yr__template-switch a {
-    font-size: 0.55rem;
-    letter-spacing: 0;
-    padding: 0.28rem 0.34rem;
-  }
+  .yr--gloss .yr__chrome { padding-top: 1.45rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

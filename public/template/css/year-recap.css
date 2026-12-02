@@ -610,32 +610,6 @@ body.page-year-recap .main-content {
   will-change: transform, border-radius;
 }
 
-/* ---- Seletor de template ---- */
-
-.yr__template-switch {
-  display: inline-flex;
-  gap: 0.25rem;
-  padding: 0.2rem;
-  border-radius: 999px;
-  background: rgba(246, 241, 234, 0.08);
-  border: 1px solid rgba(246, 241, 234, 0.16);
-}
-
-.yr__template-switch a {
-  font-size: 0.65rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  text-decoration: none;
-  color: var(--yr-muted);
-  padding: 0.3rem 0.55rem;
-  border-radius: 999px;
-}
-
-.yr__template-switch a.is-active {
-  background: rgba(246, 241, 234, 0.18);
-  color: var(--yr-paper);
-}
-
 /* ---- Botões dentro dos slides (Começar, Ver de novo, …) ----
    As zonas de toque laterais (.yr__hit) cobrem o ecrã; o cartão fica por cima delas mas
    deixa passar os toques (pointer-events: none), exceto nos botões e links. */
@@ -651,8 +625,8 @@ body.page-year-recap .main-content {
   pointer-events: auto;
 }
 
-/* Sair alinhado com a linha dos temas (no telemóvel os temas ficam na 2.ª linha) */
+/* Sair alinhado com o título */
 .yr__chrome > .yr__close {
-  align-self: flex-end;
+  align-self: center;
   flex-shrink: 0;
 }
