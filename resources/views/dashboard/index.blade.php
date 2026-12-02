@@ -32,8 +32,15 @@
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
-    .dash-confirmacao-panel[hidden] {
+    .dash-confirmacao-panel[hidden],
+    .dash-canal-panel[hidden] {
         display: none !important;
+    }
+    .progress .progress-bar.dash-canal-bar-agenda {
+        background-color: var(--primary-color, #4f6bed);
+    }
+    .progress .progress-bar.dash-canal-bar-booking {
+        background-color: #e8559a;
     }
 </style>
 @endsection
@@ -158,6 +165,48 @@
                     @if ($c['total'] > 0)
                         <div class="progress-bar bg-success" style="width: {{ $c['pct_confirmadas'] }}%">{{ $c['pct_confirmadas'] }}%</div>
                         <div class="progress-bar bg-warning text-dark" style="width: {{ $c['pct_nao_confirmadas'] }}%">{{ $c['pct_nao_confirmadas'] }}%</div>
+                    @else
+                        <div class="progress-bar bg-secondary" style="width: 100%">Sem marcações</div>
+                    @endif
+                </div>
+            </div>
+        @endforeach
+    </div>
+</div>
+
+@php
+    $canalVazio = ['agenda' => 0, 'booking' => 0, 'total' => 0, 'pct_agenda' => 0, 'pct_booking' => 0];
+    $canalPorPeriodo = $canalPorPeriodo ?? ['hoje' => $canalVazio, 'amanha' => $canalVazio, 'semana' => $canalVazio, 'mes' => $canalVazio];
+@endphp
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h5 class="card-title mb-0">Agenda vs Booking</h5>
+        <div class="dash-chart-tabs" id="dashCanalTabs" role="tablist">
+            <button type="button" class="dash-chart-tab active" data-canal-period="hoje" aria-selected="true">Hoje</button>
+            <button type="button" class="dash-chart-tab" data-canal-period="amanha" aria-selected="false">Amanhã</button>
+            <button type="button" class="dash-chart-tab" data-canal-period="semana" aria-selected="false">Semana</button>
+            <button type="button" class="dash-chart-tab" data-canal-period="mes" aria-selected="false">Mês</button>
+        </div>
+    </div>
+    <div class="card-body">
+        @foreach (['hoje' => 'Hoje', 'amanha' => 'Amanhã', 'semana' => 'Esta semana', 'mes' => 'Este mês'] as $periodKey => $periodLabel)
+            @php $c = $canalPorPeriodo[$periodKey]; @endphp
+            <div class="dash-canal-panel" data-canal-panel="{{ $periodKey }}" @if($periodKey !== 'hoje') hidden @endif>
+                <div class="d-flex gap-4 flex-wrap align-items-center">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="dash-traffic-dot" style="--dot-color: var(--primary-color, #4f6bed)"></span>
+                        <span><strong>{{ $c['agenda'] }}</strong> pela agenda ({{ $c['pct_agenda'] }}%)</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="dash-traffic-dot" style="--dot-color: #e8559a"></span>
+                        <span><strong>{{ $c['booking'] }}</strong> pelo booking ({{ $c['pct_booking'] }}%)</span>
+                    </div>
+                    <div class="text-muted small ms-md-auto">{{ $c['total'] }} marcações · {{ $periodLabel }}</div>
+                </div>
+                <div class="progress mt-3" style="height: 1.5rem;">
+                    @if ($c['total'] > 0)
+                        <div class="progress-bar dash-canal-bar-agenda" style="width: {{ $c['pct_agenda'] }}%">{{ $c['pct_agenda'] }}%</div>
+                        <div class="progress-bar dash-canal-bar-booking" style="width: {{ $c['pct_booking'] }}%">{{ $c['pct_booking'] }}%</div>
                     @else
                         <div class="progress-bar bg-secondary" style="width: 100%">Sem marcações</div>
                     @endif
@@ -486,6 +535,26 @@ document.addEventListener('DOMContentLoaded', function() {
             else barChart.updateOptions({ tooltip: { y: { formatter: function(v) { return v.toLocaleString('pt-PT') + ' €'; } } } });
         });
     });
+
+    var canalTabs = document.getElementById('dashCanalTabs');
+    if (canalTabs) {
+        canalTabs.querySelectorAll('[data-canal-period]').forEach(function(tab) {
+            tab.addEventListener('click', function() {
+                var period = this.getAttribute('data-canal-period');
+                canalTabs.querySelectorAll('[data-canal-period]').forEach(function(t) {
+                    t.classList.toggle('active', t === tab);
+                    t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+                });
+                document.querySelectorAll('[data-canal-panel]').forEach(function(panel) {
+                    if (panel.getAttribute('data-canal-panel') === period) {
+                        panel.removeAttribute('hidden');
+                    } else {
+                        panel.setAttribute('hidden', '');
+                    }
+                });
+            });
+        });
+    }
 
     var confirmacaoTabs = document.getElementById('dashConfirmacaoTabs');
     if (confirmacaoTabs) {

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\FinancialDashboardService;
 use App\Services\MarcacaoGlueSuggestionsService;
 use App\Services\PrestadorDashboardService;
+use App\Support\ActivityLogMarcacaoOrigin;
 use App\Support\CrmPrivacyLock;
 use App\Support\CurrentStore;
 use App\Support\MarcacaoMoneyBatch;
@@ -478,6 +479,13 @@ class DashboardController extends Controller
             'mes' => $this->marcacoesConfirmacaoEntre($startOfMonth, $endOfMonth),
         ];
 
+        $canalPorPeriodo = [
+            'hoje' => $this->marcacoesCanalEntre($today, $endOfToday, $storeIds),
+            'amanha' => $this->marcacoesCanalEntre($startOfTomorrow, $endOfTomorrow, $storeIds),
+            'semana' => $this->marcacoesCanalEntre($startOfWeek, $endOfWeek, $storeIds),
+            'mes' => $this->marcacoesCanalEntre($startOfMonth, $endOfMonth, $storeIds),
+        ];
+
         $receitaHoje = $this->receitaMarcacoesEntre($today, $endOfToday);
         $receitaEstaSemana = $this->receitaMarcacoesEntre($startOfWeek, $endOfWeek);
         $receitaEsteMes = $this->receitaMarcacoesEntre($startOfMonth, $endOfMonth);
@@ -574,6 +582,7 @@ class DashboardController extends Controller
             'marcacoesMesAnterior',
             'variacaoMarcacoes',
             'confirmacaoPorPeriodo',
+            'canalPorPeriodo',
             'receitaHoje',
             'receitaEstaSemana',
             'receitaEsteMes',
@@ -590,6 +599,53 @@ class DashboardController extends Controller
             'mensalMarcacoes',
             'mensalReceita'
         ), $this->dashStoreViewData($filter)));
+    }
+
+    /**
+     * Agenda vs Booking online no período (exclui canceladas e anuladas).
+     * Booking = origem "online" ou ligada a uma reserva do booking (mesma regra de CalendarEvent::resolvedMarcacaoSource()).
+     *
+     * @param  list<int>  $storeIds
+     * @return array{agenda: int, booking: int, total: int, pct_agenda: int, pct_booking: int}
+     */
+    private function marcacoesCanalEntre(Carbon $start, Carbon $end, array $storeIds): array
+    {
+        $empty = ['agenda' => 0, 'booking' => 0, 'total' => 0, 'pct_agenda' => 0, 'pct_booking' => 0];
+        if ($end->lt($start)) {
+            return $empty;
+        }
+
+        [$startUtc, $endUtc] = $this->ocupacaoUtcQueryBounds($start, $end);
+
+        $row = $this->calendarEventsQuery($storeIds)
+            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+            ->whereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO])
+            ->whereBetween('start_at', [$startUtc, $endUtc])
+            ->selectRaw(
+                'COUNT(*) as total,
+                 SUM(CASE WHEN marcacao_source = ?
+                     OR EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id)
+                     THEN 1 ELSE 0 END) as booking',
+                [ActivityLogMarcacaoOrigin::ONLINE]
+            )
+            ->first();
+
+        $total = (int) ($row->total ?? 0);
+        if ($total === 0) {
+            return $empty;
+        }
+
+        $booking = (int) ($row->booking ?? 0);
+        $agenda = $total - $booking;
+        $pctBooking = (int) round(($booking / $total) * 100);
+
+        return [
+            'agenda' => $agenda,
+            'booking' => $booking,
+            'total' => $total,
+            'pct_agenda' => 100 - $pctBooking,
+            'pct_booking' => $pctBooking,
+        ];
     }
 
     /**
