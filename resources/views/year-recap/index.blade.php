@@ -4,13 +4,14 @@
 
 @section('css')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap.css') }}?v={{ filemtime(public_path('template/css/year-recap.css')) }}">
-<link rel="stylesheet" href="{{ asset('template/css/year-recap-aurora.css') }}?v={{ filemtime(public_path('template/css/year-recap-aurora.css')) }}">
-<link rel="stylesheet" href="{{ asset('template/css/year-recap-lava.css') }}?v={{ filemtime(public_path('template/css/year-recap-lava.css')) }}">
 @if(($recap['template'] ?? '') === 'scrap')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap-scrap.css') }}?v={{ filemtime(public_path('template/css/year-recap-scrap.css')) }}">
 @endif
 @if(($recap['template'] ?? '') === 'gloss')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap-gloss.css') }}?v={{ filemtime(public_path('template/css/year-recap-gloss.css')) }}">
+@endif
+@if(($recap['template'] ?? '') === 'bombom')
+<link rel="stylesheet" href="{{ asset('template/css/year-recap-bombom.css') }}?v={{ filemtime(public_path('template/css/year-recap-bombom.css')) }}">
 @endif
 @endsection
 
@@ -18,7 +19,7 @@
 @php
   $slides = $recap['slides'] ?? [];
   $total = count($slides);
-  $template = $recap['template'] ?? 'nocturne';
+  $template = $recap['template'] ?? 'gloss';
   $firstTheme = $slides[0]['theme'] ?? 'cover';
   // Logo da marca na capa
   $logoPath = 'booking-assets/img/logo-fada.png';
@@ -29,7 +30,6 @@
   class="yr yr--{{ $template }}"
   id="yearRecap"
   data-fx="{{ $firstTheme }}"
-  @if($template === 'lava') data-bg="lilac" @endif
   @if($template === 'gloss') data-bg="cherry" @endif
   role="region"
   aria-label="Year Recap {{ $recap['year'] }}"
@@ -53,11 +53,9 @@
         <span class="yr__demo-badge">Pré-visualização</span>
       @endif
       <nav class="yr__template-switch" aria-label="Template">
-        <a href="{{ route('year-recap.show', ['template' => 'nocturne']) }}" class="{{ $template === 'nocturne' ? 'is-active' : '' }}">Nocturne</a>
-        <a href="{{ route('year-recap.show', ['template' => 'aurora']) }}" class="{{ $template === 'aurora' ? 'is-active' : '' }}">Aurora</a>
-        <a href="{{ route('year-recap.show', ['template' => 'lava']) }}" class="{{ $template === 'lava' ? 'is-active' : '' }}">Lava</a>
         <a href="{{ route('year-recap.show', ['template' => 'gloss']) }}" class="{{ $template === 'gloss' ? 'is-active' : '' }}">Gloss</a>
         <a href="{{ route('year-recap.show', ['template' => 'scrap']) }}" class="{{ $template === 'scrap' ? 'is-active' : '' }}">Scrap</a>
+        <a href="{{ route('year-recap.show', ['template' => 'bombom']) }}" class="{{ $template === 'bombom' ? 'is-active' : '' }}">Bombom</a>
       </nav>
     </div>
     <div class="yr__chrome-actions">
@@ -231,6 +229,9 @@
 @section('js')
 @if(($recap['template'] ?? '') === 'gloss')
 <script src="{{ asset('template/js/year-recap-gloss.js') }}?v={{ filemtime(public_path('template/js/year-recap-gloss.js')) }}"></script>
+@endif
+@if(($recap['template'] ?? '') === 'bombom')
+<script src="{{ asset('template/js/year-recap-bombom.js') }}?v={{ filemtime(public_path('template/js/year-recap-bombom.js')) }}"></script>
 @endif
 <script src="{{ asset('template/js/year-recap.js') }}?v={{ filemtime(public_path('template/js/year-recap.js')) }}"></script>
 @endsection

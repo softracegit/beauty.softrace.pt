@@ -343,7 +343,7 @@
 
 .yr--scrap .yr__fx-ring,
 .yr--scrap .yr__fx-dot,
-.yr--scrap .yr__fx-blob--c { display: none; }
+.yr--scrap .yr__fx-blob.yr__fx-blob--c { display: none; }
 
 .yr--scrap .yr__fx-blob {
   display: flex;

@@ -163,6 +163,14 @@ class CalendarController extends Controller
     }
 
     /**
+     * Agenda v2 (protótipo mobile): mesmos dados do index(), view alternativa.
+     */
+    public function indexV2()
+    {
+        return view('agenda.index-v2', $this->index()->getData());
+    }
+
+    /**
      * Get consultant resources for the resource view (users the current user can see).
      */
     public function resources(Request $request)

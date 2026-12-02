@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
  */
 class YearRecapBuilder
 {
-    /** Ciclo de temas (usado pelos templates Nocturne/Aurora). */
+    /** Ciclo de temas (data-fx de cada slide: muda o fundo/decoração nos templates Scrap e Bombom). */
     private const THEMES = ['ink', 'rose', 'sage', 'ink', 'amber', 'rose', 'sage', 'amber'];
 
     /** @var array<string, class-string<RecapSlide>> */

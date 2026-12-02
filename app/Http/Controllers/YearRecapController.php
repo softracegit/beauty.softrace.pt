@@ -17,7 +17,7 @@ use Illuminate\View\View;
  */
 class YearRecapController extends Controller
 {
-    private const TEMPLATES = ['nocturne', 'aurora', 'lava', 'gloss', 'scrap'];
+    private const TEMPLATES = ['gloss', 'scrap', 'bombom'];
 
     public function show(Request $request, YearRecapBuilder $builder): View
     {

@@ -265,7 +265,7 @@ class YearRecapTest extends TestCase
 
         $this->actingAs($fx['admin'])
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
-            ->get(route('year-recap.show', ['template' => 'nocturne']))
+            ->get(route('year-recap.show', ['template' => 'scrap']))
             ->assertOk()
             ->assertSee('Faturação do ano')
             ->assertSee('SMS enviadas');

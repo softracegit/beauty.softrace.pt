@@ -360,6 +360,8 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
 
     // Agenda (Calendário)
     Route::get('agenda', [CalendarController::class, 'index'])->name('agenda.index');
+    // Agenda v2 (protótipo mobile — offcanvas em bottom sheet). Mesmos endpoints da agenda.
+    Route::get('agenda2', [CalendarController::class, 'indexV2'])->name('agenda.v2');
     Route::get('agenda/resources', [CalendarController::class, 'resources'])->name('agenda.resources');
     Route::get('agenda/members/{user}/services', [CalendarController::class, 'memberServices'])->name('agenda.members.services');
     Route::get('agenda/clients', [CalendarController::class, 'clients'])->name('agenda.clients');

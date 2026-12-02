@@ -579,3 +579,65 @@ body.page-year-recap .main-content {
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
 }
+
+/* ---- Camada decorativa (bolas/anéis) — cada template posiciona e pinta ---- */
+
+.yr__fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+.yr__fx-blob,
+.yr__fx-ring,
+.yr__fx-dot {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.yr__fx-ring {
+  background: transparent;
+}
+
+/* ---- Overlay de transição (só o Gloss o ativa) ---- */
+
+.yr__morph {
+  display: none;
+}
+
+.yr__morph-blob {
+  position: absolute;
+  opacity: 0;
+  will-change: transform, border-radius;
+}
+
+/* ---- Seletor de template ---- */
+
+.yr__template-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: rgba(246, 241, 234, 0.08);
+  border: 1px solid rgba(246, 241, 234, 0.16);
+}
+
+.yr__template-switch a {
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--yr-muted);
+  padding: 0.3rem 0.55rem;
+  border-radius: 999px;
+}
+
+.yr__template-switch a.is-active {
+  background: rgba(246, 241, 234, 0.18);
+  color: var(--yr-paper);
+}

@@ -13,12 +13,10 @@
   var btnPause = root.querySelector('[data-yr-pause]');
   var pauseIcon = root.querySelector('[data-yr-pause-icon]');
   var autoMs = 10000;
-  // Pico de cobertura ~62% de 1.05s ≈ 650ms; fim ≈ 1050ms
-  var isLava = root.classList.contains('yr--lava');
   var isGloss = root.classList.contains('yr--gloss');
   // Gloss: a 3ª pincelada cobre o ecrã aos ~700ms e termina aos ~880ms
-  var morphMs = isGloss ? 720 : 650;
-  var morphEndMs = isGloss ? 920 : 1000;
+  var morphMs = 720;
+  var morphEndMs = 920;
   var index = 0;
   var timer = null;
   var morphTimer = null;
@@ -26,26 +24,19 @@
   var paused = false;
   var busy = false;
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Templates com fundo por slide (data-bg) e transição em overlay (.yr__morph)
-  var hasBg = isLava || isGloss;
-  var useLavaMorph = hasBg && !reduced;
+  // Só o Gloss tem fundo por slide (data-bg) e transição em overlay (.yr__morph)
+  var hasBg = isGloss;
+  var useMorph = hasBg && !reduced;
 
-  var morphVariants = isGloss
-    ? ['swipe-r', 'swipe-up', 'swipe-l', 'swipe-down']
-    : ['bloom', 'corner-tl', 'rise', 'side', 'corner-br', 'drip', 'splash'];
-  var morphColors = isGloss
-    ? ['lime', 'cobalt', 'fuchsia', 'butter', 'tangerine', 'lilac', 'cherry']
-    : ['coral', 'violet', 'aqua', 'magenta', 'indigo', 'peach'];
+  var morphVariants = ['swipe-r', 'swipe-up', 'swipe-l', 'swipe-down'];
+  var morphColors = ['lime', 'cobalt', 'fuchsia', 'butter', 'tangerine', 'lilac', 'cherry'];
   var lastMorph = -1;
   var pendingBg = null;
 
   function bgFor(i) {
-    if (isGloss) {
-      if (i === 0) return 'cherry';
-      if (i === slides.length - 1) return 'plum';
-      return morphColors[(i - 1) % morphColors.length];
-    }
-    return i === 0 ? 'lilac' : morphColors[i % morphColors.length];
+    if (i === 0) return 'cherry';
+    if (i === slides.length - 1) return 'plum';
+    return morphColors[(i - 1) % morphColors.length];
   }
 
   function emit(name, i) {
@@ -162,7 +153,7 @@
     if (nextIndex === index && !opts.force) return;
     if (busy && !opts.instant) return;
 
-    var skipMorph = opts.instant || opts.keepTimer || !useLavaMorph;
+    var skipMorph = opts.instant || opts.keepTimer || !useMorph;
 
     if (skipMorph) {
       if (hasBg) {
