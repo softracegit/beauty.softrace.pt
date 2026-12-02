@@ -154,7 +154,8 @@ class YearRecapBuilder
     private function cover(RecapContext $ctx): array
     {
         $first = $ctx->viewerFirstName();
-        $until = $ctx->isPartialYear ? ' Contas feitas até '.RecapFormat::dayMonth($ctx->end).'.' : '';
+        // Sem datas: o recap pode ser lançado a meio de dezembro sem mostrar até que dia conta.
+        $until = $ctx->isPartialYear ? ' E o ano ainda não acabou.' : '';
 
         return [
             'id' => 'cover',

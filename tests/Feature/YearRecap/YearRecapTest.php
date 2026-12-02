@@ -276,6 +276,7 @@ class YearRecapTest extends TestCase
         $this->assertSame('12', $slides['sms']['value']);
         $this->assertSame('split', $slides['canais']['type']);
         $this->assertSame(22, $slides['canais']['split'][1]['pct']); // 10 de 45 online
+        $this->assertStringStartsWith('Desde junho, o booking online', $slides['canais']['body']);
         $this->assertCount(4, $slides['finale']['highlights']);
     }
 
@@ -373,5 +374,25 @@ class YearRecapTest extends TestCase
             ->assertOk()
             ->assertDontSee('iconbar-item--recap', false)
             ->assertDontSee('id="yearRecapAnnouncement"', false);
+    }
+    public function test_canais_ignoram_marcacoes_importadas_antes_do_crm(): void
+    {
+        $fx = $this->fixture();
+        $gel = Service::query()->where('name', 'Verniz Gel')->first();
+        $client = Client::query()->first();
+
+        // 20 marcações de março (importadas do Zappy, todas como "agenda"): não contam nos canais.
+        for ($i = 0; $i < 20; $i++) {
+            $this->marcacao($fx['store'], $fx['ana'], $client, $gel, Carbon::parse('2026-03-02 10:00', 'UTC')->addDays($i), 60, null, 'agenda', null);
+        }
+
+        $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
+        $this->assertSame('65', $slides['marcacoes']['value']); // o total do ano conta tudo
+        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // canais: só desde junho (10 de 45)
+
+        // Sem data configurada, conta o ano inteiro (10 de 65).
+        config(['year-recap.canais_desde' => '']);
+        $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
+        $this->assertSame(15, $slides['canais']['split'][1]['pct']);
     }
 }
