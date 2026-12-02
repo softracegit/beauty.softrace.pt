@@ -193,14 +193,10 @@ class YearRecapTest extends TestCase
         $this->assertSame('30 h', $slides['horas']['value']);
         $this->assertSame('O teu ano, Ana', $slides['cover']['subtitle']);
 
-        // Só o dinheiro dela: 30 × 25 € e 40% de comissão.
-        $this->assertSame('750 €', $slides['faturacao_pessoal']['value']);
-        $this->assertSame('300 €', $slides['faturacao_pessoal']['stat_secondary']['value']);
-
-        foreach (['faturacao', 'pagamentos', 'sms', 'canais', 'equipa', 'marcadas_por_mim'] as $forbidden) {
+        foreach (['faturacao', 'faturacao_pessoal', 'pagamentos', 'sms', 'canais', 'equipa', 'marcadas_por_mim'] as $forbidden) {
             $this->assertArrayNotHasKey($forbidden, $slides, "Prestadora não pode ver o slide {$forbidden}");
         }
-        $this->assertStringNotContainsString('1 425', json_encode($recap, JSON_UNESCAPED_UNICODE)); // total da loja
+        $this->assertStringNotContainsString('€', json_encode($recap, JSON_UNESCAPED_UNICODE)); // sem valores em dinheiro
     }
 
     public function test_prestadora_que_mudou_de_loja_ve_o_ano_inteiro_nas_duas_lojas(): void
@@ -229,11 +225,6 @@ class YearRecapTest extends TestCase
         $this->assertSame('35', $slides['marcacoes']['value']);
         $this->assertSame('11', $slides['clientes']['value']);
         $this->assertSame('35 h', $slides['horas']['value']);
-        // 30 × 25 € + 5 × 30 € = 900 €; comissão 40% = 360 €.
-        $this->assertSame('900 €', $slides['faturacao_pessoal']['value']);
-        $this->assertSame('360 €', $slides['faturacao_pessoal']['stat_secondary']['value']);
-        // A loja atual volta a ser a loja 2 depois do cálculo.
-        $this->assertSame($loja2->id, app(CurrentStore::class)->id());
 
         // O mesmo ano, visto a partir da loja 1.
         $this->assertSame('35', $this->slidesById($this->recapFor($ana, $fx['store']))['marcacoes']['value']);
@@ -298,7 +289,7 @@ class YearRecapTest extends TestCase
             ->get(route('year-recap.show'))
             ->assertOk()
             ->assertSee('O teu ano, Ana')
-            ->assertSee('O que faturaste')
+            ->assertDontSee('O que faturaste')
             ->assertDontSee('Faturação do ano')
             ->assertDontSee('Pagamentos recebidos');
 

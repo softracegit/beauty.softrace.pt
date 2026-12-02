@@ -501,11 +501,6 @@ body.page-year-recap .main-content {
   background: linear-gradient(to top, rgba(18, 21, 26, 0.92), transparent);
 }
 
-.yr__nav-hint {
-  font-size: 0.75rem;
-  color: var(--yr-muted);
-}
-
 .yr__nav-btns {
   display: flex;
   gap: 0.5rem;
@@ -549,7 +544,6 @@ body.page-year-recap .main-content {
 .yr__hit--next { right: 0; }
 
 @media (max-width: 640px) {
-  .yr__nav-hint { display: none; }
   .yr__hit { width: 35%; }
   .yr__highlights { grid-template-columns: 1fr 1fr; }
 }

@@ -4,10 +4,8 @@ namespace App\Services\YearRecap;
 
 use App\Models\CalendarEvent;
 use App\Models\Sale;
-use App\Models\Store;
 use App\Models\User;
 use App\Services\FinancialDashboardService;
-use App\Support\CurrentStore;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -173,65 +171,14 @@ final class RecapData
     }
 
     /**
-     * Lojas onde a prestadora teve marcações no ano (inclui sempre a loja atual).
+     * Faturação do ano da loja atual (mesmas regras do dashboard financeiro, só os números precisos).
      *
-     * @return list<int>
+     * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
      */
-    public function personalStoreIds(): array
+    public function revenue(): array
     {
-        return $this->remember('personalStoreIds', function (): array {
-            $ids = $this->eventsQuery($this->ctx->startUtc(), $this->ctx->endUtc())
-                ->distinct()
-                ->pluck('calendar_events.store_id')
-                ->map(fn ($id) => (int) $id)
-                ->all();
-            $ids[] = $this->ctx->storeId;
-
-            return array_values(array_unique($ids));
-        });
-    }
-
-    /**
-     * Faturação e comissão da própria prestadora, somadas em todas as lojas onde trabalhou no ano.
-     * Usa as mesmas regras do dashboard financeiro, loja a loja.
-     *
-     * @return array{receita: float, comissao: float}
-     */
-    public function personalEarnings(): array
-    {
-        return $this->remember('personalEarnings', function (): array {
-            $userId = (int) $this->ctx->viewer->id;
-            $currentStore = app(CurrentStore::class);
-            $previous = $currentStore->tryGet();
-            $receita = 0.0;
-            $comissao = 0.0;
-
-            try {
-                $stores = Store::query()->withoutGlobalScopes()->whereIn('id', $this->personalStoreIds())->get();
-                foreach ($stores as $store) {
-                    // Os relatórios de vendas/comissões leem a loja atual: troca-a só durante o cálculo.
-                    $currentStore->set($store);
-                    $row = collect(app(FinancialDashboardService::class)
-                        ->build((int) $store->id, $this->ctx->year, FinancialDashboardService::MONTH_WHOLE_YEAR)['comissoes_por_tecnica'] ?? [])
-                        ->first(fn ($r) => (int) ($r->user_id ?? 0) === $userId);
-                    $receita += (float) ($row->receita ?? 0);
-                    $comissao += (float) ($row->comissao ?? 0);
-                }
-            } finally {
-                if ($previous !== null) {
-                    $currentStore->set($previous);
-                }
-            }
-
-            return ['receita' => round($receita, 2), 'comissao' => round($comissao, 2)];
-        });
-    }
-
-    /** KPIs financeiros do ano da loja atual (mesmas regras do dashboard financeiro). */
-    public function financial(): array
-    {
-        return $this->remember('financial', fn (): array => app(FinancialDashboardService::class)
-            ->build($this->ctx->storeId, $this->ctx->year, FinancialDashboardService::MONTH_WHOLE_YEAR));
+        return $this->remember('revenue', fn (): array => app(FinancialDashboardService::class)
+            ->yearRevenueSummary($this->ctx->storeId, $this->ctx->year));
     }
 
     /**

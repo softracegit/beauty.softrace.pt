@@ -80,7 +80,6 @@
 
 .yr--bombom .yr__nav-btn:disabled { opacity: 0.4; }
 .yr--bombom .yr__nav { background: none; }
-.yr--bombom .yr__nav-hint { color: var(--bb-soft); }
 
 .yr--bombom .yr__progress-seg {
   height: 5px;
@@ -416,20 +415,7 @@
   .yr--bombom .yr__chrome { padding-top: 1.45rem; align-items: flex-start; }
   .yr--bombom .yr__brand { padding-top: 0.5rem; }
 
-  .yr--bombom .yr__nav { justify-content: flex-end; pointer-events: none; }
-  .yr--bombom .yr__nav-btns { pointer-events: auto; }
-
-  .yr.yr--bombom .yr__template-switch {
-    position: fixed;
-    left: 1rem;
-    bottom: 1.85rem;
-    z-index: 6;
-    gap: 0.1rem;
-    max-width: calc(100vw - 9.2rem);
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-  }
+  .yr.yr--bombom .yr__template-switch { gap: 0.1rem; }
 
   .yr.yr--bombom .yr__template-switch a { font-size: 0.55rem; letter-spacing: 0; padding: 0.28rem 0.34rem; }
 

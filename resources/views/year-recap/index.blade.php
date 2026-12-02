@@ -58,15 +58,6 @@
         <a href="{{ route('year-recap.show', ['template' => 'bombom']) }}" class="{{ $template === 'bombom' ? 'is-active' : '' }}">Bombom</a>
       </nav>
     </div>
-    <div class="yr__chrome-actions">
-      <button type="button" class="yr__icon-btn" data-yr-pause aria-label="Pausar" title="Pausar">
-        <i class="ph-duotone ph-pause" data-yr-pause-icon aria-hidden="true"></i>
-      </button>
-      <a class="yr__close" href="{{ route('dashboard') }}" title="Sair">
-        <i class="ph-duotone ph-x" aria-hidden="true"></i>
-        Sair
-      </a>
-    </div>
   </div>
 
   <div class="yr__morph" aria-hidden="true">
@@ -213,7 +204,16 @@
   </div>
 
   <div class="yr__nav">
-    <div class="yr__nav-hint">← → laterais · Espaço pausa · Esc sair</div>
+    {{-- Pausa e Sair no canto inferior esquerdo (em cima tapavam a barra de progresso) --}}
+    <div class="yr__chrome-actions">
+      <button type="button" class="yr__icon-btn" data-yr-pause aria-label="Pausar" title="Pausar">
+        <i class="ph-duotone ph-pause" data-yr-pause-icon aria-hidden="true"></i>
+      </button>
+      <a class="yr__close" href="{{ route('dashboard') }}" title="Sair">
+        <i class="ph-duotone ph-x" aria-hidden="true"></i>
+        Sair
+      </a>
+    </div>
     <div class="yr__nav-btns">
       <button type="button" class="yr__nav-btn" data-yr-prev aria-label="Anterior" disabled>
         <i class="ph-duotone ph-arrow-left" aria-hidden="true"></i>

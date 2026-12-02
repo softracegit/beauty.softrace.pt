@@ -6,10 +6,6 @@
   var root = document.getElementById('yearRecap');
   if (!root || !root.classList.contains('yr--bombom')) return;
 
-  // No telemóvel o seletor de template faz scroll: mostra o "Bombom" (último)
-  var sw = root.querySelector('.yr__template-switch');
-  if (sw) sw.scrollLeft = sw.scrollWidth;
-
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   function bounce() {

@@ -59,13 +59,12 @@ return [
             'horas',
             'recordes',
             'horario',
-            'faturacao_pessoal',
         ],
     ],
 
     // Destaques do último slide (os primeiros 4 disponíveis, por esta ordem).
     'finale_priority' => [
-        'marcacoes', 'clientes', 'unhas', 'horas', 'retorno', 'faturacao', 'faturacao_pessoal', 'marcadas_por_mim',
+        'marcacoes', 'clientes', 'unhas', 'horas', 'retorno', 'faturacao', 'marcadas_por_mim',
     ],
 
 ];

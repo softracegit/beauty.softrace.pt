@@ -138,6 +138,34 @@ class FinancialDashboardService
         ];
     }
 
+    /**
+     * Só a faturação do ano (receita, ano anterior, nº de faturas, ticket médio) — sem comissões,
+     * tops nem gráficos. Mesmas regras do build(); muito mais rápido (usado pelo Year Recap).
+     *
+     * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
+     */
+    public function yearRevenueSummary(int $storeId, int $year): array
+    {
+        $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
+        [$start, $end, $prevStart, $prevEnd] = $this->resolvePeriodBounds($year, self::MONTH_WHOLE_YEAR, $today, true);
+
+        $receita = $this->receitaForPeriod($start, $end);
+        $numFaturas = $this->vendasReportService->reportQuery([
+            'desde' => $start->toDateString(),
+            'ate' => $end->toDateString(),
+            'data_criterio' => VendasReportService::DATE_CRITERION_MARCACAO,
+        ])
+            ->where('store_id', $storeId)
+            ->count();
+
+        return [
+            'receita' => $receita,
+            'receita_anterior' => $this->receitaForPeriod($prevStart, $prevEnd),
+            'num_faturas' => $numFaturas,
+            'ticket_medio' => $numFaturas > 0 ? round($receita / $numFaturas, 2) : null,
+        ];
+    }
+
     private function receitaForPeriod(Carbon $start, Carbon $end): float
     {
         return $this->vendasReportService->sumVendasPagasPorMarcacao($start, $end);

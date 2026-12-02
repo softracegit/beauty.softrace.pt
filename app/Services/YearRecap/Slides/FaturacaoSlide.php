@@ -21,7 +21,7 @@ class FaturacaoSlide implements RecapSlide
 
     public function build(RecapContext $ctx, RecapData $data): ?array
     {
-        $kpis = $data->financial()['kpis'] ?? [];
+        $kpis = $data->revenue();
         $receita = (float) ($kpis['receita'] ?? 0);
         if ($receita <= 0) {
             return null;

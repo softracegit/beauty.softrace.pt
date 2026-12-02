@@ -33,13 +33,12 @@ class YearRecapBuilder
         'canais' => Slides\CanaisSlide::class,
         'marcadas_por_mim' => Slides\MarcadasPorMimSlide::class,
         'faturacao' => Slides\FaturacaoSlide::class,
-        'faturacao_pessoal' => Slides\FaturacaoPessoalSlide::class,
         'pagamentos' => Slides\PagamentosSlide::class,
         'sms' => Slides\SmsSlide::class,
     ];
 
     /** Versão da estrutura em cache: subir quando os slides mudam. */
-    private const CACHE_VERSION = 2;
+    private const CACHE_VERSION = 3;
 
     /**
      * @return array{year: int, store_name: string, audience: string, is_partial_year: bool, slides: list<array<string, mixed>>}
