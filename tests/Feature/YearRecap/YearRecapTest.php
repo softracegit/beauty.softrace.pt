@@ -229,8 +229,20 @@ class YearRecapTest extends TestCase
         // O mesmo ano, visto a partir da loja 1.
         $this->assertSame('35', $this->slidesById($this->recapFor($ana, $fx['store']))['marcacoes']['value']);
 
-        // A vista da loja (admin) continua só com a loja dela.
-        $this->assertSame('45', $this->slidesById($this->recapFor($fx['admin'], $fx['store']))['marcacoes']['value']);
+        // A receção continua só com a loja atual (loja 1: 30 da Ana + 15 da Sara).
+        $this->assertSame('45', $this->slidesById($this->recapFor($fx['rececao'], $fx['store']))['marcacoes']['value']);
+
+        // O admin vê o total da marca: as duas lojas, com o nome da organização na capa.
+        $this->actingAs($fx['admin']);
+        app(CurrentStore::class)->set($fx['store']);
+        $recap = app(YearRecapBuilder::class)->build($fx['admin'], $fx['store']->id, $fx['store']->name, 2026, refresh: true);
+        $admin = $this->slidesById($recap);
+        $this->assertSame('Org Recap', $recap['store_name']);
+        $this->assertSame('Org Recap', $admin['cover']['subtitle']);
+        $this->assertSame('50', $admin['marcacoes']['value']);
+        $this->assertSame('1 575 €', $admin['faturacao']['value']); // 1 425 € + 5 × 30 €
+        $this->assertSame('50', $admin['pagamentos']['value']);
+        $this->assertStringContainsString('da marca', $admin['finale']['body']);
     }
 
     public function test_rececao_sees_store_without_financials(): void

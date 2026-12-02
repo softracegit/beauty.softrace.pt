@@ -6,7 +6,7 @@ use App\Services\YearRecap\RecapContext;
 use App\Services\YearRecap\RecapData;
 use App\Services\YearRecap\RecapFormat as F;
 
-/** Faturação da loja. Só admin. */
+/** Faturação da marca (todas as lojas do admin). Só admin. */
 class FaturacaoSlide implements RecapSlide
 {
     public function key(): string

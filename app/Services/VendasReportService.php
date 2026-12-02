@@ -147,13 +147,14 @@ class VendasReportService
             ->sum('total'), 2);
     }
 
-    public function sumVendasPagasPorMarcacao(Carbon $start, Carbon $end): float
+    /** @param  list<int>|null  $storeIds  null = loja atual */
+    public function sumVendasPagasPorMarcacao(Carbon $start, Carbon $end, ?array $storeIds = null): float
     {
         if ($end->lt($start)) {
             return 0.0;
         }
 
-        $storeIds = $this->normalizeStoreIds(null);
+        $storeIds = $this->normalizeStoreIds($storeIds);
         $startUtc = StoreBusinessTime::toUtcInstant($start->copy()->startOfDay());
         $endUtc = StoreBusinessTime::toUtcInstant($end->copy()->endOfDay());
 

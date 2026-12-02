@@ -9,7 +9,8 @@ use Carbon\CarbonInterface;
 /**
  * Quem está a ver, de que loja, que ano e com que âmbito.
  *
- * - Âmbito "loja" (admin, receção): todas as marcações da loja.
+ * - Âmbito "marca" (admin): todas as lojas a que tem acesso (normalmente a organização inteira).
+ * - Âmbito "loja" (receção): todas as marcações da loja atual.
  * - Âmbito "pessoal" (prestadora): só as marcações dela, em todas as lojas onde trabalhou; texto em "tu".
  */
 final class RecapContext
@@ -28,6 +29,9 @@ final class RecapContext
 
     public readonly bool $isPartialYear;
 
+    /** Lojas incluídas no recap (âmbito loja/marca). Pessoal: ignorado (conta todas as lojas da prestadora). */
+    public readonly array $storeIds;
+
     public function __construct(
         public readonly User $viewer,
         public readonly string $audience,
@@ -36,7 +40,11 @@ final class RecapContext
         public readonly int $year,
         public readonly string $timezone,
         ?CarbonInterface $now = null,
+        array $storeIds = [],
     ) {
+        $ids = array_values(array_unique(array_map('intval', $storeIds)));
+        $this->storeIds = $ids !== [] ? $ids : [$storeId];
+
         $now = $now !== null ? Carbon::instance($now)->setTimezone($timezone) : Carbon::now($timezone);
 
         $this->start = Carbon::create($year, 1, 1, 0, 0, 0, $timezone);
@@ -70,6 +78,12 @@ final class RecapContext
     public function subjectUserId(): ?int
     {
         return $this->isPersonal() ? (int) $this->viewer->id : null;
+    }
+
+    /** O recap junta várias lojas (total da marca). */
+    public function isMultiStore(): bool
+    {
+        return count($this->storeIds) > 1;
     }
 
     /** Texto em "tu" (pessoal) ou em "vocês" (loja). */

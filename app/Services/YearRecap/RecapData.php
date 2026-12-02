@@ -146,8 +146,8 @@ final class RecapData
             return [];
         }
 
+        // Um só registo de agenda por utilizador (agents.user_id é único), em qualquer loja.
         $agentNames = DB::table('agents')
-            ->where('store_id', $this->ctx->storeId)
             ->whereIn('user_id', $ids)
             ->pluck('name', 'user_id');
         $userNames = DB::table('users')->whereIn('id', $ids)->pluck('name', 'id');
@@ -171,14 +171,14 @@ final class RecapData
     }
 
     /**
-     * Faturação do ano da loja atual (mesmas regras do dashboard financeiro, só os números precisos).
+     * Faturação do ano das lojas do contexto (mesmas regras do dashboard financeiro, só os números precisos).
      *
      * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
      */
     public function revenue(): array
     {
         return $this->remember('revenue', fn (): array => app(FinancialDashboardService::class)
-            ->yearRevenueSummary($this->ctx->storeId, $this->ctx->year));
+            ->yearRevenueSummary($this->ctx->storeId, $this->ctx->year, $this->ctx->storeIds));
     }
 
     /**
@@ -189,7 +189,7 @@ final class RecapData
     public function paymentsByMethod(): Collection
     {
         return $this->remember('paymentsByMethod', fn (): Collection => DB::table('sales')
-            ->where('store_id', $this->ctx->storeId)
+            ->whereIn('store_id', $this->ctx->storeIds)
             ->where('status', Sale::STATUS_PAGO)
             ->whereDate('data_emissao', '>=', $this->ctx->start->toDateString())
             ->whereDate('data_emissao', '<=', $this->ctx->end->toDateString())
@@ -208,7 +208,7 @@ final class RecapData
     public function smsByType(): Collection
     {
         return $this->remember('smsByType', fn (): Collection => DB::table('sms_messages')
-            ->where('store_id', $this->ctx->storeId)
+            ->whereIn('store_id', $this->ctx->storeIds)
             ->whereBetween('sent_at', [$this->fmt($this->ctx->startUtc()), $this->fmt($this->ctx->endUtc())])
             ->groupBy('type')
             ->selectRaw('type, count(*) as qtd')
@@ -258,8 +258,9 @@ final class RecapData
     private function applyEventFilters(Builder $query, ?Carbon $fromUtc, ?Carbon $toUtc): void
     {
         // Âmbito pessoal: todas as lojas da prestadora (filtra só por ela, mais abaixo).
+        // Âmbito loja/marca: as lojas do contexto (admin = todas as lojas da marca).
         if (! $this->ctx->isPersonal()) {
-            $query->where('calendar_events.store_id', $this->ctx->storeId);
+            $query->whereIn('calendar_events.store_id', $this->ctx->storeIds);
         }
 
         $query

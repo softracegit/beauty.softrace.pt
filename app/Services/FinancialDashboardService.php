@@ -142,25 +142,26 @@ class FinancialDashboardService
      * Só a faturação do ano (receita, ano anterior, nº de faturas, ticket médio) — sem comissões,
      * tops nem gráficos. Mesmas regras do build(); muito mais rápido (usado pelo Year Recap).
      *
+     * @param  list<int>|null  $storeIds  várias lojas (total da marca); null = só $storeId
      * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
      */
-    public function yearRevenueSummary(int $storeId, int $year): array
+    public function yearRevenueSummary(int $storeId, int $year, ?array $storeIds = null): array
     {
+        $ids = $storeIds !== null && $storeIds !== [] ? array_values($storeIds) : [$storeId];
         $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
         [$start, $end, $prevStart, $prevEnd] = $this->resolvePeriodBounds($year, self::MONTH_WHOLE_YEAR, $today, true);
 
-        $receita = $this->receitaForPeriod($start, $end);
+        $receita = $this->vendasReportService->sumVendasPagasPorMarcacao($start, $end, $ids);
         $numFaturas = $this->vendasReportService->reportQuery([
             'desde' => $start->toDateString(),
             'ate' => $end->toDateString(),
             'data_criterio' => VendasReportService::DATE_CRITERION_MARCACAO,
-        ])
-            ->where('store_id', $storeId)
-            ->count();
+            'store_ids' => $ids,
+        ])->count();
 
         return [
             'receita' => $receita,
-            'receita_anterior' => $this->receitaForPeriod($prevStart, $prevEnd),
+            'receita_anterior' => $this->vendasReportService->sumVendasPagasPorMarcacao($prevStart, $prevEnd, $ids),
             'num_faturas' => $numFaturas,
             'ticket_medio' => $numFaturas > 0 ? round($receita / $numFaturas, 2) : null,
         ];
