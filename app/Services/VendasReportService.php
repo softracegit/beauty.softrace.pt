@@ -21,6 +21,9 @@ class VendasReportService
 
     public const DATE_CRITERION_MARCACAO = 'marcacao';
 
+    /** Filtro "sem método de pagamento" (vendas antigas / importadas). */
+    public const METODO_SEM = 'sem';
+
     public static function defaultDateCriterion(): string
     {
         return self::DATE_CRITERION_MARCACAO;
@@ -54,6 +57,8 @@ class VendasReportService
         $servico = $filters['servico'] ?? null;
         $tecnico = $filters['tecnico'] ?? null;
         $estado = (string) ($filters['estado'] ?? '');
+        // Método de pagamento (ex.: vindo do donut do Financeiro). METODO_SEM = vendas sem método registado.
+        $metodo = (string) ($filters['metodo'] ?? '');
         $dateCriterion = self::resolveDateCriterion($filters['data_criterio'] ?? null);
         $storeIds = $this->normalizeStoreIds($filters['store_ids'] ?? null);
 
@@ -83,6 +88,12 @@ class VendasReportService
             $q->where('invoice_status', $estado);
         } else {
             $q->whereIn('invoice_status', [Sale::INVOICE_STATUS_FATURADO, Sale::INVOICE_STATUS_RASCUNHO]);
+        }
+
+        if ($metodo === self::METODO_SEM) {
+            $q->where(fn (Builder $m) => $m->whereNull('payment_method')->orWhere('payment_method', ''));
+        } elseif ($metodo !== '') {
+            $q->where('payment_method', $metodo);
         }
 
         if ($dateCriterion === self::DATE_CRITERION_EMISSAO) {

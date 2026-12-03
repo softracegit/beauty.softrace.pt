@@ -45,11 +45,15 @@
     $splitTotal = $split['novos'] + $split['recorrentes'];
     $pctNovosMarc = $splitTotal > 0 ? round($split['novos'] / $splitTotal * 100) : 0;
     $groupingLabels = ['dia' => 'Por dia', 'semana' => 'Por semana', 'mes' => 'Por mês'];
+    // Indicadores clicáveis → offcanvas com a lista de clientes (DashboardDrilldownService).
+    $ddKpi = fn (string $metric, string $title, int $n) => $n > 0
+        ? 'role="button" tabindex="0" aria-label="Ver lista: '.e($title).'" '.\App\Services\Dashboard\DashboardDrilldownService::attrs($metric, $period['start'], $period['end'], $title.' · '.$period['label'])
+        : '';
 @endphp
 
 {{-- Indicadores do período --}}
 <div class="dm-kpis">
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddKpi('clientes_atendidos', 'Clientes atendidos', (int) $k['atendidos']) !!}>
         <div class="dash-kpi-icon primary"><i class="ph-duotone ph-users-three"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['atendidos']) }} {!! $trend($v['atendidos']) !!}</div>
@@ -57,7 +61,7 @@
             <div class="dm-kpi-sub">{{ $num($k['marcacoes']) }} marcações · {{ $period['label'] }}</div>
         </div>
     </div>
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddKpi('clientes_novos', 'Clientes novos', (int) $k['novos']) !!}>
         <div class="dash-kpi-icon info"><i class="ph-duotone ph-sparkle"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['novos']) }} {!! $trend($v['novos']) !!}</div>
@@ -65,7 +69,7 @@
             <div class="dm-kpi-sub">1.ª marcação no período</div>
         </div>
     </div>
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddKpi('clientes_recorrentes', 'Clientes recorrentes', (int) $k['recorrentes']) !!}>
         <div class="dash-kpi-icon success"><i class="ph-duotone ph-repeat"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $k['pct_recorrentes'] !== null ? $k['pct_recorrentes'].'%' : '—' }}</div>
@@ -73,7 +77,7 @@
             <div class="dm-kpi-sub">{{ $num($k['recorrentes']) }} já tinham vindo antes</div>
         </div>
     </div>
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddKpi('clientes_registados', 'Clientes registados', (int) $k['registados']) !!}>
         <div class="dash-kpi-icon warning"><i class="ph-duotone ph-user-plus"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['registados']) }} {!! $trend($v['registados']) !!}</div>
@@ -82,6 +86,8 @@
         </div>
     </div>
 </div>
+
+@include('dashboard.partials.retencao-card', ['retencao' => $retencao, 'canExport' => true])
 
 {{-- Evolução + novos vs recorrentes --}}
 <div class="dash-grid dash-grid-charts mb-4">
@@ -99,7 +105,7 @@
             </div>
         </div>
         <div class="card-body">
-            <div id="dcEvolucaoChart" style="min-height: 320px"></div>
+            <div id="dcEvolucaoChart" class="dd-chart" style="min-height: 320px"></div>
         </div>
     </div>
 
@@ -217,6 +223,8 @@
     </div>
 </div>
 
+@include('dashboard.partials.drilldown-offcanvas')
+@include('dashboard.partials.retencao-script')
 @endsection
 
 @section('js')
@@ -229,7 +237,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var series = @json($cli['series']);
     var el = document.querySelector('#dcEvolucaoChart');
     if (!el || !window.ApexCharts) return;
-    new ApexCharts(el, {
+    var chartOpts = {
         series: [
             { name: 'Atendidos', type: 'column', data: series.atendidos },
             { name: 'Novos', type: 'line', data: series.novos },
@@ -251,8 +259,23 @@ document.addEventListener('DOMContentLoaded', function () {
         },
         yaxis: { min: 0, forceNiceScale: true, labels: { style: { colors: muted, fontSize: '12px' }, formatter: function (v) { return Math.round(v); } } },
         grid: { borderColor: border, strokeDashArray: 4, xaxis: { lines: { show: false } } },
-        tooltip: { shared: true, intersect: false }
-    }).render();
+        tooltip: { shared: true, intersect: false },
+        states: { active: { filter: { type: 'none' } } }
+    };
+    // Clique: coluna → clientes atendidos nessa barra; ponto da linha → novos / registados (mesma conta do gráfico).
+    if (typeof window.dashDrillChartEvents === 'function') {
+        var ddMetric = ['clientes_atendidos', 'clientes_novos', 'clientes_registados'];
+        var ddName = ['Clientes atendidos', 'Clientes novos', 'Clientes registados'];
+        var ddData = [series.atendidos, series.novos, series.registados];
+        var fmtDay = function (d) { return d.split('-').reverse().join('/'); };
+        chartOpts.chart.events = window.dashDrillChartEvents(function (s, i) {
+            var r = series.ranges[i];
+            if (s < 0 || s > 2 || !r || !ddData[s][i]) return;
+            window.dashDrillOpen({ metrica: ddMetric[s], desde: r[0], ate: r[1] },
+                ddName[s] + ' · ' + (r[0] === r[1] ? fmtDay(r[0]) : fmtDay(r[0]) + ' – ' + fmtDay(r[1])));
+        });
+    }
+    new ApexCharts(el, chartOpts).render();
 });
 </script>
 @endsection

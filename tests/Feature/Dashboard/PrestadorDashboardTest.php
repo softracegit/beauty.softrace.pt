@@ -102,7 +102,7 @@ class PrestadorDashboardTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Marcações hoje')
-            ->assertSee('Resumo do dia')
+            ->assertSee('O meu dia')
             ->assertSee('Cliente Dash');
     }
 

@@ -233,6 +233,11 @@
             'marcacoes_estado' => $estado,
         ]);
     };
+    // Números clicáveis: abrem o offcanvas com a lista (dashboard.partials.drilldown-offcanvas).
+    $canDrill = ! $privacyLocked && (bool) (auth()->user()?->canAccessRoute('dashboard.detalhe.marcacoes'));
+    $drill = static fn (string $metrica, string $desde, string $ate, string $title) => $canDrill
+        ? ['metrica' => $metrica, 'desde' => $desde, 'ate' => $ate, 'title' => $title]
+        : null;
     $ocupacaoDashHref = auth()->user()?->canAccessRoute('dashboard.ocupacao')
         ? route('dashboard.ocupacao')
         : null;
@@ -279,7 +284,12 @@
                 </div>
 
                 <div class="col-lg-3 col-sm-6">
-                    <div class="dash-kpi h-100">
+                    {{-- Conta marcações já passadas e não canceladas (regra de resumoKpiPorPeriodo) --}}
+                    <div class="dash-kpi h-100"
+                        @if ($canDrill && (int) $kpi['clientes_atendidos'] > 0)
+                            role="button" tabindex="0" aria-label="Ver lista: Clientes atendidos"
+                            {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('resumo_atendidos', \Carbon\Carbon::parse($opsDesde), \Carbon\Carbon::parse($opsAte), 'Clientes atendidos · '.$periodLabel) !!}
+                        @endif>
                         <div class="dash-kpi-icon success">
                             <i class="ph-duotone ph-user-check"></i>
                         </div>
@@ -322,6 +332,7 @@
                     'icon' => 'ph-duotone ph-calendar-dot',
                     'value' => $ops['total'] ?? 0,
                     'label' => 'Total marcações',
+                    'drill' => $drill('marcacoes_todas', $opsDesde, $opsAte, 'Total marcações · '.$periodLabel),
                 ])
                 @include('dashboard.partials.ops-kpi-card', [
                     'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($opsDesde, $opsAte, CalendarEvent::STATUS_TERMINADO) : null,
@@ -329,6 +340,7 @@
                     'icon' => 'ph-duotone ph-check-circle',
                     'value' => $ops['concluidas'] ?? 0,
                     'label' => 'Já concluídas',
+                    'drill' => $drill('concluidas', $opsDesde, $opsAte, 'Já concluídas · '.$periodLabel),
                 ])
                 @include('dashboard.partials.ops-kpi-card', [
                     'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($opsDesde, $opsAte, CalendarEvent::STATUS_FALTOU) : null,
@@ -336,6 +348,7 @@
                     'icon' => 'ph-duotone ph-user-minus',
                     'value' => $ops['faltas'] ?? 0,
                     'label' => 'Faltas',
+                    'drill' => $drill('faltas', $opsDesde, $opsAte, 'Faltas · '.$periodLabel),
                 ])
                 @include('dashboard.partials.ops-kpi-card', [
                     'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($opsDesde, $opsAte, CalendarEvent::STATUS_CANCELADO) : null,
@@ -343,6 +356,7 @@
                     'icon' => 'ph-duotone ph-x-circle',
                     'value' => $ops['canceladas'] ?? 0,
                     'label' => 'Canceladas',
+                    'drill' => $drill('canceladas', $opsDesde, $opsAte, 'Canceladas · '.$periodLabel),
                 ])
             </div>
         </div>
@@ -357,6 +371,7 @@
         'icon' => 'ph-duotone ph-calendar-blank',
         'value' => $marcacoesEstaSemana ?? 0,
         'label' => 'Marcações esta semana',
+        'drill' => $drill('ativas', $reportDateWeekStart, $reportDateWeekEnd, 'Marcações esta semana'),
     ])
     @include('dashboard.partials.ops-kpi-card', [
         'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($reportDateWeekStart, $reportDateWeekEnd, CalendarEvent::STATUS_FALTOU) : null,
@@ -364,6 +379,7 @@
         'icon' => 'ph-duotone ph-user-minus',
         'value' => $faltasEstaSemana ?? 0,
         'label' => 'Faltas esta semana',
+        'drill' => $drill('faltas', $reportDateWeekStart, $reportDateWeekEnd, 'Faltas esta semana'),
     ])
     @include('dashboard.partials.ops-kpi-card', [
         'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($reportDateMonthStart, $reportDateMonthEnd, MarcacoesReportEstadoFilter::ATIVAS) : null,
@@ -371,6 +387,7 @@
         'icon' => 'ph-duotone ph-calendar-check',
         'value' => $marcacoesEsteMes ?? 0,
         'label' => 'Marcações este mês',
+        'drill' => $drill('ativas', $reportDateMonthStart, $reportDateMonthEnd, 'Marcações este mês'),
     ])
     @include('dashboard.partials.ops-kpi-card', [
         'href' => $canLinkMarcacoesReport ? $marcacoesReportUrl($reportDateMonthStart, $reportDateMonthEnd, CalendarEvent::STATUS_FALTOU) : null,
@@ -378,6 +395,7 @@
         'icon' => 'ph-duotone ph-prohibit',
         'value' => $faltasEsteMes ?? 0,
         'label' => 'Faltas este mês',
+        'drill' => $drill('faltas', $reportDateMonthStart, $reportDateMonthEnd, 'Faltas este mês'),
     ])
 </div>
 
@@ -389,6 +407,8 @@
     ];
     $vendasMesLabels = $vendasMesCorrente['labels'] ?? [];
     $vendasMesData = $vendasMesCorrente['data'] ?? [];
+    // Gráficos de vendas clicáveis → relatório de vendas desse mês / dia (mesmo critério: vendas pagas de marcações concluídas).
+    $canVendas = ! $privacyLocked && (bool) (auth()->user()?->canAccessRoute('relatorios.vendas'));
     $vendasMesLabel = $vendasMesCorrente['month_label'] ?? '';
 @endphp
 
@@ -428,7 +448,7 @@
                         </button>
                     </div>
                 </div>
-                <div class="chart-container chart-container-lg" id="resumoVendasAnoChart"></div>
+                <div class="chart-container chart-container-lg{{ $canVendas ? ' dd-chart' : '' }}" id="resumoVendasAnoChart"></div>
             </div>
 
             <div
@@ -440,7 +460,7 @@
                 <div class="resumo-chart-tab-toolbar">
                     <span class="text-muted small">{{ $vendasMesLabel }}</span>
                 </div>
-                <div class="chart-container chart-container-lg" id="resumoVendasMesChart"></div>
+                <div class="chart-container chart-container-lg{{ $canVendas ? ' dd-chart' : '' }}" id="resumoVendasMesChart"></div>
             </div>
 
             <div
@@ -459,7 +479,7 @@
                         </button>
                     </div>
                 </div>
-                <div class="chart-container chart-container-lg" id="resumoAtendidosChart"></div>
+                <div class="chart-container chart-container-lg{{ $canDrill ? ' dd-chart' : '' }}" id="resumoAtendidosChart"></div>
             </div>
         </div>
     </div>
@@ -479,10 +499,16 @@
                 <h5 class="card-title">Clientes com telemóvel preenchido</h5>
             </div>
             <div class="card-body">
-                <div class="chart-container" id="resumoTelemovelChart"></div>
+                <div class="chart-container{{ $canDrill ? ' dd-chart' : '' }}" id="resumoTelemovelChart"></div>
                 <div class="text-center mt-2">
                     <strong>{{ $clientesContacto['com_telemovel'] ?? 0 }}</strong>
                     <span class="text-muted">de {{ $clientesContacto['total'] ?? 0 }}</span>
+                    @php $emFalta = (int) ($clientesContacto['total'] ?? 0) - (int) ($clientesContacto['com_telemovel'] ?? 0); @endphp
+                    @if ($canDrill && $emFalta > 0)
+                        <div class="mt-1">
+                            <button type="button" class="dd-sublink small text-muted" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('sem_telemovel', now(), now(), 'Clientes sem telemóvel') !!}> Ver {{ number_format($emFalta, 0, ',', ' ') }} sem telemóvel</button>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>
@@ -494,10 +520,16 @@
                 <h5 class="card-title">Clientes com email preenchido</h5>
             </div>
             <div class="card-body">
-                <div class="chart-container" id="resumoEmailChart"></div>
+                <div class="chart-container{{ $canDrill ? ' dd-chart' : '' }}" id="resumoEmailChart"></div>
                 <div class="text-center mt-2">
                     <strong>{{ $clientesContacto['com_email'] ?? 0 }}</strong>
                     <span class="text-muted">de {{ $clientesContacto['total'] ?? 0 }}</span>
+                    @php $emFalta = (int) ($clientesContacto['total'] ?? 0) - (int) ($clientesContacto['com_email'] ?? 0); @endphp
+                    @if ($canDrill && $emFalta > 0)
+                        <div class="mt-1">
+                            <button type="button" class="dd-sublink small text-muted" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('sem_email', now(), now(), 'Clientes sem email') !!}> Ver {{ number_format($emFalta, 0, ',', ' ') }} sem email</button>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>
@@ -509,16 +541,25 @@
                 <h5 class="card-title">Clientes com data de aniversário</h5>
             </div>
             <div class="card-body">
-                <div class="chart-container" id="resumoAniversarioChart"></div>
+                <div class="chart-container{{ $canDrill ? ' dd-chart' : '' }}" id="resumoAniversarioChart"></div>
                 <div class="text-center mt-2">
                     <strong>{{ $clientesContacto['com_aniversario'] ?? 0 }}</strong>
                     <span class="text-muted">de {{ $clientesContacto['total'] ?? 0 }}</span>
+                    @php $emFalta = (int) ($clientesContacto['total'] ?? 0) - (int) ($clientesContacto['com_aniversario'] ?? 0); @endphp
+                    @if ($canDrill && $emFalta > 0)
+                        <div class="mt-1">
+                            <button type="button" class="dd-sublink small text-muted" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('sem_aniversario', now(), now(), 'Clientes sem data de aniversário') !!}> Ver {{ number_format($emFalta, 0, ',', ' ') }} sem data de aniversário</button>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>
     </div>
 </div>
 
+@if ($canDrill)
+    @include('dashboard.partials.drilldown-offcanvas')
+@endif
 @endsection
 
 @section('js')
@@ -541,18 +582,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 var range = resumoForm.querySelector('.dm-range');
                 if (range) range.classList.remove('is-active');
+                // Mudar de loja submete este formulário: tem de levar a tab que está à vista.
+                var periodoInput = resumoForm.querySelector('input[type=hidden][name=periodo]');
+                if (periodoInput) periodoInput.value = key;
                 document.querySelectorAll('#resumoPeriodTabContent > .tab-pane').forEach(function (pane) {
                     var on = pane.id === 'resumo-pane-' + key;
                     pane.classList.toggle('show', on);
                     pane.classList.toggle('active', on);
                 });
-                var token = document.querySelector('meta[name="csrf-token"]');
-                fetch(@json(route('dashboard.resumo.periodo')), {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token ? token.content : '' },
-                    body: JSON.stringify({ periodo: key })
-                }).catch(function () {});
             });
         });
     }
@@ -727,32 +764,72 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    var vendasAnoChart = new ApexCharts(document.querySelector('#resumoVendasAnoChart'), comparativeBarOptions(
+    var vendasUrl = @json($canVendas ? route('relatorios.vendas') : null);
+    var abrirVendas = function (desde, ate) {
+        window.location.href = vendasUrl + '?' + new URLSearchParams({ vendas_desde: desde, vendas_ate: ate }).toString();
+    };
+    var vendasAnoData = [@json($vendasAnoAnterior ?? []), @json($vendasAnoAtual ?? [])];
+    var vendasAnoOpts = comparativeBarOptions(
         [
-            { name: String(previousYear), data: @json($vendasAnoAnterior ?? []) },
-            { name: String(currentYear), data: @json($vendasAnoAtual ?? []) }
+            { name: String(previousYear), data: vendasAnoData[0] },
+            { name: String(currentYear), data: vendasAnoData[1] }
         ],
         monthLabels,
         function(v) { return v.toLocaleString('pt-PT', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' €'; }
-    ));
+    );
+    if (vendasUrl && typeof window.dashDrillChartEvents === 'function') {
+        vendasAnoOpts.states = { active: { filter: { type: 'none' } } };
+        vendasAnoOpts.chart.events = Object.assign({}, vendasAnoOpts.chart.events || {}, window.dashDrillChartEvents(function (s, i) {
+            if ((s !== 0 && s !== 1) || !vendasAnoData[s][i]) return;
+            var y = s === 0 ? previousYear : currentYear;
+            var m = String(i + 1).padStart(2, '0');
+            abrirVendas(y + '-' + m + '-01', y + '-' + m + '-' + String(new Date(y, i + 1, 0).getDate()).padStart(2, '0'));
+        }));
+    }
+    var vendasAnoChart = new ApexCharts(document.querySelector('#resumoVendasAnoChart'), vendasAnoOpts);
     vendasAnoChart.render();
     bindYearToggles(vendasAnoChart, 'resumoVendasAnoChart');
 
-    var vendasMesChart = new ApexCharts(document.querySelector('#resumoVendasMesChart'), singleBarOptions(
+    var vendasMesData = @json($vendasMesData ?? []);
+    var vendasMesOpts = singleBarOptions(
         'Vendas',
-        @json($vendasMesData ?? []),
+        vendasMesData,
         @json($vendasMesLabels ?? []),
         function(v) { return v.toLocaleString('pt-PT', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' €'; }
-    ));
+    );
+    var vendasMesYm = @json($vendasMesCorrente['ym'] ?? null);
+    if (vendasUrl && vendasMesYm && typeof window.dashDrillChartEvents === 'function') {
+        vendasMesOpts.states = { active: { filter: { type: 'none' } } };
+        vendasMesOpts.chart.events = window.dashDrillChartEvents(function (s, i) {
+            if (!vendasMesData[i]) return;
+            var dia = vendasMesYm + '-' + String(i + 1).padStart(2, '0');
+            abrirVendas(dia, dia);
+        });
+    }
+    var vendasMesChart = new ApexCharts(document.querySelector('#resumoVendasMesChart'), vendasMesOpts);
     vendasMesChart.render();
 
-    var atendidosChart = new ApexCharts(document.querySelector('#resumoAtendidosChart'), comparativeBarOptions(
+    var atendidosOpts = comparativeBarOptions(
         [
             { name: String(previousYear), data: @json($atendidosAnoAnterior ?? []) },
             { name: String(currentYear), data: @json($atendidosAnoAtual ?? []) }
         ],
         monthLabels
-    ));
+    );
+    // Clique num mês → clientes atendidos desse mês (mesma regra do gráfico: marcações não canceladas que já passaram).
+    if (@json((bool) $canDrill) && typeof window.dashDrillChartEvents === 'function') {
+        var atendidosData = [@json($atendidosAnoAnterior ?? []), @json($atendidosAnoAtual ?? [])];
+        atendidosOpts.states = { active: { filter: { type: 'none' } } };
+        atendidosOpts.chart.events = Object.assign({}, atendidosOpts.chart.events || {}, window.dashDrillChartEvents(function (s, i) {
+            if ((s !== 0 && s !== 1) || !atendidosData[s][i]) return;
+            var y = s === 0 ? previousYear : currentYear;
+            var m = String(i + 1).padStart(2, '0');
+            var last = new Date(y, i + 1, 0).getDate();
+            window.dashDrillOpen({ metrica: 'resumo_atendidos', desde: y + '-' + m + '-01', ate: y + '-' + m + '-' + String(last).padStart(2, '0') },
+                'Clientes atendidos · ' + monthLabels[i] + ' ' + y);
+        }));
+    }
+    var atendidosChart = new ApexCharts(document.querySelector('#resumoAtendidosChart'), atendidosOpts);
     atendidosChart.render();
     bindYearToggles(atendidosChart, 'resumoAtendidosChart');
 
@@ -815,26 +892,38 @@ document.addEventListener('DOMContentLoaded', function() {
     var pctEmail = @json($pctEmail);
     var pctAniversario = @json($pctAniversario);
 
-    new ApexCharts(document.querySelector('#resumoTelemovelChart'), contactDonutOptions(
+    // Clique na fatia "Sem dados" → a lista de clientes em falta (a mesma do link por baixo do gráfico).
+    var ddDonut = function (opts, metrica, title) {
+        if (@json((bool) $canDrill) && typeof window.dashDrillChartEvents === 'function') {
+            opts.chart.events = window.dashDrillChartEvents(function (s, i) {
+                if (i !== 1 || !opts.series[1]) return;
+                var hoje = new Date().toISOString().slice(0, 10);
+                window.dashDrillOpen({ metrica: metrica, desde: hoje, ate: hoje }, title);
+            });
+            opts.states = { active: { filter: { type: 'none' } } };
+        }
+        return opts;
+    };
+    new ApexCharts(document.querySelector('#resumoTelemovelChart'), ddDonut(contactDonutOptions(
         @json((int) ($clientesContacto['com_telemovel'] ?? 0)),
         totalClientes,
         pctTelemovel,
         [successColor, borderColor]
-    )).render();
+    ), 'sem_telemovel', 'Clientes sem telemóvel')).render();
 
-    new ApexCharts(document.querySelector('#resumoEmailChart'), contactDonutOptions(
+    new ApexCharts(document.querySelector('#resumoEmailChart'), ddDonut(contactDonutOptions(
         @json((int) ($clientesContacto['com_email'] ?? 0)),
         totalClientes,
         pctEmail,
         [accentColor, borderColor]
-    )).render();
+    ), 'sem_email', 'Clientes sem email')).render();
 
-    new ApexCharts(document.querySelector('#resumoAniversarioChart'), contactDonutOptions(
+    new ApexCharts(document.querySelector('#resumoAniversarioChart'), ddDonut(contactDonutOptions(
         @json((int) ($clientesContacto['com_aniversario'] ?? 0)),
         totalClientes,
         pctAniversario,
         [warningColor, borderColor]
-    )).render();
+    ), 'sem_aniversario', 'Clientes sem data de aniversário')).render();
 });
 </script>
 @endsection

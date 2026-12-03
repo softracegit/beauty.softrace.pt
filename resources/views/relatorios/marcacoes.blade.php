@@ -70,6 +70,11 @@
       <label class="form-label small text-muted mb-0">Estado</label>
       <select name="marcacoes_estado" class="form-select form-select-sm">
         <option value="{{ \App\Support\MarcacoesReportEstadoFilter::TUDO }}" {{ ($marcacoesEstado ?? '') === \App\Support\MarcacoesReportEstadoFilter::TUDO ? 'selected' : '' }}>Ver tudo</option>
+        <optgroup label="Marcações (como nos dashboards)">
+          @foreach([\App\Support\MarcacoesReportEstadoFilter::SEM_ANULADAS, \App\Support\MarcacoesReportEstadoFilter::VALIDAS] as $key)
+            <option value="{{ $key }}" {{ ($marcacoesEstado ?? '') === $key ? 'selected' : '' }}>{{ \App\Support\MarcacoesReportEstadoFilter::label($key) }}</option>
+          @endforeach
+        </optgroup>
         <optgroup label="Marcações realizadas / por realizar">
           <option value="{{ \App\Support\MarcacoesReportEstadoFilter::ATIVAS }}" {{ ($marcacoesEstado ?? \App\Support\MarcacoesReportEstadoFilter::ATIVAS) === \App\Support\MarcacoesReportEstadoFilter::ATIVAS ? 'selected' : '' }}>Todas (realizadas / por realizar)</option>
           @foreach(\App\Support\MarcacoesReportEstadoFilter::ativasIndividualOptions() as $key => $label)

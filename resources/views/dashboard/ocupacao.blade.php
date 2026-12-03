@@ -36,7 +36,6 @@
     'title' => 'Ocupação',
     'action' => route('dashboard.ocupacao'),
     'formId' => 'dash-ocupacao-filters',
-    'extraHidden' => ['glue_period' => request('glue_period')],
 ])
 
 <!-- Indicadores: hoje, esta semana e este mês (sempre visíveis) + o período escolhido -->
@@ -86,15 +85,6 @@
     </div>
 </div>
 
-@include('dashboard.partials.glue-suggestions', [
-    'glueRouteName' => 'dashboard.ocupacao',
-    'glueRouteParams' => array_filter([
-        'periodo' => $period['key'],
-        'desde' => $period['key'] === 'intervalo' ? $period['start']->format('Y-m-d') : null,
-        'ate' => $period['key'] === 'intervalo' ? $period['end']->format('Y-m-d') : null,
-    ]),
-])
-
 <div class="dash-ocupacao">
 <!-- Horários de pico + Dias mais ocupados -->
 <div class="dash-grid dash-grid-charts mb-4">
@@ -103,7 +93,7 @@
             <h5 class="card-title">Horários de pico (marcações por hora do dia)</h5>
         </div>
         <div class="card-body">
-            <div class="chart-container" id="picoHorasChart"></div>
+            <div class="chart-container dd-chart" id="picoHorasChart"></div>
         </div>
     </div>
 
@@ -112,7 +102,7 @@
             <h5 class="card-title">Dias mais ocupados (por dia da semana)</h5>
         </div>
         <div class="card-body">
-            <div class="chart-container" id="diasOcupadosChart"></div>
+            <div class="chart-container dd-chart" id="diasOcupadosChart"></div>
         </div>
     </div>
 </div>
@@ -255,6 +245,7 @@
 </div>
 
 </div>
+@include('dashboard.partials.drilldown-offcanvas')
 @endsection
 
 @section('js')
@@ -270,9 +261,16 @@ document.addEventListener('DOMContentLoaded', function() {
     for (var h = 0; h < 24; h++) {
         categoriesHora.push(String(h).padStart(2, '0') + 'h');
     }
+    // Clique numa barra → marcações do período nessa hora / nesse dia da semana (mesma conta do gráfico).
+    var ddPeriod = { desde: @json($period['start']->toDateString()), ate: @json($period['end']->toDateString()), label: @json($periodLabel) };
+    var ddEvents = function (fn) { return typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(fn) : {}; };
     var picoOptions = {
         series: [{ name: 'Marcações', data: Object.values(porHora) }],
-        chart: { type: 'bar', height: 320, fontFamily: 'inherit', toolbar: { show: false } },
+        chart: { type: 'bar', height: 320, fontFamily: 'inherit', toolbar: { show: false }, events: ddEvents(function (s, i) {
+            if (!Object.values(porHora)[i]) return;
+            window.dashDrillOpen({ metrica: 'ocupacao_hora', hora: i, desde: ddPeriod.desde, ate: ddPeriod.ate }, 'Marcações às ' + categoriesHora[i] + ' · ' + ddPeriod.label);
+        }) },
+        states: { active: { filter: { type: 'none' } } },
         plotOptions: { bar: { borderRadius: 6, columnWidth: '85%' } },
         colors: [accentColor],
         dataLabels: { enabled: false },
@@ -292,9 +290,14 @@ document.addEventListener('DOMContentLoaded', function() {
             dataDia.push(porDiaSemana[k].total);
         }
     });
+    var diasKeys = orderDias.filter(function (k) { return porDiaSemana[k]; });
     var diasOptions = {
         series: [{ name: 'Marcações', data: dataDia }],
-        chart: { type: 'bar', height: 280, fontFamily: 'inherit', toolbar: { show: false } },
+        chart: { type: 'bar', height: 280, fontFamily: 'inherit', toolbar: { show: false }, events: ddEvents(function (s, i) {
+            if (!dataDia[i]) return;
+            window.dashDrillOpen({ metrica: 'ocupacao_dia', dia: diasKeys[i], desde: ddPeriod.desde, ate: ddPeriod.ate }, 'Marcações · ' + categoriesDia[i] + ' · ' + ddPeriod.label);
+        }) },
+        states: { active: { filter: { type: 'none' } } },
         plotOptions: { bar: { borderRadius: 6, columnWidth: '65%', horizontal: false } },
         colors: [successColor],
         dataLabels: { enabled: false },

@@ -39,6 +39,7 @@ use App\Support\ApplicableFees;
 use App\Support\BookingLocale;
 use App\Support\ClientContactMask;
 use App\Support\CrmPrivacyLock;
+use App\Support\StoreContextPreference;
 use App\Support\MarcacaoMoneyBatch;
 use App\Support\MarcacaoPaymentGate;
 use App\Support\MarcacaoTerminalReasons;
@@ -47,6 +48,7 @@ use App\Support\StoreBusinessTime;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification;
@@ -92,6 +94,10 @@ class CalendarController extends Controller
      */
     public function index()
     {
+        if ($redirect = $this->redirectToEventStore()) {
+            return $redirect;
+        }
+
         $eventTypes = CalendarEvent::eventTypes();
         $orgId = (int) current_organization_id();
         PersonalTimeType::ensureDefaultsForOrganization($orgId);
@@ -165,8 +171,40 @@ class CalendarController extends Controller
     /**
      * Agenda v2 (protótipo mobile): mesmos dados do index(), view alternativa.
      */
+    /**
+     * Link para uma marcação (?event=ID) de outra loja a que o utilizador tem acesso: muda a loja ativa
+     * (via ?loja=, que o SetCurrentStore grava na sessão) em vez de dar erro de permissão.
+     * Com o posto bloqueado não muda de loja (não se sai do bloqueio por um link).
+     */
+    private function redirectToEventStore(): ?RedirectResponse
+    {
+        $request = request();
+        $eventId = $request->query('event');
+        if (! is_numeric($eventId) || $request->filled(StoreContextPreference::QUERY_STORE)) {
+            return null;
+        }
+        $storeId = CalendarEvent::query()->whereKey((int) $eventId)->value('store_id');
+        if ($storeId === null || (int) $storeId === (int) current_store_id()) {
+            return null;
+        }
+        $user = $request->user();
+        if (! $user instanceof User || app(CrmPrivacyLock::class)->isActive()) {
+            return null;
+        }
+        $accessible = $user->accessibleStores()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        if (! in_array((int) $storeId, $accessible, true)) {
+            return null;
+        }
+
+        return redirect()->to($request->fullUrlWithQuery([StoreContextPreference::QUERY_STORE => (int) $storeId]));
+    }
+
     public function indexV2()
     {
+        if ($redirect = $this->redirectToEventStore()) {
+            return $redirect;
+        }
+
         return view('agenda.index-v2', $this->index()->getData());
     }
 
@@ -311,6 +349,8 @@ class CalendarController extends Controller
             (int) current_store_id(),
         );
 
+        $firstValidByClient = $this->firstValidMarcacaoByClient($events);
+
         $sameDayPayableCounts = [];
         foreach ($events as $candidate) {
             if (($candidate->event_type ?? '') !== CalendarEvent::TYPE_MARCACAO || ! $candidate->client_id || $candidate->isMarcacaoStatusLocked()) {
@@ -331,7 +371,7 @@ class CalendarController extends Controller
             ? collect($activeAgentUserIds)->map(fn ($id) => (string) $id)->flip()->all()
             : [];
 
-        $result = $events->map(function (CalendarEvent $event) use ($forResources, $validUserIds, $sameDayPayableCounts, $moneyBatch) {
+        $result = $events->map(function (CalendarEvent $event) use ($forResources, $validUserIds, $sameDayPayableCounts, $moneyBatch, $firstValidByClient) {
             $classMap = CalendarEvent::typeClassMap();
             $className = $classMap[$event->event_type] ?? 'bg-secondary';
             $agentColor = $event->event_type === CalendarEvent::TYPE_TEMPO_PESSOAL ? null : ($event->user?->agent?->color);
@@ -455,6 +495,7 @@ class CalendarController extends Controller
                     'client_has_email' => (bool) ($event->client_id && $event->client?->email && filter_var($event->client->email, FILTER_VALIDATE_EMAIL)),
                     'client_has_alerts' => $this->clientHasTechnicalAlerts($event->client),
                     ...$this->clientBirthdayMetaForEvent($event->client, $event->start_at, (int) $event->store_id),
+                    'client_first_visit' => $this->isFirstVisitFromBatch($event, $firstValidByClient),
                 ],
             ];
             $item['extendedProps'] = $this->sanitizeEventExtendedPropsForUser($item['extendedProps']);
@@ -1048,6 +1089,7 @@ class CalendarController extends Controller
                     : null,
                 'client_tags' => $this->clientTagsPayload($calendarEvent->client),
                 ...$this->clientBirthdayMetaForEvent($calendarEvent->client, $calendarEvent->start_at, (int) $calendarEvent->store_id),
+                'client_first_visit' => $this->clientFirstVisitForEvent($calendarEvent),
                 'event_services' => $calendarEvent->eventServices->map(function ($s) {
                     $cat = $s->category;
                     $color = $cat?->color ?? '#6c757d';
@@ -2579,6 +2621,7 @@ class CalendarController extends Controller
                     )
                     : null,
                 ...$this->clientBirthdayMetaForEvent($event->client, $event->start_at, (int) $event->store_id),
+                'client_first_visit' => $this->clientFirstVisitForEvent($event),
                 'description' => $event->description,
                 'technical_formula' => $event->technical_formula,
                 'technical_products' => $event->technical_products,
@@ -2645,34 +2688,80 @@ class CalendarController extends Controller
     }
 
     /**
-     * Ícone na grelha: mês/dia face a hoje. Idade/tense no detalhe: face à data da marcação.
+     * Aniversário: só conta quando a cliente faz anos no próprio dia da marcação (grelha e painel da cliente).
      *
-     * @return array{client_birthday_today: bool, client_birthday_in_month: bool, client_birthday_age: ?int, client_birthday_tense: ?string, client_birthday_on_appointment_day: bool, client_birthday_on_appointment_month: bool}
+     * @return array{client_birthday_on_appointment_day: bool, client_birthday_age: ?int}
      */
     private function clientBirthdayMetaForEvent(?Client $client, ?Carbon $startAt, int $storeId): array
     {
-        if (! $client || ! $startAt) {
-            return [
-                'client_birthday_today' => false,
-                'client_birthday_in_month' => false,
-                'client_birthday_age' => null,
-                'client_birthday_tense' => null,
-                'client_birthday_on_appointment_day' => false,
-                'client_birthday_on_appointment_month' => false,
-            ];
-        }
-
-        $badgeHighlight = $client->birthdayHighlight(now(), $storeId, sameMonthOnly: true);
-        $appointmentHighlight = $client->birthdayHighlight($startAt, $storeId, sameMonthOnly: true);
+        $highlight = $client && $startAt ? $client->birthdayHighlight($startAt, $storeId) : null;
 
         return [
-            'client_birthday_today' => ($badgeHighlight['scope'] ?? null) === 'day',
-            'client_birthday_in_month' => $badgeHighlight !== null,
-            'client_birthday_age' => $appointmentHighlight['age'] ?? null,
-            'client_birthday_tense' => $appointmentHighlight['tense'] ?? null,
-            'client_birthday_on_appointment_day' => ($appointmentHighlight['scope'] ?? null) === 'day',
-            'client_birthday_on_appointment_month' => $appointmentHighlight !== null,
+            'client_birthday_on_appointment_day' => $highlight !== null,
+            'client_birthday_age' => $highlight['age'] ?? null,
         ];
+    }
+
+    /**
+     * Grelha: 1.ª marcação válida (sem canceladas, anuladas e faltas) de cada cliente das marcações carregadas — uma consulta.
+     *
+     * @param  \Illuminate\Support\Collection<int, CalendarEvent>  $events
+     * @return array<int, string> client_id => start_at (UTC) da 1.ª marcação válida
+     */
+    private function firstValidMarcacaoByClient($events): array
+    {
+        $ids = $events->where('event_type', CalendarEvent::TYPE_MARCACAO)->pluck('client_id')->filter()->unique()->values()->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        return CalendarEvent::query()
+            ->whereIn('client_id', $ids)
+            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+            ->where(fn ($q) => $q->whereNull('status')->orWhereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO, CalendarEvent::STATUS_FALTOU]))
+            ->groupBy('client_id')
+            ->selectRaw('client_id, MIN(start_at) as first_at')
+            ->pluck('first_at', 'client_id')
+            ->mapWithKeys(fn ($at, $id) => [(int) $id => (string) $at])
+            ->all();
+    }
+
+    /** Mesma regra de clientFirstVisitForEvent, a partir do lote da grelha. */
+    private function isFirstVisitFromBatch(CalendarEvent $event, array $firstValidByClient): bool
+    {
+        if (! $event->client_id || ! $event->start_at || $event->event_type !== CalendarEvent::TYPE_MARCACAO) {
+            return false;
+        }
+        $first = $firstValidByClient[(int) $event->client_id] ?? null;
+        if ($first === null) {
+            return false;
+        }
+        $dayStart = \App\Support\StoreBusinessTime::toUtcInstant(
+            $event->start_at->copy()->setTimezone(\App\Support\StoreBusinessTime::timezoneForStore((int) $event->store_id))->startOfDay()
+        );
+
+        return Carbon::parse($first, 'UTC')->gte($dayStart);
+    }
+
+    /**
+     * 1.ª visita: a cliente não tem marcações válidas (sem canceladas, anuladas e faltas) antes do dia desta marcação.
+     * Mesma regra do quadro do dia nos dashboards. Só no detalhe da marcação (uma consulta por marcação).
+     */
+    private function clientFirstVisitForEvent(CalendarEvent $event): bool
+    {
+        if (! $event->client_id || ! $event->start_at || $event->event_type !== CalendarEvent::TYPE_MARCACAO) {
+            return false;
+        }
+        $dayStart = \App\Support\StoreBusinessTime::toUtcInstant(
+            $event->start_at->copy()->setTimezone(\App\Support\StoreBusinessTime::timezoneForStore((int) $event->store_id))->startOfDay()
+        );
+
+        return ! CalendarEvent::query()
+            ->where('client_id', $event->client_id)
+            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+            ->where(fn ($q) => $q->whereNull('status')->orWhereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO, CalendarEvent::STATUS_FALTOU]))
+            ->where('start_at', '<', $dayStart)
+            ->exists();
     }
 
     private static function marcacaoServiceLineLabel(CalendarEventService $item): string

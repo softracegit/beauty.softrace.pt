@@ -282,9 +282,9 @@ class MarcacoesDashboardTest extends TestCase
         $this->assertArrayNotHasKey('ano', $res->viewData('kpiPorPeriodo'));
         $this->assertArrayHasKey('ano', $as()->get(route('dashboard', ['periodo' => 'ano']))->viewData('kpiPorPeriodo'));
 
-        // A tab escolhida no browser fica guardada.
+        // O Resumo abre sempre em "Hoje": a tab escolhida antes não fica guardada (dez. 2026).
         $as()->postJson(route('dashboard.resumo.periodo'), ['periodo' => 'ontem'])->assertNoContent();
-        $as()->get(route('dashboard'))->assertViewHas('activePeriod', 'ontem');
+        $as()->get(route('dashboard'))->assertViewHas('activePeriod', 'hoje');
 
         // Intervalo personalizado: calculado no servidor.
         $res = $as()->get(route('dashboard', ['periodo' => 'intervalo', 'desde' => '2026-10-01', 'ate' => '2026-10-31']))

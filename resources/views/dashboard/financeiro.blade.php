@@ -47,6 +47,17 @@
     .df-pend .label { font-size: 0.8125rem; color: var(--muted-color); }
     .df-team-total td { font-weight: 600; background: var(--background-color); }
 </style>
+<style>
+    .rp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.5rem; align-items: start; }
+    @media (max-width: 767px) { .rp-grid { grid-template-columns: 1fr; gap: 1rem; } }
+    .rp-value { font-size: 2rem; font-weight: 700; line-height: 1.1; color: var(--heading-color); font-variant-numeric: tabular-nums; }
+    .rp-sub { font-size: .8125rem; color: var(--muted-color); margin-top: .35rem; }
+    .rp-note { font-size: .75rem; color: var(--muted-color); margin-top: .25rem; }
+    .df-pend-link { margin: -.5rem; padding: .5rem; }
+    .rp-row--link { margin: 0 -.6rem; padding: .45rem .6rem; border-radius: 10px; cursor: pointer; transition: background .15s ease; }
+    .rp-row--link:hover, .rp-row--link:focus-visible { background: var(--background-color, #f5f6f8); outline: none; }
+    .rp-row--link .top > span .muted { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+</style>
 @endsection
 
 @section('content')
@@ -124,6 +135,72 @@
     </div>
 </div>
 
+{{-- Receita perdida: faltas e cancelamentos (ReceitaPerdidaService) --}}
+@php
+    $rp = $perdida;
+    $rpGrupos = [
+        'faltas' => ['label' => 'Faltas', 'metrica' => 'faltas', 'color' => 'var(--danger-color, #dc3545)'],
+        'fora_prazo' => ['label' => 'Canceladas fora do prazo', 'metrica' => 'canceladas_fora_prazo', 'color' => 'var(--warning-color, #f59f00)'],
+        'com_aviso' => ['label' => 'Canceladas com aviso', 'metrica' => 'canceladas_com_aviso', 'color' => '#fcd34d'],
+        'sem_info' => ['label' => 'Canceladas (sem registo do prazo)', 'metrica' => 'canceladas_sem_info', 'color' => '#fde68a'],
+    ];
+    $rpMax = max(1, ...array_values(array_map(fn ($g) => $g['perdido'], $rp['grupos'])));
+    $rpDd = fn (string $metrica, string $title) => 'data-dd-metrica="'.e($metrica).'" data-dd-desde="'.e($period['start']->toDateString()).'" data-dd-ate="'.e($period['end']->toDateString()).'" data-dd-title="'.e($title.' · '.$period['label']).'"';
+@endphp
+<div class="card mb-4 rp-card">
+    <div class="card-header">
+        <div>
+            <h5 class="card-title mb-0">Receita perdida</h5>
+            <div class="small text-muted">Faltas e cancelamentos · {{ $period['label'] }}</div>
+        </div>
+    </div>
+    <div class="card-body">
+        @if ($rp['qtd'] === 0)
+            <div class="dm-empty">Sem faltas nem cancelamentos neste período.</div>
+        @else
+            <div class="rp-grid">
+                <div class="rp-head">
+                    <div class="rp-value">
+                        {{ $eur($rp['total']) }}
+                        @if ($rp['variacao'] !== null)
+                            <span class="dm-trend {{ $rp['variacao'] > 0 ? 'up' : ($rp['variacao'] < 0 ? 'down' : '') }} bad" title="vs {{ $fin['comparacao'] }}">{{ $rp['variacao'] > 0 ? '+' : '' }}{{ number_format($rp['variacao'], 1, ',', ' ') }}%</span>
+                        @endif
+                    </div>
+                    <div class="rp-sub">
+                        @if ($rp['pct_marcado'] !== null){{ number_format($rp['pct_marcado'], 1, ',', ' ') }}% do valor marcado · @endif
+                        {{ $num($rp['qtd']) }} {{ $rp['qtd'] === 1 ? 'marcação' : 'marcações' }}
+                    </div>
+                    @if ($rp['retido'] > 0)
+                        <div class="rp-sub">{{ $eur($rp['retido'], 2) }} de sinais ficaram na loja (já descontados)</div>
+                    @endif
+                </div>
+                <div class="df-bars rp-bars">
+                    @foreach ($rpGrupos as $key => $g)
+                        @php $row = $rp['grupos'][$key]; @endphp
+                        @continue($key === 'sem_info' && $row['qtd'] === 0)
+                        {{-- A linha toda (nome, número, barra e valor) abre a lista no offcanvas --}}
+                        <div class="df-bar-row {{ $row['qtd'] > 0 ? 'rp-row--link' : '' }}"
+                            @if ($row['qtd'] > 0)
+                                role="button" tabindex="0" aria-label="Ver {{ mb_strtolower($g['label']) }} ({{ $row['qtd'] }})"
+                                {!! $rpDd($g['metrica'], $g['label']) !!}
+                            @endif>
+                            <div class="top">
+                                <span>
+                                    {{ $g['label'] }}
+                                    <span class="muted">· {{ $num($row['qtd']) }}</span>
+                                </span>
+                                <strong>{{ $eur($row['perdido']) }}</strong>
+                            </div>
+                            <div class="bar"><span style="width: {{ $row['perdido'] > 0 ? max(2, round($row['perdido'] / $rpMax * 100)) : 0 }}%; background: {{ $g['color'] }}"></span></div>
+                        </div>
+                    @endforeach
+                    <div class="rp-note">Nas canceladas com aviso o sinal passa a crédito do cliente e a vaga pode ser reocupada.</div>
+                </div>
+            </div>
+        @endif
+    </div>
+</div>
+
 {{-- Receita ao longo do tempo --}}
 @php $groupingLabels = ['dia' => 'Por dia', 'semana' => 'Por semana', 'mes' => 'Por mês']; @endphp
 <div class="card mb-4">
@@ -140,7 +217,7 @@
         </div>
     </div>
     <div class="card-body">
-        <div id="dfReceitaChart" style="min-height: 320px;"></div>
+        <div id="dfReceitaChart" class="dd-chart" style="min-height: 320px;"></div>
         <div class="dm-kpi-sub mt-1">Barras: faturado (pago) e o que está por faturar das marcações do período. Linha: faturado no período anterior.</div>
     </div>
 </div>
@@ -152,7 +229,7 @@
         <div class="card-header"><h5 class="card-title mb-0">Métodos de pagamento</h5></div>
         <div class="card-body">
             @if (count($fin['metodos']) > 0)
-                <div id="dfMetodosChart"></div>
+                <div id="dfMetodosChart" class="{{ auth()->user()?->canAccessRoute('relatorios.vendas') ? 'dd-chart' : '' }}"></div>
                 <div class="df-bars mt-2">
                     @foreach ($fin['metodos'] as $m)
                         <div class="df-bar-row">
@@ -191,7 +268,8 @@
         <div class="card-header"><h5 class="card-title mb-0">Pendentes</h5></div>
         <div class="card-body">
             <div class="df-pend">
-                <div>
+                {{-- "Por receber" abre a lista das marcações já feitas com valor em falta --}}
+                <div @if ($pend['passadas_qtd'] > 0) class="dd-clickable df-pend-link" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('por_receber', $period['start'], $period['end'], 'Por receber · '.$period['label']) !!} @endif>
                     <div class="value">{{ $eur($pend['passadas_valor'], 2) }}</div>
                     <div class="label">Por receber de {{ $num($pend['passadas_qtd']) }} {{ $pend['passadas_qtd'] === 1 ? 'marcação já feita' : 'marcações já feitas' }}</div>
                 </div>
@@ -279,6 +357,7 @@
         <div class="dm-empty"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>A calcular receita e comissões da equipa…</div>
     </div>
 </div>
+@include('dashboard.partials.drilldown-offcanvas')
 @endsection
 
 @section('js')
@@ -292,15 +371,34 @@ document.addEventListener('DOMContentLoaded', function () {
     var eur = function (v) { return Number(v || 0).toLocaleString('pt-PT', { maximumFractionDigits: 0 }) + ' €'; };
 
     var series = @json($fin['series']);
+    // Gráficos clicáveis: "Faturado" e métodos de pagamento → relatório de vendas filtrado (mesmo critério:
+    // vendas pagas de marcações concluídas, pela data da marcação); "Por faturar" → lista no offcanvas.
+    var vendasUrl = @json(auth()->user()?->canAccessRoute('relatorios.vendas') ? route('relatorios.vendas') : null);
+    var abrirVendas = function (params) {
+        if (!vendasUrl) return;
+        window.location.href = vendasUrl + '?' + new URLSearchParams(params).toString();
+    };
+    var fmtDay = function (d) { return d.split('-').reverse().join('/'); };
     var el = document.querySelector('#dfReceitaChart');
     if (el && window.ApexCharts) {
+        var receitaEvents = typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(function (s, i) {
+            var r = series.ranges[i];
+            if (!r) return;
+            if (s === 0 && series.faturado[i] > 0) {
+                abrirVendas({ vendas_desde: r[0], vendas_ate: r[1] });
+            } else if (s === 1 && series.por_faturar[i] > 0) {
+                window.dashDrillOpen({ metrica: 'por_faturar', desde: r[0], ate: r[1] },
+                    'Por faturar · ' + (r[0] === r[1] ? fmtDay(r[0]) : fmtDay(r[0]) + ' – ' + fmtDay(r[1])));
+            }
+        }) : {};
         new ApexCharts(el, {
             series: [
                 { name: 'Faturado', type: 'column', data: series.faturado },
                 { name: 'Por faturar', type: 'column', data: series.por_faturar },
                 { name: @json($period['prev_short']), type: 'line', data: series.anterior }
             ],
-            chart: { height: 320, stacked: true, fontFamily: 'inherit', toolbar: { show: false } },
+            chart: { height: 320, stacked: true, fontFamily: 'inherit', toolbar: { show: false }, events: receitaEvents },
+            states: { active: { filter: { type: 'none' } } },
             plotOptions: { bar: { borderRadius: 4, columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
             colors: [accent, color('--warning-color', '#f59e0b'), muted],
             fill: { opacity: [1, 0.45, 1] },
@@ -335,7 +433,12 @@ document.addEventListener('DOMContentLoaded', function () {
             series: metodos.map(function (m) { return m.valor; }),
             labels: metodos.map(function (m) { return m.nome; }),
             colors: [accent, '#e8559a', color('--success-color', '#10b981'), color('--warning-color', '#f59e0b'), '#22d3ee', '#a78bfa', '#94a3b8'],
-            chart: { type: 'donut', height: 220, fontFamily: 'inherit' },
+            chart: { type: 'donut', height: 220, fontFamily: 'inherit', events: typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(function (s, i) {
+                var m = metodos[i];
+                if (!m) return;
+                abrirVendas({ vendas_desde: @json($period['start']->toDateString()), vendas_ate: @json($period['end']->toDateString()), vendas_metodo: m.metodo !== '' ? m.metodo : @json(\App\Services\VendasReportService::METODO_SEM) });
+            }) : {} },
+            states: { active: { filter: { type: 'none' } } },
             legend: { show: false },
             dataLabels: { enabled: false },
             stroke: { width: 2 },

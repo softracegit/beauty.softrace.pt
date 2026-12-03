@@ -530,7 +530,9 @@ class User extends Authenticatable
     public function canAccessRoute(string $routeName): bool
     {
         if ($this->isCrmPrivacyLocked()) {
-            return str_starts_with($routeName, 'agenda.')
+            // Posto bloqueado: agenda + a página do posto (Resumo) e as listas dos seus números.
+            return in_array($routeName, ['dashboard', 'dashboard.detalhe.marcacoes'], true)
+                || str_starts_with($routeName, 'agenda.')
                 || str_starts_with($routeName, 'notifications.')
                 || str_starts_with($routeName, 'crm-privacy-lock.')
                 || $routeName === 'logout';
@@ -572,6 +574,12 @@ class User extends Authenticatable
                 if (str_starts_with($routeName, $prefix)) {
                     return false;
                 }
+            }
+
+            // "Clientes a recuperar" na página inicial da receção (sem exportação: ver DashboardController).
+            // + listas dos números da sua página inicial (DashboardController::detalheMarcacoes limita as métricas).
+            if (in_array($routeName, ['dashboard.clientes.recuperar', 'dashboard.clientes.contacto', 'dashboard.detalhe.marcacoes'], true)) {
+                return true;
             }
 
             if ($routeName !== 'dashboard' && str_starts_with($routeName, 'dashboard.')) {

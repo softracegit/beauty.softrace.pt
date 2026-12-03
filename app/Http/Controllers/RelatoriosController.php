@@ -417,7 +417,7 @@ class RelatoriosController extends Controller
                 '',
                 'Total',
                 round($totais['preco_total'], 2),
-                $totais['servicos_count'].' serviço(s)',
+                MarcacoesReportEstadoFilter::marcacoesCountLabel($totais['marcacoes_count']),
             ],
         ], null, 'A'.$rowIndex);
 
@@ -539,7 +539,7 @@ class RelatoriosController extends Controller
      * Soma do preço (serviços + extras) e contagem de linhas de serviço para o relatório de marcações (filtros atuais).
      *
      * @param  list<int>  $storeIds
-     * @return array{preco_total: float, servicos_count: int}
+     * @return array{preco_total: float, servicos_count: int, marcacoes_count: int}
      */
     private function marcacoesReportTotals(Request $request, array $storeIds): array
     {
@@ -558,9 +558,15 @@ class RelatoriosController extends Controller
             ->whereIn('calendar_event_id', $eventIds)
             ->count();
 
+        // Rodapé "N marcações": só marcações (sem tempos pessoais, que entram em "Ver tudo").
+        $marcacoesCount = (int) $this->marcacoesReportQuery($request, $storeIds)
+            ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+            ->count();
+
         return [
             'preco_total' => $serviceSum + $extraSum,
             'servicos_count' => $servicosCount,
+            'marcacoes_count' => $marcacoesCount,
         ];
     }
 
@@ -607,6 +613,8 @@ class RelatoriosController extends Controller
             'vendasServico' => $request->get('vendas_servico'),
             'vendasTecnico' => $request->get('vendas_tecnico'),
             'vendasEstado' => $request->get('vendas_estado'),
+            'vendasMetodo' => (string) $request->get('vendas_metodo', ''),
+            'metodosOpts' => \App\Support\PaymentMethodCatalog::labels($storeIds[0] ?? null),
             'vendasDataCriterio' => $dateCriterion,
             'vendasDataColunaLabel' => $this->vendasDataColunaLabel($dateCriterion),
             'clientesOpts' => $this->vendasClientesOpts($storeIds),
@@ -807,6 +815,7 @@ class RelatoriosController extends Controller
             'servico' => $request->get('vendas_servico'),
             'tecnico' => $request->get('vendas_tecnico'),
             'estado' => $request->get('vendas_estado'),
+            'metodo' => $request->get('vendas_metodo'),
             'data_criterio' => $this->vendasDateCriterion($request),
             'store_ids' => $storeIds,
         ]);

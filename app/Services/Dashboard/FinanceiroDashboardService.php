@@ -249,6 +249,7 @@ final class FinanceiroDashboardService
         return [
             'grouping' => $grouping,
             'categories' => array_map(fn ($b) => $b['label'], $buckets),
+            'ranges' => $this->periods->bucketRanges($period['start'], $period['end'], $grouping),
             'faturado' => $sumInto($rows, $buckets, 'total'),
             'por_faturar' => $sumInto($events, $buckets, 'por_faturar'),
             'anterior' => $sumInto($prevRows, $prevBuckets, 'total'),

@@ -7,14 +7,21 @@ use App\Models\CalendarEvent;
 use App\Models\CalendarEventService;
 use App\Models\CalendarEventServiceExtra;
 use App\Models\Client;
+use App\Models\ClientContact;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Dashboard\ClientesDashboardService;
+use App\Services\Dashboard\ClientesRetencaoService;
+use App\Services\Dashboard\DashboardDrilldownService;
+use App\Services\Dashboard\EquipaProdutividadeService;
+use App\Services\Dashboard\EquipaRetornoService;
+use App\Services\Dashboard\PostoDashboardService;
+use App\Services\Dashboard\TecnicaVagasService;
+use App\Services\Dashboard\ReceitaPerdidaService;
 use App\Services\Dashboard\FinanceiroDashboardService;
 use App\Services\Dashboard\MarcacoesDashboardService;
 use App\Services\FinancialDashboardService;
-use App\Services\MarcacaoGlueSuggestionsService;
 use App\Services\PrestadorDashboardService;
 use App\Support\CrmPrivacyLock;
 use App\Support\CurrentStore;
@@ -42,21 +49,30 @@ class DashboardController extends Controller
     /** Tabs do Resumo (trocam sem recarregar; o "Ano" e o intervalo personalizado são pedidos ao servidor). */
     public const RESUMO_PERIODS = ['ontem', 'hoje', 'amanha', 'semana', 'mes', 'ano'];
 
-    public function resumo(Request $request, PrestadorDashboardService $prestadorDashboard, MarcacoesDashboardService $periods)
+    public function resumo(Request $request, PrestadorDashboardService $prestadorDashboard, MarcacoesDashboardService $periods, ClientesRetencaoService $retencao, PostoDashboardService $posto, EquipaRetornoService $retorno, EquipaProdutividadeService $produtividade)
     {
         $user = auth()->user();
         $storeId = current_store_id();
 
+        // Posto bloqueado: página do posto (loja toda, hoje), para qualquer perfil.
+        if (app(CrmPrivacyLock::class)->isActive()) {
+            return view('dashboard.posto', $posto->build((int) $storeId));
+        }
+
         if ($user instanceof User && $user->isPrestador()) {
-            return view('dashboard.prestador', $prestadorDashboard->build($user, $storeId));
+            return view('dashboard.prestador', array_merge($prestadorDashboard->build($user, $storeId), [
+                'tecnicaHome' => $this->tecnicaHome($posto, $retorno, $produtividade, $user, (int) $storeId),
+            ]));
         }
 
         if ($user instanceof User && $user->isRececao()) {
-            return view('dashboard.prestador', $prestadorDashboard->buildForStore($storeId, $user));
-        }
+            // (Com o posto bloqueado já saiu acima: aqui nunca há modo posto.)
+            $nowStore = Carbon::instance(StoreBusinessTime::nowForStore((int) $storeId));
 
-        if (app(CrmPrivacyLock::class)->isActive()) {
-            return view('dashboard.prestador', $prestadorDashboard->buildForStore($storeId, $user));
+            return view('dashboard.prestador', array_merge($prestadorDashboard->buildForStore($storeId, $user), [
+                'retencao' => $this->clientesRetencaoResumo($retencao, [(int) $storeId], $nowStore),
+                'rececaoHoje' => $posto->rececao((int) $storeId),
+            ]));
         }
 
         $filter = $this->resolveDashboardStoreContext($request);
@@ -71,7 +87,8 @@ class DashboardController extends Controller
         $prestadorUserIds = $prestadorAgents->pluck('user_id')->filter()->map(fn ($id): int => (int) $id)->values();
 
         // Período ativo (guardado na sessão do Resumo); as tabs vêm todas calculadas.
-        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'resumo', [...self::RESUMO_PERIODS, 'intervalo'], 'hoje');
+        // O Resumo abre sempre em "Hoje" (não se lembra da última tab); o período só vem do URL (ex.: Ano, intervalo, mudar de loja).
+        [$periodo, $desde, $ate] = $this->dashboardPeriodInput($request, 'resumo', [...self::RESUMO_PERIODS, 'intervalo'], 'hoje', false);
         // "Ano" é pesado (≈ +1 s): só é calculado quando é o período ativo; as outras tabs vêm já prontas.
         $bounds = [];
         foreach (self::RESUMO_PERIODS as $key) {
@@ -133,7 +150,7 @@ class DashboardController extends Controller
     /**
      * Dashboard Financeiro (receitas, rankings e pré-visualização de comissões/despesas).
      */
-    public function financeiro(Request $request, MarcacoesDashboardService $periods, FinanceiroDashboardService $service)
+    public function financeiro(Request $request, MarcacoesDashboardService $periods, FinanceiroDashboardService $service, ReceitaPerdidaService $perdida)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -155,7 +172,8 @@ class DashboardController extends Controller
             'period' => $period,
             'grouping' => $grouping,
             'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
-            'fin' => $service->build($filter['store_ids'], $period, $grouping, $now),
+            'fin' => $fin = $service->build($filter['store_ids'], $period, $grouping, $now),
+            'perdida' => $perdida->build($filter['store_ids'], $period, Carbon::instance($now), (float) $fin['kpis']['previsto']),
         ], $this->dashStoreViewData($filter)));
     }
 
@@ -184,7 +202,7 @@ class DashboardController extends Controller
     /**
      * Dashboard Equipa — carga por técnica (marcações, horas, tempo pessoal).
      */
-    public function equipa(Request $request, MarcacoesDashboardService $periods)
+    public function equipa(Request $request, MarcacoesDashboardService $periods, EquipaRetornoService $retorno, EquipaProdutividadeService $produtividade)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -237,6 +255,8 @@ class DashboardController extends Controller
             'groupingRequested' => 'auto',
             'cards' => $cards,
             'totais' => $totais,
+            'retorno' => $retorno->build($filter['store_ids'], $period, $nowEquipa = Carbon::instance(StoreBusinessTime::nowForStore($storeId))),
+            'produtividade' => $produtividade->build($filter['store_ids'], $period, $nowEquipa),
         ], $this->dashStoreViewData($filter)));
     }
 
@@ -518,6 +538,178 @@ class DashboardController extends Controller
             'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
             'dash' => $dash,
         ], $this->dashStoreViewData($filter)));
+    }
+
+    /**
+     * Números clicáveis (Resumo e Marcações): lista por trás de um número, para o offcanvas
+     * (≤ 50 linhas) ou, com `formato=csv`, a exportação completa.
+     */
+    public function detalheMarcacoes(Request $request, DashboardDrilldownService $service)
+    {
+        $user = auth()->user();
+        $metricaPedida = (string) $request->query('metrica');
+        // Posto bloqueado (qualquer perfil): só as listas da página do posto, da loja atual, sem CSV.
+        $locked = app(CrmPrivacyLock::class)->isActive();
+        abort_if($locked && ! in_array($metricaPedida, DashboardDrilldownService::POSTO_METRICS, true), 403);
+        // Técnica: só as listas da sua página inicial, das suas marcações (filtro técnica forçado), sem contactos nem CSV.
+        $isTecnica = ! $locked && $user instanceof User && $user->isPrestador();
+        abort_if($isTecnica && ! in_array($metricaPedida, DashboardDrilldownService::TECNICA_METRICS, true), 403);
+        // Receção: só as listas da sua página inicial, da loja atual (sem valores em €).
+        $isRececao = ! $locked && $user instanceof User && $user->isRececao();
+        abort_if($isRececao && ! in_array($metricaPedida, DashboardDrilldownService::RECECAO_METRICS, true), 403);
+
+        $validated = $request->validate([
+            'metrica' => ['required', 'string', 'in:'.implode(',', array_keys(DashboardDrilldownService::METRICS))],
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'ate' => ['required', 'date_format:Y-m-d'],
+            'formato' => ['nullable', 'in:csv'],
+            'tecnica' => ['nullable', 'integer', 'min:0'],
+            'servico' => ['nullable', 'string', 'max:190'],
+            'categoria' => ['nullable', 'string', 'max:190'],
+            // Gráficos clicáveis: fatia do donut dos estados, barra da hora / do dia da semana (Ocupação).
+            'estado' => ['nullable', 'string', 'in:'.implode(',', array_keys(CalendarEvent::statuses()))],
+            'hora' => ['nullable', 'integer', 'between:0,23'],
+            'dia' => ['nullable', 'integer', 'between:0,6'],
+        ]);
+
+        if ($isRececao || $locked || $isTecnica) {
+            $storeIds = [(int) current_store_id()];
+            $now = StoreBusinessTime::nowForStore($storeIds[0]);
+        } else {
+            $filter = $this->resolveDashboardStoreContext($request);
+            $storeIds = $filter['store_ids'];
+            $now = StoreBusinessTime::nowForStore($this->primaryDashboardStoreId());
+        }
+        // Filtros extra (tabelas por técnica / serviço); a organização é para as listas de fichas de clientes.
+        $extra = array_filter([
+            'tecnica' => isset($validated['tecnica']) ? (int) $validated['tecnica'] : null,
+            'servico' => $validated['servico'] ?? null,
+            'categoria' => $validated['categoria'] ?? null,
+            'estado' => $validated['estado'] ?? null,
+            'hora' => isset($validated['hora']) ? (int) $validated['hora'] : null,
+            'dia' => isset($validated['dia']) ? (int) $validated['dia'] : null,
+        ], fn ($v) => $v !== null && $v !== '');
+        if ($isTecnica) {
+            $extra = ['tecnica' => (int) $user->id];
+        }
+        $filters = $extra + ['org' => (int) current_organization_id()] + ($isTecnica ? ['sem_contactos' => true] : []);
+        $tz = $now->getTimezone();
+
+        $from = Carbon::createFromFormat('Y-m-d', $validated['desde'], $tz)->startOfDay();
+        $to = Carbon::createFromFormat('Y-m-d', $validated['ate'], $tz)->startOfDay();
+        if ($to->lt($from)) {
+            [$from, $to] = [$to, $from];
+        }
+        if ($from->diffInDays($to) > MarcacoesDashboardService::MAX_RANGE_DAYS) {
+            $from = $to->copy()->subDays(MarcacoesDashboardService::MAX_RANGE_DAYS);
+        }
+
+        $metric = $validated['metrica'];
+        $nowCarbon = Carbon::instance($now);
+
+        if (($validated['formato'] ?? null) === 'csv') {
+            abort_if($locked || $isTecnica, 403);
+            $export = $service->exportRows($metric, $storeIds, $from, $to, $nowCarbon, $filters);
+            $filename = 'dashboard-'.str_replace('_', '-', $metric).'-'.$from->format('Ymd').'-'.$to->format('Ymd').'.csv';
+
+            return response()->streamDownload(function () use ($export): void {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF"); // BOM: o Excel abre os acentos bem
+                fputcsv($out, $export['header'], ';');
+                foreach ($export['rows'] as $row) {
+                    fputcsv($out, $row, ';');
+                }
+                fclose($out);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        $data = $service->build($metric, $storeIds, $from, $to, $nowCarbon, DashboardDrilldownService::LIMIT, $filters);
+        $canReport = $user instanceof User && $user->canAccessRoute('relatorios.marcacoes');
+        $reportParams = $service->reportParams($metric, $from, $to, $nowCarbon, $filters);
+        $periodLabel = $from->isSameDay($to)
+            ? $from->format('d/m/Y')
+            : $from->format('d/m/Y').' – '.$to->format('d/m/Y');
+
+        return view('dashboard.partials.drilldown-list', array_merge($data, [
+            'periodLabel' => $periodLabel,
+            'reportUrl' => $canReport && $reportParams !== null ? route('relatorios.marcacoes', $reportParams) : null,
+            'exportUrl' => $locked || $isTecnica ? null : route('dashboard.detalhe.marcacoes', array_merge([
+                'metrica' => $metric,
+                'desde' => $from->toDateString(),
+                'ate' => $to->toDateString(),
+            ], $extra, ['formato' => 'csv'])),
+            'canOpenClient' => ! $locked && ! $isTecnica && $user instanceof User && $user->canAccessRoute('clientes.show'),
+            'canOpenAgenda' => $user instanceof User && $user->canAccessRoute('agenda.index'),
+        ]));
+    }
+
+    /**
+     * Página inicial da técnica: o dia dela (PostoDashboardService::tecnica) e três números do mês que ela consegue mudar.
+     * - Rebooking (mês até hoje): visitas em que a cliente saiu com a próxima marcação (EquipaProdutividadeService::visits).
+     * - Clientes novas que voltaram (últimos 3 meses; o retorno conta até 60 dias): EquipaRetornoService::clients.
+     * - Agenda preenchida esta semana: a mesma conta do dashboard Equipa (marcações ÷ horário).
+     * - A minha semana: cada dia com a mesma conta (horas marcadas, pausas, horário).
+     * - Próximas vagas dela (TecnicaVagasService), para marcar a próxima com a cliente na cadeira.
+     *
+     * @return array<string, mixed>
+     */
+    private function tecnicaHome(PostoDashboardService $posto, EquipaRetornoService $retorno, EquipaProdutividadeService $produtividade, User $user, int $storeId): array
+    {
+        $now = Carbon::instance(StoreBusinessTime::nowForStore($storeId));
+        $today = $now->copy()->startOfDay();
+        $userId = (int) $user->id;
+
+        $mes = ['start' => $today->copy()->startOfMonth(), 'end' => $today->copy()->endOfDay()];
+        $visitas = $produtividade->visits([$storeId], $mes, $now, $userId);
+        $rebooked = count(array_filter($visitas, fn (array $v) => $v['rebooked']));
+
+        $tresMeses = ['start' => $today->copy()->subMonthsNoOverflow(3)->addDay(), 'end' => $today->copy()->endOfDay()];
+        $novas = $retorno->clients([$storeId], $tresMeses, $now, $userId);
+        $voltaram = count(array_filter($novas, fn (array $r) => $r['estado'] === 'voltou'));
+        $avaliadas = count(array_filter($novas, fn (array $r) => $r['estado'] !== 'aguardar'));
+
+        // Semana e cada dia da semana com a mesma conta do Equipa (os dias somam a semana).
+        $bounds = ['semana' => [$today->copy()->startOfWeek(), $today->copy()->endOfWeek()]];
+        for ($d = $today->copy()->startOfWeek(); $d->lte($today->copy()->endOfWeek()); $d->addDay()) {
+            $bounds[$d->toDateString()] = [$d->copy()->startOfDay(), $d->copy()->endOfDay()];
+        }
+        $agents = Agent::query()->where('store_id', $storeId)->where('user_id', $userId)->with(['user', 'store'])->get();
+        $store = Store::query()->find($storeId);
+        $byPeriod = $this->equipaBuildCardsByPeriod($agents, $bounds, $store?->normalizedWeeklySchedule() ?? [], [$storeId]);
+        $card = collect($byPeriod['semana'] ?? [])->firstWhere('user_id', $userId);
+        $semanaDias = [];
+        foreach (array_keys($bounds) as $key) {
+            if ($key === 'semana') {
+                continue;
+            }
+            $c = collect($byPeriod[$key] ?? [])->firstWhere('user_id', $userId) ?? [];
+            $date = Carbon::parse($key, $now->getTimezone());
+            $capacidade = (int) ($c['minutos_capacidade'] ?? 0);
+            $semanaDias[] = [
+                'data' => $key,
+                'label' => mb_convert_case($date->copy()->locale('pt_PT')->translatedFormat('D'), MB_CASE_TITLE, 'UTF-8').' '.$date->format('d/m'),
+                'hoje' => $date->isSameDay($today),
+                'passado' => $date->lt($today),
+                'folga' => $capacidade === 0,
+                'horas_marcacao' => $c['horas_marcacao'] ?? '0 min',
+                'horas_capacidade' => $c['horas_capacidade'] ?? '0 min',
+                'horas_pessoal' => $c['horas_pessoal'] ?? '0 min',
+                'minutos_pessoal' => (int) ($c['minutos_pessoal'] ?? 0),
+                'marcacoes' => (int) ($c['marcacoes'] ?? 0),
+                'bar_marcacao' => (int) ($c['bar_pct_marcacao'] ?? 0),
+                'bar_pessoal' => (int) ($c['bar_pct_pessoal'] ?? 0),
+                'preenchimento' => $capacidade > 0 ? (int) ($c['preenchimento'] ?? 0) : null,
+                'agenda_url' => route('agenda.index', ['date' => $key]),
+            ];
+        }
+
+        return $posto->tecnica($storeId, $userId) + [
+            'rebooking' => ['visitas' => count($visitas), 'rebooked' => $rebooked, 'taxa' => count($visitas) > 0 ? (int) round($rebooked / count($visitas) * 100) : null, 'desde' => $mes['start']->toDateString(), 'ate' => $today->toDateString()],
+            'retorno' => ['novas' => count($novas), 'voltaram' => $voltaram, 'avaliadas' => $avaliadas, 'taxa' => $avaliadas > 0 ? (int) round($voltaram / $avaliadas * 100) : null, 'desde' => $tresMeses['start']->toDateString(), 'ate' => $today->toDateString()],
+            'preenchimento' => isset($card['preenchimento']) ? (int) $card['preenchimento'] : null,
+            'semana' => $semanaDias,
+            'vagas' => app(TecnicaVagasService::class)->proximas($storeId, $userId, $now),
+        ];
     }
 
     /**
@@ -935,6 +1127,7 @@ class DashboardController extends Controller
             'labels' => $labels,
             'data' => $data,
             'month_label' => $start->copy()->locale('pt_PT')->translatedFormat('F Y'),
+            'ym' => $start->format('Y-m'),
         ];
     }
 
@@ -1164,7 +1357,7 @@ class DashboardController extends Controller
     /**
      * Dashboard de Clientes (métricas baseadas em marcações de serviços)
      */
-    public function clientes(Request $request, MarcacoesDashboardService $periods, ClientesDashboardService $service)
+    public function clientes(Request $request, MarcacoesDashboardService $periods, ClientesDashboardService $service, ClientesRetencaoService $retencao)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -1187,7 +1380,117 @@ class DashboardController extends Controller
             'grouping' => $grouping,
             'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
             'cli' => $service->build($filter['store_ids'], (int) current_organization_id(), $period, $grouping, $now),
+            'retencao' => $this->clientesRetencaoResumo($retencao, $filter['store_ids'], Carbon::instance($now)),
         ], $this->dashStoreViewData($filter)));
+    }
+
+    /** Linhas mostradas no cartão "Clientes a recuperar" (o resto abre no offcanvas). */
+    private const RETENCAO_CARD_ROWS = 8;
+
+    /** @param  list<int>  $storeIds */
+    private function clientesRetencaoResumo(ClientesRetencaoService $retencao, array $storeIds, Carbon $now): array
+    {
+        $data = $retencao->build($storeIds, (int) current_organization_id(), $now);
+
+        return [
+            'totais' => ['em_risco' => $data['em_risco']->count(), 'sem_proxima' => $data['sem_proxima']->count()],
+            'contactados' => $data['contactados'],
+            'resultados' => $retencao->contactResults($storeIds, (int) current_organization_id(), $now),
+            'em_risco' => $retencao->present($data['em_risco']->take(self::RETENCAO_CARD_ROWS)),
+            'sem_proxima' => $retencao->present($data['sem_proxima']->take(self::RETENCAO_CARD_ROWS)),
+        ];
+    }
+
+    /**
+     * Clientes a recuperar → lista completa (offcanvas, ≤ 50) ou exportação CSV.
+     */
+    public function clientesRecuperar(Request $request, ClientesRetencaoService $retencao)
+    {
+        $user = auth()->user();
+        abort_if($user instanceof User && $user->isPrestador(), 403);
+        abort_if(app(CrmPrivacyLock::class)->isActive(), 403);
+        // Receção: só a loja atual e sem exportação (listas com telefones).
+        $isRececao = $user instanceof User && $user->isRececao();
+
+        $validated = $request->validate([
+            'lista' => ['required', 'in:'.implode(',', ClientesRetencaoService::LISTS)],
+            'contactados' => ['nullable', 'boolean'],
+            'formato' => ['nullable', 'in:csv'],
+        ]);
+        $lista = $validated['lista'];
+        $withContacted = (bool) ($validated['contactados'] ?? false);
+
+        $storeIds = $isRececao ? [(int) current_store_id()] : $this->resolveDashboardStoreContext($request)['store_ids'];
+        $now = Carbon::instance(StoreBusinessTime::nowForStore($storeIds[0] ?? (int) current_store_id()));
+        $data = $retencao->build($storeIds, (int) current_organization_id(), $now, $withContacted);
+        $rows = $data[$lista];
+
+        if (($validated['formato'] ?? null) === 'csv') {
+            abort_if($isRececao, 403);
+            $presented = $retencao->present($rows);
+
+            return response()->streamDownload(function () use ($presented): void {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['Cliente', 'Telefone', 'Última visita', 'Dias sem vir', 'Visitas', 'Intervalo habitual (dias)', 'Último serviço', 'Técnica', 'Último contacto'], ';');
+                foreach ($presented as $r) {
+                    fputcsv($out, [
+                        $r->client->name,
+                        $r->phone_label ?? '',
+                        $r->last_at->format('d/m/Y'),
+                        $r->days_since,
+                        $r->visits,
+                        $r->median ?? '',
+                        $r->last_service,
+                        $r->last_user ?? '',
+                        $r->last_contact ? $r->last_contact->contacted_at->copy()->setTimezone($r->last_at->getTimezone())->format('d/m/Y H:i').' · '.(ClientContact::channels()[$r->last_contact->channel] ?? $r->last_contact->channel) : '',
+                    ], ';');
+                }
+                fclose($out);
+            }, 'clientes-'.str_replace('_', '-', $lista).'-'.$now->format('Ymd').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        return view('dashboard.partials.retencao-list', [
+            'lista' => $lista,
+            'total' => $rows->count(),
+            'rows' => $retencao->present($rows->take(DashboardDrilldownService::LIMIT)),
+            'contactados' => $data['contactados'][$lista],
+            'withContacted' => $withContacted,
+            'inOffcanvas' => true,
+            'canExport' => ! $isRececao,
+        ]);
+    }
+
+    /** Regista um contacto feito a um cliente (sai das listas "a recuperar" durante uns dias). */
+    public function clientesContacto(Request $request, Client $client)
+    {
+        $user = auth()->user();
+        abort_if($user instanceof User && $user->isPrestador(), 403);
+        abort_if(app(CrmPrivacyLock::class)->isActive(), 403);
+        abort_unless((int) $client->organization_id === (int) current_organization_id(), 404);
+
+        $validated = $request->validate([
+            'channel' => ['required', 'in:'.implode(',', array_keys(ClientContact::channels()))],
+            'reason' => ['nullable', 'in:'.implode(',', ClientContact::reasons())],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $contact = ClientContact::query()->create([
+            'organization_id' => (int) current_organization_id(),
+            'store_id' => current_store_id(),
+            'client_id' => $client->id,
+            'user_id' => $user?->id,
+            'channel' => $validated['channel'],
+            'reason' => $validated['reason'] ?? null,
+            'note' => $validated['note'] ?? null,
+            'contacted_at' => now(),
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'id' => $contact->id,
+            'label' => 'Contactado · '.ClientContact::channels()[$contact->channel],
+        ]);
     }
 
     /**
@@ -1201,7 +1504,7 @@ class DashboardController extends Controller
     /**
      * Dashboard de Ocupação (taxa de ocupação, picos, dias, duração média).
      */
-    public function ocupacao(Request $request, MarcacaoGlueSuggestionsService $glueSuggestions, MarcacoesDashboardService $periods)
+    public function ocupacao(Request $request, MarcacoesDashboardService $periods)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -1210,9 +1513,6 @@ class DashboardController extends Controller
         $filter = $this->resolveDashboardStoreContext($request);
         $storeIds = $filter['store_ids'];
         $storeId = $this->primaryDashboardStoreId();
-        $gluePeriod = (string) $request->get('glue_period', 'hoje');
-        // Cola de vagas: loja primária (agregação multi-loja não aplicável ao serviço actual).
-        $glueSuggestionsData = $glueSuggestions->build($storeId, $gluePeriod);
 
         $store = Store::query()->find($storeId) ?? current_store()->get();
         $tz = $store->bookingTimezone();
@@ -1285,7 +1585,8 @@ class DashboardController extends Controller
                 'total' => 0,
             ];
         }
-        foreach ((clone $marcacoesBase)->pluck('start_at') as $startAt) {
+        // Sem anuladas (como as listas que abrem ao clicar nas barras).
+        foreach ((clone $marcacoesBase)->where('status', '!=', CalendarEvent::STATUS_ANULADO)->pluck('start_at') as $startAt) {
             if (! $startAt) {
                 continue;
             }
@@ -1377,8 +1678,6 @@ class DashboardController extends Controller
             'storeOpenDaysLabel',
             'avgUsefulHoursPerOpenDayPerTech',
             'ocupacaoTimezoneLabel',
-            'glueSuggestionsData',
-            'gluePeriod',
         ), $this->dashStoreViewData($filter)));
     }
 
@@ -1987,7 +2286,7 @@ class DashboardController extends Controller
      * @param  list<string>  $allowed  períodos aceites (o Resumo também tem "ontem")
      * @return array{0: string, 1: ?string, 2: ?string}
      */
-    private function dashboardPeriodInput(Request $request, string $dashboard, array $allowed = MarcacoesDashboardService::PERIODS, string $default = 'mes'): array
+    private function dashboardPeriodInput(Request $request, string $dashboard, array $allowed = MarcacoesDashboardService::PERIODS, string $default = 'mes', bool $remember = true): array
     {
         $key = self::DASHBOARD_PERIOD_SESSION_KEY.'.'.$dashboard;
         $periodo = (string) $request->query('periodo', '');
@@ -1997,9 +2296,15 @@ class DashboardController extends Controller
                 $periodo === 'intervalo' ? $request->query('desde') : null,
                 $periodo === 'intervalo' ? $request->query('ate') : null,
             ];
-            $request->session()->put($key, $input);
+            if ($remember) {
+                $request->session()->put($key, $input);
+            }
 
             return $input;
+        }
+
+        if (! $remember) {
+            return [$default, null, null];
         }
 
         $saved = $request->session()->get($key);

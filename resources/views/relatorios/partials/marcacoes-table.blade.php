@@ -34,8 +34,9 @@
         @foreach($marcacoes as $ev)
           @php
             $startLocal = \App\Support\DateTimeDisplay::inBusiness($ev->start_at, $ev->store_id);
-            $isFutura = $startLocal?->isFuture() ?? false;
-            $badgeClass = $isFutura ? 'bg-success-light text-success' : 'bg-secondary-light text-secondary';
+            // Cor do estado (igual aos dashboards): faltou vermelho, cancelado amarelo, etc.
+            $statusTone = \App\Models\CalendarEvent::statusTone($ev->status);
+            $badgeClass = $statusTone === 'muted' ? 'bg-secondary-light text-secondary' : 'bg-'.$statusTone.'-light text-'.$statusTone;
             $totalPreco = $ev->eventServiceItems->sum(function ($es) {
                 return (float) $es->price + $es->extras->sum(fn ($x) => (float) $x->price);
             });
@@ -113,7 +114,7 @@
             <td colspan="{{ $metaColspan }}" class="text-end">Total</td>
             <td class="text-end text-nowrap">{{ number_format($marcacoesTotais['preco_total'] ?? 0, 2, ',', ' ') }}€</td>
             @if($showNotasColumn)
-              <td class="small text-muted">{{ ($marcacoesTotais['servicos_count'] ?? 0) }} serviço(s)</td>
+              <td class="small text-muted">{{ \App\Support\MarcacoesReportEstadoFilter::marcacoesCountLabel((int) ($marcacoesTotais['marcacoes_count'] ?? 0)) }}</td>
             @endif
             <td></td>
           </tr>

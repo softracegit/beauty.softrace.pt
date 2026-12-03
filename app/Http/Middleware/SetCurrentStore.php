@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\CrmSetting;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CashRegisterService;
+use App\Support\CrmPrivacyLock;
 use App\Support\CurrentStore;
 use App\Support\StoreContextPreference;
 use Closure;
@@ -38,6 +40,16 @@ class SetCurrentStore
         }
         if ($homeStore === null || $accessibleIds === []) {
             abort(503, 'A sua conta não está associada a uma loja. Contacte o administrador.');
+        }
+
+        // Posto bloqueado: fica na loja onde foi bloqueado. Ignora ?loja= e o cookie, senão bastava abrir um link
+        // de outra loja (sem bloqueio ligado) para sair do modo posto.
+        if ($request->hasSession() && $request->session()->get(CrmPrivacyLock::SESSION_LOCKED_KEY)) {
+            $lockedId = $request->session()->get(self::SESSION_KEY);
+            $lockedId = is_numeric($lockedId) ? (int) $lockedId : null;
+            if ($lockedId !== null && in_array($lockedId, $accessibleIds, true) && CrmSetting::privacyLockEnabled($lockedId)) {
+                return $accessible->firstWhere('id', $lockedId) ?? $homeStore;
+            }
         }
 
         $fromQuery = StoreContextPreference::parseStoreIdParam(

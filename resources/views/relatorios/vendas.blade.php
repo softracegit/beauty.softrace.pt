@@ -75,6 +75,16 @@
         <option value="{{ \App\Models\Sale::INVOICE_STATUS_RASCUNHO }}" {{ ($vendasEstado ?? '') === \App\Models\Sale::INVOICE_STATUS_RASCUNHO ? 'selected' : '' }}>Rascunho</option>
       </select>
     </div>
+    <div class="uview-filter-field uview-filter-select">
+      <label class="form-label small text-muted mb-0">Pagamento</label>
+      <select name="vendas_metodo" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        @foreach($metodosOpts ?? [] as $code => $label)
+          <option value="{{ $code }}" {{ ($vendasMetodo ?? '') === (string) $code ? 'selected' : '' }}>{{ $label }}</option>
+        @endforeach
+        <option value="{{ \App\Services\VendasReportService::METODO_SEM }}" {{ ($vendasMetodo ?? '') === \App\Services\VendasReportService::METODO_SEM ? 'selected' : '' }}>Sem método</option>
+      </select>
+    </div>
     <div class="uview-filter-submit">
       <button type="submit" class="btn btn-primary">
         <i class="ph ph-magnifying-glass"></i>

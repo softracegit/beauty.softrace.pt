@@ -207,6 +207,7 @@ class ClientesDashboardService
 
         return [
             'categories' => array_column($buckets, 'label'),
+            'ranges' => $this->periods->bucketRanges($period['start'], $period['end'], $grouping),
             'atendidos' => array_values(array_map('count', $atendidos)),
             'novos' => array_values($novos),
             'registados' => array_values($registados),

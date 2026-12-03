@@ -22,7 +22,8 @@ class EnsureBackofficeAccess
         $routeName = $request->route()?->getName() ?? '';
 
         if ($user->isPrestador()) {
-            if ($this->prestadorCanAccessRoute($routeName)) {
+            // Listas dos números da página inicial (a sua) e do posto: o DashboardController decide que métricas e com que filtro.
+            if ($routeName === 'dashboard.detalhe.marcacoes' || $this->prestadorCanAccessRoute($routeName)) {
                 return $next($request);
             }
 

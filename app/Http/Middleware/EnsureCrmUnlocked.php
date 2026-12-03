@@ -43,21 +43,23 @@ class EnsureCrmUnlocked
             return true;
         }
 
+        // Dashboards: só a página do posto (Resumo) e as listas dos seus números (métricas posto_*,
+        // limitadas em DashboardController::detalheMarcacoes). Os outros dashboards ficam fechados,
+        // também para admins (dez. 2026: antes passava todo o "dashboard.*").
+        if (in_array($routeName, ['dashboard', 'dashboard.detalhe.marcacoes'], true)) {
+            return true;
+        }
+
         $allowedPrefixes = [
             'agenda.',
             'notifications.',
             'crm-privacy-lock.',
-            'dashboard.',
         ];
 
         foreach ($allowedPrefixes as $prefix) {
             if (str_starts_with($routeName, $prefix)) {
                 return true;
             }
-        }
-
-        if ($routeName === 'dashboard') {
-            return true;
         }
 
         return false;

@@ -295,11 +295,12 @@ class Client extends Model
     }
 
     /**
-     * Destaque de aniversário face a uma data de referência (hoje na ficha, data da marcação na agenda).
+     * Aniversário no próprio dia da data de referência (data da marcação na agenda). Noutros dias: null.
+     * 29/02 conta a 28/02 nos anos não bissextos.
      *
-     * @return array{scope: string, tense: string, age: int, day_label: string, message: string, message_html: string}|null
+     * @return array{age: int}|null
      */
-    public function birthdayHighlight(?DateTimeInterface $referenceDate = null, ?int $storeId = null, bool $sameMonthOnly = false, ?string $subjectName = null): ?array
+    public function birthdayHighlight(?DateTimeInterface $referenceDate = null, ?int $storeId = null): ?array
     {
         if (! $this->birth_date) {
             return null;
@@ -310,62 +311,18 @@ class Client extends Model
             return null;
         }
 
-        $birthMonth = (int) $this->birth_date->month;
-        $birthDay = (int) $this->birth_date->day;
-
-        if ($sameMonthOnly && $birthMonth !== (int) $ref->month) {
+        $month = (int) $this->birth_date->month;
+        $day = (int) $this->birth_date->day;
+        if ($month === 2 && $day === 29 && ! $ref->isLeapYear()) {
+            $day = 28;
+        }
+        if ((int) $ref->month !== $month || (int) $ref->day !== $day) {
             return null;
         }
 
         $age = (int) $ref->year - (int) $this->birth_date->year;
-        if ($age < 1) {
-            return null;
-        }
 
-        $dayLabel = mb_strtolower($this->birth_date->copy()->locale('pt')->translatedFormat('j \d\e F'));
-        $birthdayThisYear = $this->birth_date->copy()->year($ref->year)->startOfDay();
-        $refDay = $ref->copy()->startOfDay();
-
-        if ($refDay->equalTo($birthdayThisYear)) {
-            $scope = 'day';
-            $tense = 'present';
-        } elseif ($sameMonthOnly || $birthMonth === (int) $ref->month) {
-            $scope = 'month';
-            $tense = (int) $ref->day > $birthDay ? 'past' : 'present';
-        } elseif ($refDay->greaterThan($birthdayThisYear)) {
-            $scope = 'year';
-            $tense = 'past';
-        } else {
-            $scope = 'year';
-            $tense = 'present';
-        }
-
-        $verb = $tense === 'past' ? 'fez' : 'faz';
-        $name = trim((string) ($subjectName ?? ''));
-        $namePrefix = $name !== '' ? $name.' ' : '';
-        $ageLabel = "{$age} anos";
-
-        if ($scope === 'day') {
-            $message = "{$namePrefix}faz {$ageLabel} neste dia.";
-            $messageHtml = ($name !== '' ? e($name).' ' : '')
-                .'faz <strong>'.e($ageLabel).'</strong> neste dia.';
-        } else {
-            $message = "{$namePrefix}{$verb} {$ageLabel} a {$dayLabel}.";
-            if ($name === '') {
-                $message = ucfirst($verb)." {$ageLabel} a {$dayLabel}.";
-            }
-            $messageHtml = ($name !== '' ? e($name).' ' : '')
-                .e($verb).' <strong>'.e($ageLabel).'</strong> a <strong>'.e($dayLabel).'</strong>.';
-        }
-
-        return [
-            'scope' => $scope,
-            'tense' => $tense,
-            'age' => $age,
-            'day_label' => $dayLabel,
-            'message' => $message,
-            'message_html' => $messageHtml,
-        ];
+        return $age >= 1 ? ['age' => $age] : null;
     }
 
     /**

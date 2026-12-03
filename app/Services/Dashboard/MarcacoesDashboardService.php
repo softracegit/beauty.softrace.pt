@@ -367,6 +367,7 @@ final class MarcacoesDashboardService
         return [
             'grouping' => $grouping,
             'categories' => array_map(fn ($b) => $b['label'], $buckets),
+            'ranges' => $this->bucketRanges($period['start'], $period['end'], $grouping),
             'data' => $data,
             'prev' => $prev,
         ];
@@ -396,6 +397,30 @@ final class MarcacoesDashboardService
                 'semana' => $cursor->addWeek(),
                 default => $cursor->addDay(),
             };
+        }
+
+        return $out;
+    }
+
+    /**
+     * Intervalo de datas de cada barra (o mesmo de buckets()), cortado ao período: para o clique abrir a lista dessa barra.
+     *
+     * @return list<array{0: string, 1: string}> [desde, ate] em Y-m-d
+     */
+    public function bucketRanges(Carbon $start, Carbon $end, string $grouping): array
+    {
+        $out = [];
+        foreach ($this->buckets($start, $end, $grouping) as $b) {
+            $from = match ($grouping) {
+                'mes' => Carbon::parse($b['key'].'-01', $start->getTimezone()),
+                default => Carbon::parse($b['key'], $start->getTimezone()),
+            };
+            $to = match ($grouping) {
+                'mes' => $from->copy()->endOfMonth(),
+                'semana' => $from->copy()->addDays(6),
+                default => $from->copy(),
+            };
+            $out[] = [max($from->toDateString(), $start->toDateString()), min($to->toDateString(), $end->toDateString())];
         }
 
         return $out;

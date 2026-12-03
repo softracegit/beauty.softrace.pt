@@ -23,6 +23,19 @@
     };
     $num = fn ($n) => number_format((float) $n, 0, ',', ' ');
     $pct = fn ($n) => number_format((float) $n, 1, ',', ' ').'%';
+    // Números clicáveis → offcanvas com a lista (dashboard.partials.drilldown-offcanvas).
+    $canDrill = (bool) (auth()->user()?->canAccessRoute('dashboard.detalhe.marcacoes'));
+    $dd = function (string $metrica, string $title) use ($canDrill, $period): string {
+        if (! $canDrill) {
+            return '';
+        }
+
+        return 'data-dd-metrica="'.e($metrica).'" data-dd-desde="'.e($period['start']->toDateString()).'"'
+            .' data-dd-ate="'.e($period['end']->toDateString()).'" data-dd-title="'.e($title.' · '.$period['label']).'"';
+    };
+    $ddCard = fn (string $metrica, string $title): string => $canDrill
+        ? 'role="button" tabindex="0" aria-label="Ver lista: '.e($title).'" '.$dd($metrica, $title)
+        : '';
 @endphp
 
 @if (session('success'))
@@ -40,31 +53,38 @@
 
 {{-- Indicadores --}}
 <div class="dm-kpis">
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddCard('marcacoes', 'Marcações') !!}>
         <div class="dash-kpi-icon primary"><i class="ph-duotone ph-calendar-check"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['total']) }}{!! $trend($v['total']) !!}</div>
             <div class="dash-kpi-label">Marcações</div>
-            <div class="dm-kpi-sub">{{ $num($k['realizadas']) }} realizadas · {{ $num($k['futuras']) }} por realizar</div>
+            <div class="dm-kpi-sub">
+                @if ($canDrill)
+                    <button type="button" class="dd-sublink" {!! $dd('realizadas', 'Marcações realizadas') !!}>{{ $num($k['realizadas']) }} realizadas</button>
+                    · <button type="button" class="dd-sublink" {!! $dd('futuras', 'Marcações por realizar') !!}>{{ $num($k['futuras']) }} por realizar</button>
+                @else
+                    {{ $num($k['realizadas']) }} realizadas · {{ $num($k['futuras']) }} por realizar
+                @endif
+            </div>
         </div>
     </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-user-minus"></i></div>
+    <div class="dash-kpi" {!! $ddCard('faltas', 'Faltas') !!}>
+        <div class="dash-kpi-icon danger"><i class="ph-duotone ph-user-minus"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['faltas']) }}{!! $trend($v['faltas'], true) !!}</div>
             <div class="dash-kpi-label">Faltas</div>
             <div class="dm-kpi-sub">{{ $pct($k['pct_faltas']) }} das marcações já passadas</div>
         </div>
     </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon danger"><i class="ph-duotone ph-calendar-x"></i></div>
+    <div class="dash-kpi" {!! $ddCard('canceladas', 'Canceladas') !!}>
+        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-calendar-x"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['canceladas']) }}{!! $trend($v['canceladas'], true) !!}</div>
             <div class="dash-kpi-label">Canceladas</div>
             <div class="dm-kpi-sub">{{ $pct($k['pct_canceladas']) }} do total marcado</div>
         </div>
     </div>
-    <div class="dash-kpi">
+    <div class="dash-kpi" {!! $ddCard('clientes', 'Clientes') !!}>
         <div class="dash-kpi-icon success"><i class="ph-duotone ph-users-three"></i></div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $num($k['clientes']) }}{!! $trend($v['clientes']) !!}</div>
@@ -104,7 +124,7 @@
         </div>
     </div>
     <div class="card-body">
-        <div id="dmSeriesChart" style="min-height: 320px;"></div>
+        <div id="dmSeriesChart" class="{{ $canDrill ? 'dd-chart' : '' }}" style="min-height: 320px;"></div>
     </div>
 </div>
 
@@ -121,8 +141,8 @@
             <div class="dm-split">
                 <h6>Confirmadas vs não confirmadas</h6>
                 <div class="dm-split-legend">
-                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--success-color)"></span><span><strong>{{ $num($c['confirmadas']) }}</strong> confirmadas ({{ $c['pct_confirmadas'] }}%)</span></div>
-                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--warning-color)"></span><span><strong>{{ $num($c['nao_confirmadas']) }}</strong> não confirmadas ({{ $c['pct_nao_confirmadas'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--success-color)"></span><span @if ($canDrill && $c['confirmadas'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('confirmadas', $period['start'], $period['end'], 'Confirmadas · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($c['confirmadas']) }}</strong> confirmadas ({{ $c['pct_confirmadas'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--warning-color)"></span><span @if ($canDrill && $c['nao_confirmadas'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('nao_confirmadas', $period['start'], $period['end'], 'Não confirmadas · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($c['nao_confirmadas']) }}</strong> não confirmadas ({{ $c['pct_nao_confirmadas'] }}%)</span></div>
                     <div class="total">Sem faltas nem canceladas · {{ $num($c['total']) }} marcações</div>
                 </div>
                 <div class="progress mt-2" style="height: 1.25rem;">
@@ -137,8 +157,8 @@
             <div class="dm-split">
                 <h6>Agenda vs Booking</h6>
                 <div class="dm-split-legend">
-                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--accent-color, #4f6bed)"></span><span><strong>{{ $num($ch['agenda']) }}</strong> pela agenda ({{ $ch['pct_agenda'] }}%)</span></div>
-                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #e8559a"></span><span><strong>{{ $num($ch['booking']) }}</strong> pelo booking ({{ $ch['pct_booking'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: var(--accent-color, #4f6bed)"></span><span @if ($canDrill && $ch['agenda'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('canal_agenda', $period['start'], $period['end'], 'Pela agenda · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($ch['agenda']) }}</strong> pela agenda ({{ $ch['pct_agenda'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #e8559a"></span><span @if ($canDrill && $ch['booking'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('canal_booking', $period['start'], $period['end'], 'Pelo booking · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($ch['booking']) }}</strong> pelo booking ({{ $ch['pct_booking'] }}%)</span></div>
                     <div class="total">{{ $num($ch['total']) }} marcações</div>
                 </div>
                 <div class="progress mt-2" style="height: 1.25rem;">
@@ -157,7 +177,7 @@
         <div class="card-header"><h5 class="card-title mb-0">Estado das marcações</h5></div>
         <div class="card-body">
             @if (count($estados) > 0)
-                <div id="dmEstadosChart"></div>
+                <div id="dmEstadosChart" class="{{ $canDrill ? 'dd-chart' : '' }}"></div>
             @else
                 <div class="dm-empty">Sem marcações neste período.</div>
             @endif
@@ -249,16 +269,26 @@
 @php
     $equipa = $dash['equipa'];
     $servicos = $dash['servicos'];
-    $teamRow = function (array $t) use ($num) {
+    // Células clicáveis da tabela Equipa → mesmas listas do topo, só dessa técnica.
+    $teamCell = function (int $n, string $metric, string $title, int $userId, string $suffix = '') use ($num, $canDrill, $period): string {
+        if (! $canDrill || $n <= 0) {
+            return '<td class="num">'.$num($n).$suffix.'</td>';
+        }
+        $attrs = \App\Services\Dashboard\DashboardDrilldownService::attrs($metric, $period['start'], $period['end'], $title.' · '.$period['label'], ['tecnica' => $userId]);
+
+        return '<td class="num dd-cell" role="button" tabindex="0" '.$attrs.'><span class="dd-cell-num">'.$num($n).'</span>'.$suffix.'</td>';
+    };
+    $teamRow = function (array $t) use ($num, $teamCell) {
         $faltasCls = $t['pct_faltas'] >= 10 ? 'dm-pct-warn' : 'muted';
+        $uid = (int) $t['user_id'];
 
         return '<tr>'
             .'<td>'.e($t['nome']).'</td>'
-            .'<td class="num">'.$num($t['total']).'</td>'
+            .$teamCell((int) $t['total'], 'marcacoes', 'Marcações de '.$t['nome'], $uid)
             .'<td class="num">'.number_format($t['horas'], 0, ',', ' ').' h</td>'
-            .'<td class="num">'.$num($t['clientes']).'</td>'
-            .'<td class="num">'.$num($t['faltas']).' <span class="'.$faltasCls.'">('.number_format($t['pct_faltas'], 1, ',', ' ').'%)</span></td>'
-            .'<td class="num">'.$num($t['canceladas']).' <span class="muted">('.number_format($t['pct_canceladas'], 1, ',', ' ').'%)</span></td>'
+            .$teamCell((int) $t['clientes'], 'clientes', 'Clientes de '.$t['nome'], $uid)
+            .$teamCell((int) $t['faltas'], 'faltas', 'Faltas de '.$t['nome'], $uid, ' <span class="'.$faltasCls.'">('.number_format($t['pct_faltas'], 1, ',', ' ').'%)</span>')
+            .$teamCell((int) $t['canceladas'], 'canceladas', 'Canceladas de '.$t['nome'], $uid, ' <span class="muted">('.number_format($t['pct_canceladas'], 1, ',', ' ').'%)</span>')
             .'</tr>';
     };
 @endphp
@@ -327,7 +357,8 @@
                         </thead>
                         <tbody>
                             @foreach ($servicos as $s)
-                                <tr>
+                                {{-- A linha do serviço abre as marcações com esse serviço --}}
+                                <tr @if ($canDrill && $s['total'] > 0) class="dd-clickable-row" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('servico', $period['start'], $period['end'], $s['servico'].' · '.$period['label'], ['servico' => $s['servico'], 'categoria' => $s['categoria']]) !!} @endif>
                                     <td>
                                         {{ $s['servico'] }}
                                         @if ($s['categoria'])<div class="muted small">{{ $s['categoria'] }}</div>@endif
@@ -424,6 +455,9 @@
         </div>
     </div>
 
+@if ($canDrill)
+    @include('dashboard.partials.drilldown-offcanvas')
+@endif
 @endsection
 
 @section('js')
@@ -440,11 +474,16 @@ document.addEventListener('DOMContentLoaded', function () {
     var metricColors = {
         total: accent,
         realizadas: color('--success-color', '#10b981'),
-        faltas: color('--warning-color', '#f59e0b'),
-        canceladas: color('--danger-color', '#ef4444'),
+        faltas: color('--danger-color', '#ef4444'),
+        canceladas: color('--warning-color', '#f59e0b'),
         online: '#e8559a'
     };
     var metricNames = { total: 'Marcações', realizadas: 'Realizadas', faltas: 'Faltas', canceladas: 'Canceladas', online: 'Pelo booking' };
+    // Clique numa barra → lista dessa barra (mesma conta da série): separador ativo → métrica do offcanvas.
+    var drillMetric = { total: 'marcacoes', realizadas: 'ativas', faltas: 'faltas', canceladas: 'canceladas', online: 'canal_booking' };
+    var currentMetric = 'total';
+    var canDrill = @json((bool) $canDrill) && typeof window.dashDrillOpen === 'function';
+    var fmtDay = function (d) { return d.split('-').reverse().join('/'); };
 
     function seriesFor(metric) {
         return [
@@ -455,7 +494,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var chartEl = document.querySelector('#dmSeriesChart');
     if (chartEl && window.ApexCharts) {
-        var chart = new ApexCharts(chartEl, {
+        var chartOpts = {
             series: seriesFor('total'),
             chart: { height: 320, fontFamily: 'inherit', toolbar: { show: false }, animations: { enabled: true, speed: 350 } },
             plotOptions: { bar: { borderRadius: 5, columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
@@ -472,13 +511,24 @@ document.addEventListener('DOMContentLoaded', function () {
             },
             yaxis: { min: 0, forceNiceScale: true, labels: { style: { colors: muted, fontSize: '12px' }, formatter: function (v) { return Math.round(v); } } },
             grid: { borderColor: border, strokeDashArray: 4, xaxis: { lines: { show: false } } },
-            tooltip: { shared: true, intersect: false }
-        });
+            tooltip: { shared: true, intersect: false },
+            states: { active: { filter: { type: 'none' } } }
+        };
+        if (canDrill) {
+            chartOpts.chart.events = window.dashDrillChartEvents(function (seriesIndex, i) {
+                if (seriesIndex !== 0 || !series.ranges[i]) return; // a linha é o período anterior
+                var r = series.ranges[i];
+                window.dashDrillOpen({ metrica: drillMetric[currentMetric], desde: r[0], ate: r[1] },
+                    metricNames[currentMetric] + ' · ' + (r[0] === r[1] ? fmtDay(r[0]) : fmtDay(r[0]) + ' – ' + fmtDay(r[1])));
+            });
+        }
+        var chart = new ApexCharts(chartEl, chartOpts);
         chart.render();
 
         document.querySelectorAll('#dmSeriesTabs [data-metric]').forEach(function (tab) {
             tab.addEventListener('click', function () {
                 var metric = this.getAttribute('data-metric');
+                currentMetric = metric;
                 document.querySelectorAll('#dmSeriesTabs [data-metric]').forEach(function (t) { t.classList.toggle('active', t === tab); });
                 chart.updateOptions({ colors: [metricColors[metric], muted] }, false, false);
                 chart.updateSeries(seriesFor(metric));
@@ -492,17 +542,23 @@ document.addEventListener('DOMContentLoaded', function () {
         var statusColors = {
             agendado: '#94a3b8', notificado: '#f0abfc', confirmado: color('--success-color', '#10b981'),
             chegou: '#22d3ee', iniciado: '#818cf8', terminado: '#a78bfa', completo: accent,
-            faltou: color('--warning-color', '#f59e0b'), cancelado: color('--danger-color', '#ef4444')
+            faltou: color('--danger-color', '#ef4444'), cancelado: color('--warning-color', '#f59e0b')
         };
         new ApexCharts(estadosEl, {
             series: estados.map(function (e) { return e.total; }),
             labels: estados.map(function (e) { return e.label; }),
             colors: estados.map(function (e) { return statusColors[e.status] || muted; }),
-            chart: { type: 'donut', height: 280, fontFamily: 'inherit' },
             legend: { position: 'bottom', fontSize: '12px' },
             dataLabels: { enabled: false },
             plotOptions: { pie: { donut: { size: '62%', labels: { show: true, total: { show: true, label: 'Total', fontSize: '12px' } } } } },
-            stroke: { width: 2 }
+            stroke: { width: 2 },
+            states: { active: { filter: { type: 'none' } } },
+            chart: { type: 'donut', height: 280, fontFamily: 'inherit', events: canDrill ? window.dashDrillChartEvents(function (s, i) {
+                var e = estados[i];
+                if (!e) return;
+                window.dashDrillOpen({ metrica: 'marcacoes_estado', estado: e.status, desde: @json($period['start']->toDateString()), ate: @json($period['end']->toDateString()) },
+                    e.label + ' · ' + @json($period['label']));
+            }) : {} }
         }).render();
     }
 });
