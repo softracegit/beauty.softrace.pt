@@ -18,6 +18,18 @@ class SetCurrentStore
 {
     public const SESSION_KEY = 'current_store_id';
 
+    /**
+     * Loja do registo resolvido no route binding quando é de outra loja acessível ({@see \App\Models\Concerns\BelongsToStore}).
+     * O pedido corre nessa loja; a sessão e o cookie só mudam nas páginas de {@see self::PERSIST_BINDING_STORE_ROUTES}.
+     */
+    public const BINDING_STORE_ATTR = 'binding_store_id';
+
+    /** Páginas completas em que faz sentido ficar na loja da marcação (os pedidos seguintes já não têm o binding). */
+    private const PERSIST_BINDING_STORE_ROUTES = [
+        'agenda.checkout',
+        'agenda.deposit.show',
+    ];
+
     public function __construct(
         private readonly CurrentStore $currentStore,
         private readonly CashRegisterService $cashRegisterService,
@@ -87,6 +99,18 @@ class SetCurrentStore
 
         $resolved = self::resolveActiveStore($user, $request);
 
+        $bindingStoreId = $request->attributes->get(self::BINDING_STORE_ATTR);
+        if (is_int($bindingStoreId) && $bindingStoreId !== (int) $resolved->id) {
+            $bindingStore = $user->accessibleStores()->firstWhere('id', $bindingStoreId);
+            if ($bindingStore !== null) {
+                $routeName = (string) ($request->route()?->getName() ?? '');
+                if (! in_array($routeName, self::PERSIST_BINDING_STORE_ROUTES, true)) {
+                    return $this->continueInStore($request, $next, $user, $bindingStore);
+                }
+                $resolved = $bindingStore;
+            }
+        }
+
         $sessionId = $request->session()->get(self::SESSION_KEY);
         $sessionId = is_numeric($sessionId) ? (int) $sessionId : null;
 
@@ -107,6 +131,16 @@ class SetCurrentStore
             }
         }
 
+        return $this->continueInStore($request, $next, $user, $resolved);
+    }
+
+    /**
+     * Regista a loja do pedido e partilha o contexto com as views.
+     *
+     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     */
+    private function continueInStore(Request $request, Closure $next, User $user, Store $resolved): Response
+    {
         $this->currentStore->set($resolved);
 
         $user->loadMissing(['agent.store']);
