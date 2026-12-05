@@ -134,7 +134,7 @@
                 <td class="text-end text-nowrap" style="font-weight:bold;">{{ number_format($marcacoesTotais['preco_total'] ?? 0, 2, ',', ' ') }}€</td>
                 @break
               @case('notas')
-                <td style="font-weight:bold;font-size:7px;">{{ ($marcacoesTotais['servicos_count'] ?? 0) }} serviço(s)</td>
+                <td style="font-weight:bold;font-size:7px;">{{ \App\Support\MarcacoesReportEstadoFilter::marcacoesCountLabel((int) ($marcacoesTotais['marcacoes_count'] ?? 0)) }}</td>
                 @break
               @default
                 @if($precoIdx === false && $idx === 0)

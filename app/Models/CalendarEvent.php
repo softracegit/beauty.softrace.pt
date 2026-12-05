@@ -643,6 +643,23 @@ class CalendarEvent extends Model
         return $startLocal->gt(StoreBusinessTime::nowForStore($storeId));
     }
 
+    /**
+     * Cor de cada estado nos badges e cartões (dashboards, listas, relatórios): faltou = vermelho, cancelado = amarelo,
+     * terminado/pago = verde, confirmado/chegou/iniciado = azul, o resto = cinzento.
+     *
+     * @return 'danger'|'warning'|'success'|'info'|'muted'
+     */
+    public static function statusTone(?string $status): string
+    {
+        return match ($status ?? self::STATUS_AGENDADO) {
+            self::STATUS_FALTOU => 'danger',
+            self::STATUS_CANCELADO => 'warning',
+            self::STATUS_TERMINADO, self::STATUS_COMPLETO => 'success',
+            self::STATUS_CONFIRMADO, self::STATUS_CHEGOU, self::STATUS_INICIADO => 'info',
+            default => 'muted',
+        };
+    }
+
     public static function statuses(): array
     {
         return [

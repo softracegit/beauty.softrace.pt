@@ -1,6 +1,8 @@
 @php
     $pfx = $prefix ?? 'eventDetailOc';
     $crmPrivacyLocked = app(\App\Support\CrmPrivacyLock::class)->isActive();
+    // Prestador de serviço não pode alterar o nome do cliente.
+    $canEditClientName = ! (auth()->user()?->isPrestador() ?? false);
 @endphp
 {{-- Painel vertical do cliente (offcanvas detalhe / nova marcação) --}}
 <div id="{{ $pfx }}ClientSelectedCard" class="agenda-oc-client-selected-card agenda-oc-client-selected-card--panel d-none{{ !empty($class) ? ' ' . $class : '' }}">
@@ -16,11 +18,21 @@
             </a>
             <div class="agenda-oc-client-panel__hero-meta">
                 <div class="agenda-oc-client-panel__name-row" data-profile-field="name">
-                    <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text" role="button" tabindex="0" title="Clique para editar">…</strong>
-                    <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" autocomplete="name" placeholder="Nome e apelido" aria-label="Nome do cliente">
+                    @if ($canEditClientName)
+                        <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text" role="button" tabindex="0" title="Clique para editar">…</strong>
+                        <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" autocomplete="name" placeholder="Nome e apelido" aria-label="Nome do cliente">
+                    @else
+                        <strong id="{{ $pfx }}ClientSelectedName" class="agenda-oc-client-name agenda-oc-client-panel__value-text agenda-oc-client-panel__value-text--readonly" tabindex="-1">…</strong>
+                        <input type="text" id="{{ $pfx }}ClientNameInput" class="agenda-oc-client-panel__name-input d-none" maxlength="255" aria-label="Nome do cliente" disabled>
+                    @endif
                 </div>
                 <div class="uview-header-tags agenda-oc-client-card__tags agenda-oc-client-panel__tags">
                     <span id="{{ $pfx }}ClientTagsMount" class="agenda-oc-client-tags-mount"></span>
+                </div>
+                {{-- Badges da marcação (iguais aos dos dashboards): 1.ª visita e aniversário no próprio dia --}}
+                <div id="{{ $pfx }}ClientBadges" class="agenda-oc-client-badges d-none" role="status" aria-live="polite">
+                    <span id="{{ $pfx }}ClientFirstVisitBadge" class="agenda-oc-client-badge agenda-oc-client-badge--first d-none"><i class="ph ph-calendar-star" aria-hidden="true"></i> 1.ª visita</span>
+                    <span id="{{ $pfx }}ClientBirthdayBadge" class="agenda-oc-client-badge agenda-oc-client-badge--bday d-none"><i class="ph ph-cake" aria-hidden="true"></i> Faz anos</span>
                 </div>
                 {{-- Visível em mobile (dados colapsados); oculto em desktop (está na lista de dados) --}}
                 <div id="{{ $pfx }}ClientHeroPhone" class="agenda-oc-client-phone agenda-oc-client-panel__hero-phone">…</div>
@@ -146,12 +158,8 @@
             <a id="{{ $pfx }}ClientMarcacoesLink" href="#" class="d-none" tabindex="-1" aria-hidden="true"></a>
         </div>
 
-        {{-- Rodapé da coluna: aniversário (se houver) + alergias --}}
+        {{-- Rodapé da coluna: alergias --}}
         <div class="agenda-oc-client-panel__footer-cards">
-            <div id="{{ $pfx }}ClientBirthdayBanner" class="agenda-client-birthday-banner d-none" role="status" aria-live="polite">
-                <i class="ph ph-gift agenda-client-birthday-banner__icon" aria-hidden="true"></i>
-                <span id="{{ $pfx }}ClientBirthdayText" class="agenda-client-birthday-banner__text"></span>
-            </div>
 
             {{-- Alergias: só a equipa edita — o cliente no Booking só deixa notas --}}
             <div class="agenda-oc-client-alerts-wrap" id="{{ $pfx }}ClientAllergiesViewField" data-profile-field="allergies">

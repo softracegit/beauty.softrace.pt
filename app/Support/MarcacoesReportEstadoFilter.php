@@ -16,6 +16,12 @@ class MarcacoesReportEstadoFilter
 
     public const TEMPO_PESSOAL = 'tempo_pessoal';
 
+    /** Todas as marcações exceto anuladas (inclui faltas e canceladas) — "Total marcações" do Resumo. */
+    public const SEM_ANULADAS = 'marcacoes';
+
+    /** Marcações válidas: realizadas / por realizar + faltas (sem canceladas nem anuladas) — dashboard Marcações. */
+    public const VALIDAS = 'validas';
+
     public static function default(): string
     {
         return self::ATIVAS;
@@ -43,7 +49,7 @@ class MarcacoesReportEstadoFilter
     public static function allValues(): array
     {
         return array_merge(
-            [self::TUDO, self::ATIVAS, self::NAO_REALIZADAS, self::TEMPO_PESSOAL],
+            [self::TUDO, self::ATIVAS, self::NAO_REALIZADAS, self::TEMPO_PESSOAL, self::SEM_ANULADAS, self::VALIDAS],
             array_keys(self::ativasIndividualOptions()),
             array_keys(self::naoRealizadasIndividualOptions()),
         );
@@ -101,6 +107,8 @@ class MarcacoesReportEstadoFilter
             self::ATIVAS => 'Marcações realizadas / por realizar',
             self::NAO_REALIZADAS => 'Marcações não realizadas',
             self::TEMPO_PESSOAL => 'Tempos pessoais',
+            self::SEM_ANULADAS => 'Todas as marcações (sem anuladas)',
+            self::VALIDAS => 'Marcações com faltas (sem canceladas)',
             default => CalendarEvent::statuses()[$filter] ?? $filter,
         };
     }
@@ -205,13 +213,17 @@ class MarcacoesReportEstadoFilter
 
     /**
      * @param  Collection<int, CalendarEvent>  $events
-     * @return array{preco_total: float, servicos_count: int}
+     * @return array{preco_total: float, servicos_count: int, marcacoes_count: int}
      */
     public static function totaisFromEvents(Collection $events): array
     {
         $preco = 0.0;
         $count = 0;
+        $marcacoes = 0;
         foreach ($events as $ev) {
+            if (($ev->event_type ?? '') === CalendarEvent::TYPE_MARCACAO) {
+                $marcacoes++;
+            }
             foreach ($ev->eventServiceItems as $es) {
                 $count++;
                 $preco += (float) $es->price + $es->extras->sum(fn ($x) => (float) $x->price);
@@ -221,7 +233,14 @@ class MarcacoesReportEstadoFilter
         return [
             'preco_total' => $preco,
             'servicos_count' => $count,
+            'marcacoes_count' => $marcacoes,
         ];
+    }
+
+    /** Rodapé dos totais: "1 marcação" / "N marcações". */
+    public static function marcacoesCountLabel(int $count): string
+    {
+        return $count.' '.($count === 1 ? 'marcação' : 'marcações');
     }
 
     /**
@@ -242,6 +261,12 @@ class MarcacoesReportEstadoFilter
             self::NAO_REALIZADAS => $query
                 ->where('event_type', CalendarEvent::TYPE_MARCACAO)
                 ->whereIn('status', self::naoRealizadasStatuses()),
+            self::SEM_ANULADAS => $query
+                ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+                ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', CalendarEvent::STATUS_ANULADO)),
+            self::VALIDAS => $query
+                ->where('event_type', CalendarEvent::TYPE_MARCACAO)
+                ->where(fn ($q) => $q->whereNull('status')->orWhereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO])),
             default => $query
                 ->where('event_type', CalendarEvent::TYPE_MARCACAO)
                 ->where('status', $filter),

@@ -2,421 +2,450 @@
 @section('title', 'Dashboard - Financeiro | Beauty CRM')
 
 @section('css')
+@include('dashboard.partials.dm-styles')
 <style>
-.dash-welcome--financeiro .dash-welcome-title { margin: 0; }
-.dash-welcome--financeiro .dash-welcome-text { margin: 0; }
-@media (min-width: 768px) {
-    .dash-welcome--financeiro .dash-welcome-filters .form-select {
-        padding-top: 6px !important;
-        padding-bottom: 6px !important;
-        font-size: 0.8125rem !important;
-        min-height: 0;
+    .df-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--spacing-lg);
+        margin-bottom: var(--spacing-lg);
     }
-}
-.dash-fin-destaque {
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    padding: 1rem 1.1rem;
-    height: 100%;
-    background: var(--surface-color);
-}
-.dash-fin-destaque-label {
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted-color);
-    margin-bottom: 0.35rem;
-}
-.dash-fin-destaque-name {
-    font-weight: 700;
-    font-size: 1.05rem;
-    color: var(--heading-color);
-    margin-bottom: 0.25rem;
-}
-.dash-fin-destaque-meta {
-    font-size: 0.8125rem;
-    color: var(--muted-color);
-}
-.dash-fin-rank-table td:last-child,
-.dash-fin-rank-table th:last-child {
-    text-align: right;
-    white-space: nowrap;
-}
-.dash-fin-future {
-    position: relative;
-    border: 1px dashed color-mix(in srgb, var(--border-color), var(--accent-color) 25%);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-}
-.dash-fin-future-badge {
-    position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
-    z-index: 2;
-}
-.dash-fin-future-preview {
-    opacity: 0.55;
-    pointer-events: none;
-    user-select: none;
-    filter: grayscale(0.15);
-}
-.dash-fin-future-note {
-    font-size: 0.8125rem;
-    color: var(--muted-color);
-    margin-top: 0.75rem;
-}
-.dash-kpi-trend-up { color: var(--success-color); font-size: 0.75rem; font-weight: 600; }
-.dash-kpi-trend-down { color: var(--danger-color); font-size: 0.75rem; font-weight: 600; }
+    @media (max-width: 767px) {
+        .df-strip { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); }
+    }
+    .df-bars { display: flex; flex-direction: column; gap: 0.7rem; }
+    .df-bar-row { font-size: 0.8125rem; }
+    .df-bar-row .top {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.25rem;
+    }
+    .df-bar-row .top strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .df-bar-row .bar {
+        height: 0.5rem;
+        border-radius: 999px;
+        background: var(--background-color);
+        overflow: hidden;
+    }
+    .df-bar-row .bar span {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: var(--accent-color, #4f6bed);
+    }
+    .df-pend {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    .df-pend .value {
+        font-size: 1.3rem;
+        font-weight: 700;
+        color: var(--heading-color);
+    }
+    .df-pend .label { font-size: 0.8125rem; color: var(--muted-color); }
+    .df-team-total td { font-weight: 600; background: var(--background-color); }
+</style>
+<style>
+    .rp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.5rem; align-items: start; }
+    @media (max-width: 767px) { .rp-grid { grid-template-columns: 1fr; gap: 1rem; } }
+    .rp-value { font-size: 2rem; font-weight: 700; line-height: 1.1; color: var(--heading-color); font-variant-numeric: tabular-nums; }
+    .rp-sub { font-size: .8125rem; color: var(--muted-color); margin-top: .35rem; }
+    .rp-note { font-size: .75rem; color: var(--muted-color); margin-top: .25rem; }
+    .df-pend-link { margin: -.5rem; padding: .5rem; }
+    .rp-row--link { margin: 0 -.6rem; padding: .45rem .6rem; border-radius: 10px; cursor: pointer; transition: background .15s ease; }
+    .rp-row--link:hover, .rp-row--link:focus-visible { background: var(--background-color, #f5f6f8); outline: none; }
+    .rp-row--link .top > span .muted { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
 </style>
 @endsection
 
 @section('content')
 @php
-    $k = $kpis ?? [];
-    $fmt = fn ($v) => number_format((float) $v, 2, ',', ' ') . ' €';
-    $isWholeYear = (bool) ($is_whole_year ?? false);
-    $receitaKpiLabel = $isWholeYear ? 'Este ano' : 'Este mês';
-    $receitaTrendLabel = $isWholeYear ? 'ano anterior' : 'mês anterior';
-    $receitaChartTitle = ($receita_chart_mode ?? 'daily') === 'monthly' ? 'Receita por mês' : 'Receita por dia';
-    $periodoAnteriorLabel = $isWholeYear ? 'Receita ano anterior' : 'Receita mês anterior';
+    $k = $fin['kpis'];
+    $eur = fn ($v, int $dec = 0) => number_format((float) $v, $dec, ',', ' ').' €';
+    $num = fn ($n) => number_format((float) $n, 0, ',', ' ');
+    $variacao = $fin['variacao'];
 @endphp
 
-<div class="dash-welcome mb-4 dash-welcome--financeiro">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title">Financeiro</h2>
-        </div>
-        <form method="GET" action="{{ route('dashboard.financeiro') }}" class="dash-welcome-filters" id="dash-financeiro-filters">
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'formId' => 'dash-financeiro-filters',
-                'inputId' => 'dash_financeiro_store_filter',
-            ])
-            <select name="month" class="form-select form-select-sm dash-welcome-filter-month" aria-label="Mês">
-                @foreach($monthOptions ?? [] as $monthValue => $monthOptionLabel)
-                    <option value="{{ $monthValue }}" {{ (int) ($month ?? now()->month) === (int) $monthValue ? 'selected' : '' }}>{{ $monthOptionLabel }}</option>
-                @endforeach
-            </select>
-            <select name="year" class="form-select form-select-sm dash-welcome-filter-year" aria-label="Ano">
-                @foreach($availableYears ?? [now()->year] as $yearValue)
-                    <option value="{{ $yearValue }}" {{ (int) ($year ?? now()->year) === (int) $yearValue ? 'selected' : '' }}>{{ $yearValue }}</option>
-                @endforeach
-            </select>
-            <button type="submit" class="btn btn-primary btn-sm dash-welcome-filter-btn text-nowrap">
-                <i class="ph ph-funnel"></i><span class="dash-welcome-filter-btn-label">Filtrar</span>
-            </button>
-        </form>
-    </div>
-</div>
+@include('dashboard.partials.period-filter', [
+    'title' => 'Financeiro',
+    'action' => route('dashboard.financeiro'),
+    'formId' => 'dash-financeiro-filters',
+])
 
-<div class="dash-kpi-strip mb-4">
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-currency-eur"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $fmt($k['receita'] ?? 0) }}</div>
-            <div class="dash-kpi-label">{{ $receitaKpiLabel }}</div>
-            @if(($k['variacao_receita'] ?? 0) != 0)
-                <div class="{{ ($k['variacao_receita'] ?? 0) >= 0 ? 'dash-kpi-trend-up' : 'dash-kpi-trend-down' }}">
-                    {{ ($k['variacao_receita'] ?? 0) >= 0 ? '+' : '' }}{{ number_format((float) ($k['variacao_receita'] ?? 0), 1, ',', ' ') }}% vs {{ $receitaTrendLabel }}
+{{-- Sempre visível: hoje, esta semana e este mês (no estilo dos indicadores) --}}
+@php $stripIcons = ['hoje' => ['success', 'ph-calendar-check'], 'semana' => ['primary', 'ph-calendar-dots'], 'mes' => ['info', 'ph-calendar-blank']]; @endphp
+<div class="df-strip">
+    @foreach ($fin['resumo'] as $key => $r)
+        <div class="dash-kpi">
+            <div class="dash-kpi-icon {{ $stripIcons[$key][0] }}"><i class="ph-duotone {{ $stripIcons[$key][1] }}"></i></div>
+            <div class="dash-kpi-body">
+                <div class="dash-kpi-value">
+                    {{ $eur($r['faturado']) }}
+                    @if ($r['variacao'] !== null)
+                        <span class="dm-trend {{ $r['variacao'] > 0 ? 'up' : ($r['variacao'] < 0 ? 'down' : '') }}" title="vs {{ $r['comparacao'] }}">{{ $r['variacao'] > 0 ? '+' : '' }}{{ number_format($r['variacao'], 1, ',', ' ') }}%</span>
+                    @endif
                 </div>
-            @endif
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-calendar-dots"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $fmt($k['receita_semana'] ?? 0) }}</div>
-            <div class="dash-kpi-label">Esta semana</div>
-            @if(($k['variacao_receita_semana'] ?? 0) != 0)
-                <div class="{{ ($k['variacao_receita_semana'] ?? 0) >= 0 ? 'dash-kpi-trend-up' : 'dash-kpi-trend-down' }}">
-                    {{ ($k['variacao_receita_semana'] ?? 0) >= 0 ? '+' : '' }}{{ number_format((float) ($k['variacao_receita_semana'] ?? 0), 1, ',', ' ') }}% vs semana anterior
-                </div>
-            @endif
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon success"><i class="ph-duotone ph-receipt"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ number_format((int) ($k['num_faturas'] ?? 0), 0, ',', '.') }}</div>
-            <div class="dash-kpi-label">Faturas pagas</div>
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon info"><i class="ph-duotone ph-scales"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ ($k['ticket_medio'] ?? null) !== null ? $fmt($k['ticket_medio']) : '—' }}</div>
-            <div class="dash-kpi-label">Ticket médio</div>
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-users-three"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ number_format((int) ($k['clientes_unicos'] ?? 0), 0, ',', '.') }}</div>
-            <div class="dash-kpi-label">Clientes únicos</div>
-            <div class="text-muted" style="font-size: 0.75rem; margin-top: 2px;">Compraram no período</div>
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon info"><i class="ph-duotone ph-calendar-dots"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ ($k['receita_media_dia'] ?? null) !== null ? $fmt($k['receita_media_dia']) : '—' }}</div>
-            <div class="dash-kpi-label">Média por dia</div>
-            <div class="text-muted" style="font-size: 0.75rem; margin-top: 2px;">{{ (int) ($k['dias_com_vendas'] ?? 0) }} dias com vendas</div>
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-percent"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ ($k['comissoes_estimadas'] ?? 0) > 0 ? $fmt($k['comissoes_estimadas']) : '—' }}</div>
-            <div class="dash-kpi-label">Comissões (c/ IVA)</div>
-        </div>
-    </div>
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon success"><i class="ph-duotone ph-chart-line-up"></i></div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $fmt($k['margem_estimada'] ?? 0) }}</div>
-            <div class="dash-kpi-label">Margem estimada</div>
-        </div>
-    </div>
-</div>
-
-@if($uses_historical_comissoes ?? false)
-    <p class="small text-muted mb-4">
-        Comissões do período incluem totais históricos do Zappy (até 31/05/2026), alinhados ao relatório de comissões.
-        Receita segue vendas por data da marcação, como no Resumo e no relatório de vendas.
-    </p>
-@endif
-
-<div class="row g-3 mb-4">
-    @foreach([
-        ['key' => 'servico', 'label' => 'Serviço mais rentável', 'icon' => 'ph-scissors'],
-        ['key' => 'tecnica', 'label' => 'Técnica mais rentável', 'icon' => 'ph-user-circle'],
-        ['key' => 'cliente', 'label' => 'Cliente mais rentável', 'icon' => 'ph-users-three'],
-    ] as $card)
-        @php $item = ($destaques ?? [])[$card['key']] ?? null; @endphp
-        <div class="col-md-4">
-            <div class="dash-fin-destaque">
-                <div class="d-flex align-items-start gap-2">
-                    <i class="ph-duotone {{ $card['icon'] }} fs-4 text-primary"></i>
-                    <div class="min-w-0">
-                        <div class="dash-fin-destaque-label">{{ $card['label'] }}</div>
-                        @if($item)
-                            <div class="dash-fin-destaque-name text-truncate">{{ $item->nome }}</div>
-                            <div class="dash-fin-destaque-meta">{{ $fmt($item->receita) }} · {{ $card['key'] === 'servico' ? ($item->qtd . ' linhas') : ($item->num_faturas . ' faturas') }}</div>
-                        @else
-                            <div class="dash-fin-destaque-name">—</div>
-                            <div class="dash-fin-destaque-meta">Sem vendas no período</div>
-                        @endif
-                    </div>
-                </div>
+                <div class="dash-kpi-label">{{ $r['label'] }}</div>
+                <div class="dm-kpi-sub">Previsto {{ $eur($r['previsto']) }}</div>
             </div>
         </div>
     @endforeach
 </div>
 
-<div class="dash-grid dash-grid-charts mb-4">
-    <div class="card dash-chart-main">
-        <div class="card-header">
-            <h5 class="card-title mb-0">{{ $receitaChartTitle }}</h5>
-        </div>
-        <div class="card-body">
-            <div id="finReceitaDiariaChart" style="min-height: 280px;"></div>
+{{-- Indicadores do período --}}
+<div class="dm-kpis">
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-currency-eur"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">
+                {{ $eur($k['faturado']) }}
+                @if ($variacao !== null)
+                    <span class="dm-trend {{ $variacao > 0 ? 'up' : ($variacao < 0 ? 'down' : '') }}" title="vs {{ $fin['comparacao'] }}">{{ $variacao > 0 ? '+' : '' }}{{ number_format($variacao, 1, ',', ' ') }}%</span>
+                @endif
+            </div>
+            <div class="dash-kpi-label">Faturado</div>
+            <div class="dm-kpi-sub">{{ $num($k['num_faturas']) }} faturas pagas · {{ $period['label'] }}</div>
         </div>
     </div>
-    <div class="card">
-        <div class="card-header"><h5 class="card-title mb-0">Outras métricas</h5></div>
-        <div class="card-body">
-            <ul class="list-unstyled mb-0 small">
-                <li class="d-flex justify-content-between py-2 border-bottom"><span>Taxas cobradas</span><strong>{{ ($k['taxas'] ?? 0) > 0 ? $fmt($k['taxas']) : '—' }}</strong></li>
-                <li class="d-flex justify-content-between py-2 border-bottom"><span>Descontos aplicados</span><strong>{{ ($k['descontos'] ?? 0) > 0 ? $fmt($k['descontos']) : '—' }}</strong></li>
-                <li class="d-flex justify-content-between py-2 border-bottom"><span>{{ $periodoAnteriorLabel }}</span><strong>{{ $fmt($k['receita_anterior'] ?? 0) }}</strong></li>
-                <li class="d-flex justify-content-between py-2"><span class="text-muted">Sugestões futuras</span><span class="text-muted text-end">IVA estimado · receita/dia útil · extras vs serviços · cancelamentos</span></li>
-            </ul>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon info"><i class="ph-duotone ph-calendar-dots"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $eur($k['previsto']) }}</div>
+            <div class="dash-kpi-label">Total previsto</div>
+            <div class="dm-kpi-sub">{{ $eur($k['por_faturar']) }} ainda por faturar</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon success"><i class="ph-duotone ph-scales"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $k['ticket_medio'] !== null ? $eur($k['ticket_medio'], 2) : '—' }}</div>
+            <div class="dash-kpi-label">Ticket médio</div>
+            <div class="dm-kpi-sub">por fatura paga</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-users-three"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $num($k['clientes']) }}</div>
+            <div class="dash-kpi-label">Clientes que pagaram</div>
+            <div class="dm-kpi-sub">{{ $k['descontos'] > 0 ? $eur($k['descontos']).' em descontos' : 'sem descontos' }}</div>
         </div>
     </div>
 </div>
 
-<div class="row g-3 mb-4">
-    <div class="col-lg-4">
-        <div class="card h-100">
-            <div class="card-header"><h5 class="card-title mb-0">Top serviços</h5></div>
-            <div class="card-body p-0">
-                @if(($top_servicos ?? collect())->isNotEmpty())
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0 dash-fin-rank-table">
-                        <thead><tr><th>Serviço</th><th>Receita</th></tr></thead>
-                        <tbody>
-                            @foreach($top_servicos as $row)
-                            <tr>
-                                <td>{{ $row->nome }} <span class="text-muted">({{ $row->qtd }})</span></td>
-                                <td>{{ $fmt($row->receita) }}</td>
-                            </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                @else
-                <p class="text-muted text-center py-4 mb-0">Sem dados no período.</p>
-                @endif
-            </div>
+{{-- Receita perdida: faltas e cancelamentos (ReceitaPerdidaService) --}}
+@php
+    $rp = $perdida;
+    $rpGrupos = [
+        'faltas' => ['label' => 'Faltas', 'metrica' => 'faltas', 'color' => 'var(--danger-color, #dc3545)'],
+        'fora_prazo' => ['label' => 'Canceladas fora do prazo', 'metrica' => 'canceladas_fora_prazo', 'color' => 'var(--warning-color, #f59f00)'],
+        'com_aviso' => ['label' => 'Canceladas com aviso', 'metrica' => 'canceladas_com_aviso', 'color' => '#fcd34d'],
+        'sem_info' => ['label' => 'Canceladas (sem registo do prazo)', 'metrica' => 'canceladas_sem_info', 'color' => '#fde68a'],
+    ];
+    $rpMax = max(1, ...array_values(array_map(fn ($g) => $g['perdido'], $rp['grupos'])));
+    $rpDd = fn (string $metrica, string $title) => 'data-dd-metrica="'.e($metrica).'" data-dd-desde="'.e($period['start']->toDateString()).'" data-dd-ate="'.e($period['end']->toDateString()).'" data-dd-title="'.e($title.' · '.$period['label']).'"';
+@endphp
+<div class="card mb-4 rp-card">
+    <div class="card-header">
+        <div>
+            <h5 class="card-title mb-0">Receita perdida</h5>
+            <div class="small text-muted">Faltas e cancelamentos · {{ $period['label'] }}</div>
         </div>
     </div>
-    <div class="col-lg-4">
-        <div class="card h-100">
-            <div class="card-header"><h5 class="card-title mb-0">Top técnicas</h5></div>
-            <div class="card-body p-0">
-                @if(($top_tecnicas ?? collect())->isNotEmpty())
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0 dash-fin-rank-table">
-                        <thead><tr><th>Técnica</th><th>Receita</th></tr></thead>
-                        <tbody>
-                            @foreach($top_tecnicas as $row)
-                            <tr>
-                                <td>{{ \Illuminate\Support\Str::before($row->nome, ' ') ?: $row->nome }}</td>
-                                <td>{{ $fmt($row->receita) }}</td>
-                            </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+    <div class="card-body">
+        @if ($rp['qtd'] === 0)
+            <div class="dm-empty">Sem faltas nem cancelamentos neste período.</div>
+        @else
+            <div class="rp-grid">
+                <div class="rp-head">
+                    <div class="rp-value">
+                        {{ $eur($rp['total']) }}
+                        @if ($rp['variacao'] !== null)
+                            <span class="dm-trend {{ $rp['variacao'] > 0 ? 'up' : ($rp['variacao'] < 0 ? 'down' : '') }} bad" title="vs {{ $fin['comparacao'] }}">{{ $rp['variacao'] > 0 ? '+' : '' }}{{ number_format($rp['variacao'], 1, ',', ' ') }}%</span>
+                        @endif
+                    </div>
+                    <div class="rp-sub">
+                        @if ($rp['pct_marcado'] !== null){{ number_format($rp['pct_marcado'], 1, ',', ' ') }}% do valor marcado · @endif
+                        {{ $num($rp['qtd']) }} {{ $rp['qtd'] === 1 ? 'marcação' : 'marcações' }}
+                    </div>
+                    @if ($rp['retido'] > 0)
+                        <div class="rp-sub">{{ $eur($rp['retido'], 2) }} de sinais ficaram na loja (já descontados)</div>
+                    @endif
                 </div>
-                @else
-                <p class="text-muted text-center py-4 mb-0">Sem dados no período.</p>
-                @endif
+                <div class="df-bars rp-bars">
+                    @foreach ($rpGrupos as $key => $g)
+                        @php $row = $rp['grupos'][$key]; @endphp
+                        @continue($key === 'sem_info' && $row['qtd'] === 0)
+                        {{-- A linha toda (nome, número, barra e valor) abre a lista no offcanvas --}}
+                        <div class="df-bar-row {{ $row['qtd'] > 0 ? 'rp-row--link' : '' }}"
+                            @if ($row['qtd'] > 0)
+                                role="button" tabindex="0" aria-label="Ver {{ mb_strtolower($g['label']) }} ({{ $row['qtd'] }})"
+                                {!! $rpDd($g['metrica'], $g['label']) !!}
+                            @endif>
+                            <div class="top">
+                                <span>
+                                    {{ $g['label'] }}
+                                    <span class="muted">· {{ $num($row['qtd']) }}</span>
+                                </span>
+                                <strong>{{ $eur($row['perdido']) }}</strong>
+                            </div>
+                            <div class="bar"><span style="width: {{ $row['perdido'] > 0 ? max(2, round($row['perdido'] / $rpMax * 100)) : 0 }}%; background: {{ $g['color'] }}"></span></div>
+                        </div>
+                    @endforeach
+                    <div class="rp-note">Nas canceladas com aviso o sinal passa a crédito do cliente e a vaga pode ser reocupada.</div>
+                </div>
             </div>
+        @endif
+    </div>
+</div>
+
+{{-- Receita ao longo do tempo --}}
+@php $groupingLabels = ['dia' => 'Por dia', 'semana' => 'Por semana', 'mes' => 'Por mês']; @endphp
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h5 class="card-title mb-0">Receita</h5>
+        <div class="d-flex flex-wrap align-items-center gap-2 dm-series-tools">
+            <select class="form-select form-select-sm w-auto" form="dash-financeiro-filters" name="agrupar" aria-label="Agrupar"
+                onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+                <option value="" @selected($groupingRequested === 'auto')>Automático ({{ mb_strtolower($groupingLabels[$grouping]) }})</option>
+                @foreach ($groupingLabels as $gKey => $gLabel)
+                    <option value="{{ $gKey }}" @selected($groupingRequested === $gKey)>{{ $gLabel }}</option>
+                @endforeach
+            </select>
         </div>
     </div>
-    <div class="col-lg-4">
-        <div class="card h-100">
-            <div class="card-header"><h5 class="card-title mb-0">Top clientes</h5></div>
-            <div class="card-body p-0">
-                @if(($top_clientes ?? collect())->isNotEmpty())
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0 dash-fin-rank-table">
-                        <thead><tr><th>Cliente</th><th>Receita</th></tr></thead>
-                        <tbody>
-                            @foreach($top_clientes as $row)
-                            <tr>
-                                <td><a href="{{ route('clientes.show', $row->client_id) }}">{{ $row->nome }}</a></td>
-                                <td>{{ $fmt($row->receita) }}</td>
-                            </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+    <div class="card-body">
+        <div id="dfReceitaChart" class="dd-chart" style="min-height: 320px;"></div>
+        <div class="dm-kpi-sub mt-1">Barras: faturado (pago) e o que está por faturar das marcações do período. Linha: faturado no período anterior.</div>
+    </div>
+</div>
+
+{{-- Métodos, categorias, pendentes --}}
+@php $pend = $fin['pendentes']; @endphp
+<div class="dm-grid-3" style="align-items: start;">
+    <div class="card mb-0">
+        <div class="card-header"><h5 class="card-title mb-0">Métodos de pagamento</h5></div>
+        <div class="card-body">
+            @if (count($fin['metodos']) > 0)
+                <div id="dfMetodosChart" class="{{ auth()->user()?->canAccessRoute('relatorios.vendas') ? 'dd-chart' : '' }}"></div>
+                <div class="df-bars mt-2">
+                    @foreach ($fin['metodos'] as $m)
+                        <div class="df-bar-row">
+                            <div class="top">
+                                <span>{{ $m['nome'] }} <span class="muted">· {{ $num($m['qtd']) }}×</span></span>
+                                <strong>{{ $eur($m['valor']) }} <span class="muted fw-normal">· {{ number_format($m['pct'], 0) }}%</span></strong>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
-                @else
-                <p class="text-muted text-center py-4 mb-0">Sem dados no período.</p>
-                @endif
+            @else
+                <div class="dm-empty">Sem vendas neste período.</div>
+            @endif
+        </div>
+    </div>
+
+    <div class="card mb-0">
+        <div class="card-header"><h5 class="card-title mb-0">Por categoria</h5></div>
+        <div class="card-body">
+            @if (count($fin['categorias']) > 0)
+                <div class="df-bars">
+                    @foreach ($fin['categorias'] as $c)
+                        <div class="df-bar-row">
+                            <div class="top"><span>{{ $c['categoria'] }}</span><strong>{{ $eur($c['receita']) }} <span class="muted fw-normal">· {{ number_format($c['pct'], 0) }}%</span></strong></div>
+                            <div class="bar"><span style="width: {{ max(2, $c['pct']) }}%"></span></div>
+                        </div>
+                    @endforeach
+                </div>
+            @else
+                <div class="dm-empty">Sem vendas neste período.</div>
+            @endif
+        </div>
+    </div>
+
+    <div class="card mb-0">
+        <div class="card-header"><h5 class="card-title mb-0">Pendentes</h5></div>
+        <div class="card-body">
+            <div class="df-pend">
+                {{-- "Por receber" abre a lista das marcações já feitas com valor em falta --}}
+                <div @if ($pend['passadas_qtd'] > 0) class="dd-clickable df-pend-link" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('por_receber', $period['start'], $period['end'], 'Por receber · '.$period['label']) !!} @endif>
+                    <div class="value">{{ $eur($pend['passadas_valor'], 2) }}</div>
+                    <div class="label">Por receber de {{ $num($pend['passadas_qtd']) }} {{ $pend['passadas_qtd'] === 1 ? 'marcação já feita' : 'marcações já feitas' }}</div>
+                </div>
+                <div>
+                    <div class="value">{{ $eur($pend['sinais_valor'], 2) }}</div>
+                    <div class="label">Sinais já recebidos de {{ $num($pend['sinais_qtd']) }} {{ $pend['sinais_qtd'] === 1 ? 'marcação futura' : 'marcações futuras' }}</div>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
-<h5 class="mb-3 text-muted fw-semibold">Próximas funcionalidades <span class="badge bg-secondary-subtle text-secondary ms-1">preview UI</span></h5>
-<div class="row g-3 mb-4">
-    <div class="col-lg-4">
-        <div class="card dash-fin-future h-100">
-            <span class="badge bg-warning-subtle text-warning dash-fin-future-badge">Em breve</span>
-            <div class="card-header border-0 pb-0"><h5 class="card-title mb-0">Comissões a pagar</h5></div>
-            <div class="card-body dash-fin-future-preview">
-                <p class="small text-muted mb-3">Cálculo automático com base na taxa de cada técnica e nas vendas do mês.</p>
-                @forelse(($comissoes_por_tecnica ?? collect())->take(3) as $row)
-                <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
-                    <div>
-                        <div class="fw-semibold">{{ \Illuminate\Support\Str::before($row->nome, ' ') ?: $row->nome }}</div>
-                        <small class="text-muted">{{ $row->taxa ?? 'Sem taxa definida' }} · {{ $fmt($row->receita) }} faturado</small>
-                    </div>
-                    <strong>{{ $fmt($row->comissao) }}</strong>
+{{-- Serviços + clientes --}}
+<div class="dm-grid-2">
+    <div class="card mb-0">
+        <div class="card-header"><h5 class="card-title mb-0">Serviços que mais faturaram</h5></div>
+        <div class="card-body p-0">
+            @if (count($fin['servicos']) > 0)
+                <div class="table-responsive">
+                    <table class="table dm-table">
+                        <thead>
+                            <tr>
+                                <th>Serviço</th>
+                                <th class="num">Vezes</th>
+                                <th class="num">Preço médio</th>
+                                <th class="num">Receita</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($fin['servicos'] as $s)
+                                <tr>
+                                    <td>
+                                        {{ $s['servico'] }}
+                                        @if ($s['categoria'])<div class="muted small">{{ $s['categoria'] }}</div>@endif
+                                    </td>
+                                    <td class="num">{{ $num($s['qtd']) }}</td>
+                                    <td class="num muted">{{ $s['preco_medio'] !== null ? $eur($s['preco_medio'], 2) : '—' }}</td>
+                                    <td class="num">{{ $eur($s['receita']) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
-                @empty
-                <p class="text-muted small mb-0">Configure comissões na ficha de cada membro.</p>
-                @endforelse
-                <div class="mt-3 p-2 rounded bg-light small">Total do período: <strong>{{ $fmt($k['comissoes_estimadas'] ?? 0) }}</strong></div>
-            </div>
-            <div class="card-footer bg-transparent border-0 pt-0">
-                <p class="dash-fin-future-note mb-0">UI prevista: lista por técnica, detalhe por fatura, botão «Gerar pagamento» e exportação.</p>
-            </div>
+            @else
+                <div class="dm-empty">Sem vendas neste período.</div>
+            @endif
         </div>
     </div>
-    <div class="col-lg-4">
-        <div class="card dash-fin-future h-100">
-            <span class="badge bg-warning-subtle text-warning dash-fin-future-badge">Em breve</span>
-            <div class="card-header border-0 pb-0"><h5 class="card-title mb-0">Pagamentos a técnicas</h5></div>
-            <div class="card-body dash-fin-future-preview">
-                <div class="d-flex gap-2 mb-3">
-                    <span class="badge bg-warning-subtle text-warning">Por pagar 1.240,00 €</span>
-                    <span class="badge bg-success-subtle text-success">Pagos 860,00 €</span>
+
+    <div class="card mb-0">
+        <div class="card-header"><h5 class="card-title mb-0">Melhores clientes</h5></div>
+        <div class="card-body p-0">
+            @if (count($fin['clientes_top']) > 0)
+                <div class="table-responsive">
+                    <table class="table dm-table">
+                        <thead>
+                            <tr>
+                                <th>Cliente</th>
+                                <th class="num">Visitas</th>
+                                <th class="num">Gastou</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($fin['clientes_top'] as $c)
+                                <tr>
+                                    <td><a href="{{ route('clientes.show', $c['client_id']) }}">{{ $c['nome'] }}</a></td>
+                                    <td class="num">{{ $num($c['visitas']) }}</td>
+                                    <td class="num">{{ $eur($c['valor']) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
-                <div class="list-group list-group-flush">
-                    <div class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <div>
-                            <div class="fw-semibold">Maria Silva</div>
-                            <small class="text-muted">Março 2026 · transferência</small>
-                        </div>
-                        <div class="text-end">
-                            <div>420,00 €</div>
-                            <button class="btn btn-sm btn-outline-success mt-1" disabled>Marcar pago</button>
-                        </div>
-                    </div>
-                    <div class="list-group-item d-flex justify-content-between align-items-center px-0 opacity-75">
-                        <div>
-                            <div class="fw-semibold">Ana Costa</div>
-                            <small class="text-muted">Fevereiro 2026 · pago em 05/03</small>
-                        </div>
-                        <span class="badge bg-success-subtle text-success">Pago</span>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer bg-transparent border-0 pt-0">
-                <p class="dash-fin-future-note mb-0">UI prevista: tabs Por pagar / Pagos, registo de data e método, histórico e recibo interno.</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-lg-4">
-        <div class="card dash-fin-future h-100">
-            <span class="badge bg-warning-subtle text-warning dash-fin-future-badge">Em breve</span>
-            <div class="card-header border-0 pb-0"><h5 class="card-title mb-0">Despesas</h5></div>
-            <div class="card-body dash-fin-future-preview">
-                <div class="row g-2 mb-3">
-                    <div class="col-6"><div class="p-2 rounded bg-light text-center"><div class="small text-muted">Produtos</div><strong>320 €</strong></div></div>
-                    <div class="col-6"><div class="p-2 rounded bg-light text-center"><div class="small text-muted">Renda / fixos</div><strong>1.800 €</strong></div></div>
-                </div>
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Despesa</th><th class="text-end">Valor</th></tr></thead>
-                    <tbody>
-                        <tr><td>Coloração L'Oréal</td><td class="text-end">89,00 €</td></tr>
-                        <tr><td>Energia</td><td class="text-end">145,00 €</td></tr>
-                    </tbody>
-                </table>
-                <button class="btn btn-sm btn-outline-primary w-100 mt-3" disabled><i class="ph ph-plus me-1"></i> Registar despesa</button>
-            </div>
-            <div class="card-footer bg-transparent border-0 pt-0">
-                <p class="dash-fin-future-note mb-0">UI prevista: categorias (produtos, serviços externos, fixos), anexo de fatura, margem líquida = receita − comissões − despesas.</p>
-            </div>
+            @else
+                <div class="dm-empty">Sem vendas neste período.</div>
+            @endif
         </div>
     </div>
 </div>
+
+{{-- Equipa: o cálculo das comissões é pesado, por isso carrega à parte --}}
+<div class="card mb-4">
+    <div class="card-header"><h5 class="card-title mb-0">Equipa</h5></div>
+    <div class="card-body p-0" id="dfEquipa" data-url="{{ route('dashboard.financeiro.equipa').(request()->getQueryString() ? '?'.request()->getQueryString() : '') }}">
+        <div class="dm-empty"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>A calcular receita e comissões da equipa…</div>
+    </div>
+</div>
+@include('dashboard.partials.drilldown-offcanvas')
 @endsection
 
 @section('js')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    if (typeof ApexCharts === 'undefined') return;
-    var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#6366f1';
-    var muted = getComputedStyle(document.documentElement).getPropertyValue('--muted-color').trim() || '#94a3b8';
-    var data = @json($receita_diaria ?? []);
-    new ApexCharts(document.querySelector('#finReceitaDiariaChart'), {
-        chart: { type: 'bar', height: 280, toolbar: { show: false }, fontFamily: 'inherit' },
-        series: [{ name: 'Receita', data: data.map(function (d) { return d.receita; }) }],
-        xaxis: { categories: data.map(function (d) { return d.label; }), labels: { style: { colors: muted, fontSize: '11px' } } },
-        yaxis: { labels: { formatter: function (v) { return v.toFixed(0) + ' €'; }, style: { colors: muted } } },
-        colors: [accent],
-        plotOptions: { bar: { borderRadius: 4, columnWidth: '55%' } },
-        dataLabels: { enabled: false },
-        grid: { borderColor: 'rgba(0,0,0,0.06)', strokeDashArray: 4 },
-        tooltip: { y: { formatter: function (v) { return v.toFixed(2).replace('.', ',') + ' €'; } } }
-    }).render();
+    var css = getComputedStyle(document.documentElement);
+    var color = function (name, fallback) { return (css.getPropertyValue(name) || '').trim() || fallback; };
+    var accent = color('--accent-color', '#6366f1');
+    var muted = color('--muted-color', '#6b7280');
+    var border = color('--border-color', '#e5e7eb');
+    var eur = function (v) { return Number(v || 0).toLocaleString('pt-PT', { maximumFractionDigits: 0 }) + ' €'; };
+
+    var series = @json($fin['series']);
+    // Gráficos clicáveis: "Faturado" e métodos de pagamento → relatório de vendas filtrado (mesmo critério:
+    // vendas pagas de marcações concluídas, pela data da marcação); "Por faturar" → lista no offcanvas.
+    var vendasUrl = @json(auth()->user()?->canAccessRoute('relatorios.vendas') ? route('relatorios.vendas') : null);
+    var abrirVendas = function (params) {
+        if (!vendasUrl) return;
+        window.location.href = vendasUrl + '?' + new URLSearchParams(params).toString();
+    };
+    var fmtDay = function (d) { return d.split('-').reverse().join('/'); };
+    var el = document.querySelector('#dfReceitaChart');
+    if (el && window.ApexCharts) {
+        var receitaEvents = typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(function (s, i) {
+            var r = series.ranges[i];
+            if (!r) return;
+            if (s === 0 && series.faturado[i] > 0) {
+                abrirVendas({ vendas_desde: r[0], vendas_ate: r[1] });
+            } else if (s === 1 && series.por_faturar[i] > 0) {
+                window.dashDrillOpen({ metrica: 'por_faturar', desde: r[0], ate: r[1] },
+                    'Por faturar · ' + (r[0] === r[1] ? fmtDay(r[0]) : fmtDay(r[0]) + ' – ' + fmtDay(r[1])));
+            }
+        }) : {};
+        new ApexCharts(el, {
+            series: [
+                { name: 'Faturado', type: 'column', data: series.faturado },
+                { name: 'Por faturar', type: 'column', data: series.por_faturar },
+                { name: @json($period['prev_short']), type: 'line', data: series.anterior }
+            ],
+            chart: { height: 320, stacked: true, fontFamily: 'inherit', toolbar: { show: false }, events: receitaEvents },
+            states: { active: { filter: { type: 'none' } } },
+            plotOptions: { bar: { borderRadius: 4, columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
+            colors: [accent, color('--warning-color', '#f59e0b'), muted],
+            fill: { opacity: [1, 0.45, 1] },
+            stroke: { width: [0, 0, 2], dashArray: [0, 0, 5], curve: 'straight' },
+            dataLabels: { enabled: false },
+            legend: { position: 'top', horizontalAlign: 'right', fontSize: '12px' },
+            xaxis: {
+                categories: series.categories,
+                axisBorder: { show: false },
+                axisTicks: { show: false },
+                labels: { rotate: -45, hideOverlappingLabels: true, style: { colors: muted, fontSize: '11px' } },
+                tickAmount: window.innerWidth < 600 ? Math.min(6, series.categories.length) : (series.categories.length > 31 ? 16 : undefined)
+            },
+            yaxis: { min: 0, forceNiceScale: true, labels: { style: { colors: muted, fontSize: '12px' }, formatter: eur } },
+            grid: { borderColor: border, strokeDashArray: 4, xaxis: { lines: { show: false } } },
+            tooltip: { shared: true, intersect: false, y: { formatter: eur } }
+        }).render();
+    }
+
+    var equipa = document.getElementById('dfEquipa');
+    if (equipa) {
+        fetch(equipa.getAttribute('data-url'), { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+            .then(function (html) { equipa.innerHTML = html; })
+            .catch(function () { equipa.innerHTML = '<div class="dm-empty">Não foi possível calcular a equipa. Recarrega a página.</div>'; });
+    }
+
+    var metodos = @json($fin['metodos']);
+    var metEl = document.querySelector('#dfMetodosChart');
+    if (metEl && window.ApexCharts && metodos.length) {
+        new ApexCharts(metEl, {
+            series: metodos.map(function (m) { return m.valor; }),
+            labels: metodos.map(function (m) { return m.nome; }),
+            colors: [accent, '#e8559a', color('--success-color', '#10b981'), color('--warning-color', '#f59e0b'), '#22d3ee', '#a78bfa', '#94a3b8'],
+            chart: { type: 'donut', height: 220, fontFamily: 'inherit', events: typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(function (s, i) {
+                var m = metodos[i];
+                if (!m) return;
+                abrirVendas({ vendas_desde: @json($period['start']->toDateString()), vendas_ate: @json($period['end']->toDateString()), vendas_metodo: m.metodo !== '' ? m.metodo : @json(\App\Services\VendasReportService::METODO_SEM) });
+            }) : {} },
+            states: { active: { filter: { type: 'none' } } },
+            legend: { show: false },
+            dataLabels: { enabled: false },
+            stroke: { width: 2 },
+            tooltip: { y: { formatter: eur } },
+            plotOptions: { pie: { donut: { size: '64%', labels: { show: true, total: { show: true, label: 'Total', fontSize: '12px', formatter: function (w) { return eur(w.globals.seriesTotals.reduce(function (a, b) { return a + b; }, 0)); } } } } } }
+        }).render();
+    }
 });
 </script>
 @endsection

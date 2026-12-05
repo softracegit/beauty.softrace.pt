@@ -1,21 +1,25 @@
 @extends('partials.layouts.main')
 @section('title', 'Dashboard - Ocupação | Beauty CRM')
 @section('css')
+@include('dashboard.partials.dm-styles')
 <style>
-.dash-welcome--ocupacao .dash-welcome-title {
-    margin: 0;
-}
-.dash-welcome--ocupacao .dash-welcome-text {
-    margin: 0;
-}
-@media (min-width: 768px) {
-    .dash-welcome--ocupacao .dash-welcome-filters .form-select {
-        padding-top: 6px !important;
-        padding-bottom: 6px !important;
-        font-size: 0.8125rem !important;
-        line-height: 1.5;
-        min-height: 0;
-    }
+/* Lista em grelha: nome | barra | valor, com colunas alinhadas entre linhas */
+.dash-ocupacao .region-list { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 14px 14px; align-items: center; }
+.dash-ocupacao .region-item, .dash-ocupacao .region-stats { display: contents; }
+.dash-ocupacao .region-list > .text-center { grid-column: 1 / -1; }
+.dash-ocupacao .region-progress { width: 100%; margin: 0; }
+.dash-ocupacao .region-value { white-space: nowrap; font-size: .8rem; text-align: right; }
+/* Cartão estreito (técnicos): nome + valor numa linha, barra por baixo */
+.dash-ocupacao .region-list--stacked { grid-template-columns: 1fr max-content; gap: 6px 12px; }
+.dash-ocupacao .region-list--stacked .region-info { grid-column: 1; }
+.dash-ocupacao .region-list--stacked .region-value { grid-column: 2; grid-row: auto; }
+.dash-ocupacao .region-list--stacked .region-progress { grid-column: 1 / -1; margin-bottom: 8px; }
+@media (max-width: 767.98px) {
+    .dash-ocupacao .region-list { grid-template-columns: 1fr; gap: 4px; }
+    .dash-ocupacao .region-info { margin-top: 10px; }
+    .dash-ocupacao .region-value { white-space: normal; text-align: left; }
+    .dash-ocupacao .region-list--stacked { grid-template-columns: 1fr max-content; }
+    .dash-ocupacao .region-list--stacked .region-value { text-align: right; margin-top: 10px; }
 }
 </style>
 @endsection
@@ -28,88 +32,60 @@
     </div>
 @endif
 
-<!-- Welcome Banner -->
-<div class="dash-welcome mb-4 dash-welcome--ocupacao">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title">Ocupação</h2>
-        </div>
-        <form method="GET" action="{{ route('dashboard.ocupacao') }}" class="dash-welcome-filters" id="dash-ocupacao-filters">
-            @if(request()->filled('glue_period'))
-                <input type="hidden" name="glue_period" value="{{ request('glue_period') }}">
-            @endif
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'formId' => 'dash-ocupacao-filters',
-                'inputId' => 'dash_ocupacao_store_filter',
-            ])
-            <select id="ocupacaoFilterMonth" name="month" class="form-select form-select-sm dash-welcome-filter-month" aria-label="Mês">
-                @foreach($monthOptions ?? [] as $monthValue => $monthLabel)
-                    <option value="{{ $monthValue }}" {{ (int) ($month ?? now()->month) === (int) $monthValue ? 'selected' : '' }}>{{ $monthLabel }}</option>
-                @endforeach
-            </select>
-            <select id="ocupacaoFilterYear" name="year" class="form-select form-select-sm dash-welcome-filter-year" aria-label="Ano">
-                @foreach($availableYears ?? [now()->year] as $yearValue)
-                    <option value="{{ $yearValue }}" {{ (int) ($year ?? now()->year) === (int) $yearValue ? 'selected' : '' }}>{{ $yearValue }}</option>
-                @endforeach
-            </select>
-            <button type="submit" class="btn btn-primary btn-sm dash-welcome-filter-btn text-nowrap">
-                <i class="ph ph-funnel"></i><span class="dash-welcome-filter-btn-label">Filtrar</span>
-            </button>
-        </form>
-    </div>
-</div>
+@include('dashboard.partials.period-filter', [
+    'title' => 'Ocupação',
+    'action' => route('dashboard.ocupacao'),
+    'formId' => 'dash-ocupacao-filters',
+])
 
-<!-- KPI Strip -->
+<!-- Indicadores: hoje, esta semana e este mês (sempre visíveis) + o período escolhido -->
 <div class="dash-kpi-strip mb-4">
     <div class="dash-kpi">
-        <div class="dash-kpi-icon primary">
+        <div class="dash-kpi-icon success">
             <i class="ph-duotone ph-calendar-check"></i>
         </div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $taxaOcupacaoHoje ?? 0 }}%</div>
-            <div class="dash-kpi-label">hoje · {{ $horasOcupacaoHoje ?? '0min / 0min' }}</div>
+            <div class="dash-kpi-label">Hoje</div>
+            <div class="dm-kpi-sub">{{ $horasOcupacaoHoje ?? '0min / 0min' }}</div>
+        </div>
+    </div>
+
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon primary">
+            <i class="ph-duotone ph-calendar-dots"></i>
+        </div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $taxaOcupacaoSemana ?? 0 }}%</div>
+            <div class="dash-kpi-label">Esta semana</div>
+            <div class="dm-kpi-sub">{{ $horasOcupacaoSemana ?? '0min / 0min' }}</div>
         </div>
     </div>
 
     <div class="dash-kpi">
         <div class="dash-kpi-icon info">
-            <i class="ph-duotone ph-chart-bar"></i>
-        </div>
-        <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $taxaOcupacaoSemana ?? 0 }}%</div>
-            <div class="dash-kpi-label">esta semana · {{ $horasOcupacaoSemana ?? '0min / 0min' }}</div>
-        </div>
-    </div>
-
-    <div class="dash-kpi">
-        <div class="dash-kpi-icon success">
-            <i class="ph-duotone ph-chart-pie-slice"></i>
+            <i class="ph-duotone ph-calendar-blank"></i>
         </div>
         <div class="dash-kpi-body">
             <div class="dash-kpi-value">{{ $taxaOcupacaoMes ?? 0 }}%</div>
-            <div class="dash-kpi-label">este mês · {{ $horasOcupacaoMes ?? '0min / 0min' }}</div>
+            <div class="dash-kpi-label">Este mês</div>
+            <div class="dm-kpi-sub">{{ $horasOcupacaoMes ?? '0min / 0min' }}</div>
         </div>
     </div>
 
     <div class="dash-kpi">
         <div class="dash-kpi-icon warning">
-            <i class="ph-duotone ph-clock"></i>
+            <i class="ph-duotone ph-chart-pie-slice"></i>
         </div>
         <div class="dash-kpi-body">
-            <div class="dash-kpi-value">{{ $duracaoMediaGeral ? round($duracaoMediaGeral) : '—' }}{{ $duracaoMediaGeral ? ' min' : '' }}</div>
-            <div class="dash-kpi-label">duração média</div>
+            <div class="dash-kpi-value">{{ $taxaOcupacaoPeriodo ?? 0 }}%</div>
+            <div class="dash-kpi-label">{{ $periodLabel }}</div>
+            <div class="dm-kpi-sub">{{ $horasOcupacaoPeriodo ?? '0min / 0min' }}</div>
         </div>
     </div>
 </div>
 
-@include('dashboard.partials.glue-suggestions', [
-    'glueRouteName' => 'dashboard.ocupacao',
-    'glueRouteParams' => ['year' => $year ?? now()->year, 'month' => $month ?? now()->month],
-])
-
+<div class="dash-ocupacao">
 <!-- Horários de pico + Dias mais ocupados -->
 <div class="dash-grid dash-grid-charts mb-4">
     <div class="card dash-chart-main">
@@ -117,7 +93,7 @@
             <h5 class="card-title">Horários de pico (marcações por hora do dia)</h5>
         </div>
         <div class="card-body">
-            <div class="chart-container" id="picoHorasChart"></div>
+            <div class="chart-container dd-chart" id="picoHorasChart"></div>
         </div>
     </div>
 
@@ -126,7 +102,7 @@
             <h5 class="card-title">Dias mais ocupados (por dia da semana)</h5>
         </div>
         <div class="card-body">
-            <div class="chart-container" id="diasOcupadosChart"></div>
+            <div class="chart-container dd-chart" id="diasOcupadosChart"></div>
         </div>
     </div>
 </div>
@@ -194,20 +170,20 @@
 
     <div class="card">
         <div class="card-header">
-            <h5 class="card-title">Ocupação por técnico ({{ $periodLabel ?? 'este mês' }})</h5>
+            <h5 class="card-title">Ocupação por técnico · {{ $periodLabel }}</h5>
         </div>
         <div class="card-body">
-            <div class="region-list">
+            <div class="region-list region-list--stacked">
                 @forelse($ocupacaoPorTecnico ?? [] as $t)
                     <div class="region-item">
                         <div class="region-info">
                             <span class="region-name">{{ $t->name }}</span>
                         </div>
                         <div class="region-stats">
+                            <span class="region-value">{{ $t->taxa }}% <span class="text-muted fw-normal">· {{ $t->filled_hours }}/{{ $t->total_hours }}</span></span>
                             <div class="progress region-progress">
                                 <div class="progress-bar" style="width: {{ min($t->taxa, 100) }}%"></div>
                             </div>
-                            <span class="region-value">{{ $t->taxa }}% ({{ $t->filled_hours }}/{{ $t->total_hours }})</span>
                         </div>
                     </div>
                 @empty
@@ -222,7 +198,7 @@
 <div class="dash-grid dash-grid-2x2 mb-4">
     <div class="card">
         <div class="card-header">
-            <h5 class="card-title">Resumo de {{ $periodLabel ?? 'este mês' }}</h5>
+            <h5 class="card-title">Resumo · {{ $periodLabel }}</h5>
         </div>
         <div class="card-body">
             <div class="dash-targets">
@@ -237,7 +213,13 @@
                         <span class="dash-target-label">Horas de trabalho (estimada)</span>
                         <span class="dash-target-value">{{ $horasTrabalhoMes ?? 0 }} h</span>
                     </div>
-                    <p class="small text-muted mb-0">Soma das durações de todas as marcações do mês.</p>
+                    <p class="small text-muted mb-0">Soma das durações de todas as marcações do período.</p>
+                </div>
+                <div class="dash-target">
+                    <div class="dash-target-header">
+                        <span class="dash-target-label">Duração média por marcação</span>
+                        <span class="dash-target-value">{{ $duracaoMediaGeral ? round($duracaoMediaGeral).' min' : '—' }}</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -262,6 +244,8 @@
     </div>
 </div>
 
+</div>
+@include('dashboard.partials.drilldown-offcanvas')
 @endsection
 
 @section('js')
@@ -277,9 +261,16 @@ document.addEventListener('DOMContentLoaded', function() {
     for (var h = 0; h < 24; h++) {
         categoriesHora.push(String(h).padStart(2, '0') + 'h');
     }
+    // Clique numa barra → marcações do período nessa hora / nesse dia da semana (mesma conta do gráfico).
+    var ddPeriod = { desde: @json($period['start']->toDateString()), ate: @json($period['end']->toDateString()), label: @json($periodLabel) };
+    var ddEvents = function (fn) { return typeof window.dashDrillChartEvents === 'function' ? window.dashDrillChartEvents(fn) : {}; };
     var picoOptions = {
         series: [{ name: 'Marcações', data: Object.values(porHora) }],
-        chart: { type: 'bar', height: 320, fontFamily: 'inherit', toolbar: { show: false } },
+        chart: { type: 'bar', height: 320, fontFamily: 'inherit', toolbar: { show: false }, events: ddEvents(function (s, i) {
+            if (!Object.values(porHora)[i]) return;
+            window.dashDrillOpen({ metrica: 'ocupacao_hora', hora: i, desde: ddPeriod.desde, ate: ddPeriod.ate }, 'Marcações às ' + categoriesHora[i] + ' · ' + ddPeriod.label);
+        }) },
+        states: { active: { filter: { type: 'none' } } },
         plotOptions: { bar: { borderRadius: 6, columnWidth: '85%' } },
         colors: [accentColor],
         dataLabels: { enabled: false },
@@ -299,9 +290,14 @@ document.addEventListener('DOMContentLoaded', function() {
             dataDia.push(porDiaSemana[k].total);
         }
     });
+    var diasKeys = orderDias.filter(function (k) { return porDiaSemana[k]; });
     var diasOptions = {
         series: [{ name: 'Marcações', data: dataDia }],
-        chart: { type: 'bar', height: 280, fontFamily: 'inherit', toolbar: { show: false } },
+        chart: { type: 'bar', height: 280, fontFamily: 'inherit', toolbar: { show: false }, events: ddEvents(function (s, i) {
+            if (!dataDia[i]) return;
+            window.dashDrillOpen({ metrica: 'ocupacao_dia', dia: diasKeys[i], desde: ddPeriod.desde, ate: ddPeriod.ate }, 'Marcações · ' + categoriesDia[i] + ' · ' + ddPeriod.label);
+        }) },
+        states: { active: { filter: { type: 'none' } } },
         plotOptions: { bar: { borderRadius: 6, columnWidth: '65%', horizontal: false } },
         colors: [successColor],
         dataLabels: { enabled: false },

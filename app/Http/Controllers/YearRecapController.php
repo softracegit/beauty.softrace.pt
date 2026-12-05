@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Services\YearRecap\YearRecapBuilder;
 use App\Support\CurrentStore;
+use App\Support\YearRecapAnnouncement;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 /**
@@ -17,7 +19,7 @@ use Illuminate\View\View;
  */
 class YearRecapController extends Controller
 {
-    private const TEMPLATES = ['nocturne', 'aurora', 'lava', 'gloss', 'scrap'];
+    private const TEMPLATES = ['gloss', 'scrap', 'bombom'];
 
     public function show(Request $request, YearRecapBuilder $builder): View
     {
@@ -29,9 +31,9 @@ class YearRecapController extends Controller
         $year = (int) $request->integer('year', $currentYear);
         $year = max(2020, min($currentYear, $year));
 
-        $template = (string) $request->query('template', 'gloss');
+        $template = (string) $request->query('template', 'bombom');
         if (! in_array($template, self::TEMPLATES, true)) {
-            $template = 'gloss';
+            $template = 'bombom';
         }
 
         if ($request->boolean('demo')) {
@@ -39,6 +41,9 @@ class YearRecapController extends Controller
 
             return view('year-recap.index', compact('recap'));
         }
+
+        // Quem abre o recap já não precisa do aviso de novidade.
+        YearRecapAnnouncement::markSeen($user);
 
         $recap = $builder->build(
             viewer: $user,
@@ -51,6 +56,14 @@ class YearRecapController extends Controller
         $recap['is_demo'] = false;
 
         return view('year-recap.index', compact('recap'));
+    }
+
+    /** O aviso de novidade foi mostrado: não volta a aparecer. */
+    public function seen(Request $request): Response
+    {
+        YearRecapAnnouncement::markSeen($request->user());
+
+        return response()->noContent();
     }
 
     /** Dados de demonstração (protótipo original). */
@@ -181,7 +194,7 @@ class YearRecapController extends Controller
                         ['label' => 'Faturação', 'value' => '148k €'],
                     ],
                     'cta' => 'Ver de novo',
-                    'exit' => 'Voltar ao dashboard',
+                    'exit' => 'Dashboard',
                 ],
             ],
         ];

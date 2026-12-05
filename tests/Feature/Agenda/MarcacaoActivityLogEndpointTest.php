@@ -111,7 +111,27 @@ class MarcacaoActivityLogEndpointTest extends TestCase
         $this->assertStringContainsString('por Staff Logs', $body);
     }
 
-    public function test_activity_log_endpoint_denies_other_store(): void
+    public function test_activity_log_endpoint_denies_store_without_access(): void
+    {
+        $fx = $this->fixture();
+        $otherOrg = Organization::query()->create(['name' => 'Outra org', 'slug' => 'outra-org-log', 'status' => 'active']);
+        $otherStore = Store::query()->create([
+            'organization_id' => $otherOrg->id,
+            'name' => 'Outra loja',
+            'slug' => 'outra-loja-log',
+        ]);
+        $foreignEvent = $fx['event']->replicate();
+        $foreignEvent->store_id = $otherStore->id;
+        $foreignEvent->save();
+
+        $this->actingAs($fx['staff'])
+            ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
+            ->getJson(route('agenda.events.activity_log', $foreignEvent))
+            ->assertNotFound();
+    }
+
+    /** Marcação de outra loja da mesma organização (ex.: aberta na ficha do cliente): abre os logs. */
+    public function test_activity_log_endpoint_allows_other_accessible_store(): void
     {
         $fx = $this->fixture();
         $otherStore = Store::query()->create([
@@ -123,7 +143,8 @@ class MarcacaoActivityLogEndpointTest extends TestCase
         $this->actingAs($fx['staff'])
             ->withSession([SetCurrentStore::SESSION_KEY => $otherStore->id])
             ->getJson(route('agenda.events.activity_log', $fx['event']))
-            ->assertNotFound();
+            ->assertOk()
+            ->assertSessionHas(SetCurrentStore::SESSION_KEY, $otherStore->id);
     }
 
     public function test_activity_log_endpoint_denies_non_admin(): void

@@ -501,11 +501,6 @@ body.page-year-recap .main-content {
   background: linear-gradient(to top, rgba(18, 21, 26, 0.92), transparent);
 }
 
-.yr__nav-hint {
-  font-size: 0.75rem;
-  color: var(--yr-muted);
-}
-
 .yr__nav-btns {
   display: flex;
   gap: 0.5rem;
@@ -549,7 +544,6 @@ body.page-year-recap .main-content {
 .yr__hit--next { right: 0; }
 
 @media (max-width: 640px) {
-  .yr__nav-hint { display: none; }
   .yr__hit { width: 35%; }
   .yr__highlights { grid-template-columns: 1fr 1fr; }
 }
@@ -578,4 +572,264 @@ body.page-year-recap .main-content {
   background: currentColor;
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
+}
+
+/* ---- Camada decorativa (bolas/anéis) — cada template posiciona e pinta ---- */
+
+.yr__fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+.yr__fx-blob,
+.yr__fx-ring,
+.yr__fx-dot {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.yr__fx-ring {
+  background: transparent;
+}
+
+/* ---- Overlay de transição (só o Gloss o ativa) ---- */
+
+.yr__morph {
+  display: none;
+}
+
+.yr__morph-blob {
+  position: absolute;
+  opacity: 0;
+  will-change: transform, border-radius;
+}
+
+/* ---- Botões dentro dos slides (Começar, Ver de novo, …) ----
+   As zonas de toque laterais (.yr__hit) cobrem o ecrã; o cartão fica por cima delas mas
+   deixa passar os toques (pointer-events: none), exceto nos botões e links. */
+
+.yr__slide.is-active .yr__card {
+  position: relative;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.yr__slide.is-active .yr__card a,
+.yr__slide.is-active .yr__card button {
+  pointer-events: auto;
+}
+
+/* Sair alinhado com o título */
+.yr__chrome > .yr__close {
+  align-self: center;
+  flex-shrink: 0;
+}
+
+/* ---- Confetti (último slide) ---- */
+
+.yr__confetti {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* ---- Imagem para partilhar ---- */
+
+.yr__stamp {
+  display: none;
+}
+
+/* Na fotografia: sem botões (nem os do slide: Começar, Ver de novo…) nem barra de progresso, com a assinatura em baixo */
+.yr.is-capturing .yr__chrome,
+.yr.is-capturing .yr__progress,
+.yr.is-capturing .yr__nav,
+.yr.is-capturing .yr__hit,
+.yr.is-capturing .yr__morph,
+.yr.is-capturing .yr__actions-inline {
+  display: none !important;
+}
+
+.yr.is-capturing .yr__stamp {
+  display: block;
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1.6rem;
+  z-index: 5;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--yr-muted);
+}
+
+/* Iframe de captura: tudo já no estado final, sem animações */
+.yr.is-capture-mode *,
+.yr.is-capture-mode *::before,
+.yr.is-capture-mode *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Folha de partilha */
+.yr__share {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.yr__share[hidden] {
+  display: none;
+}
+
+.yr__share-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 12, 30, 0.55);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.yr__share-panel {
+  position: relative;
+  width: min(360px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border-radius: 1.6rem;
+  background: #fff;
+  color: #2b2233;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  transform: translateY(24px) scale(0.97);
+  opacity: 0;
+  transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.2s ease;
+}
+
+.yr__share.is-open .yr__share-backdrop { opacity: 1; }
+.yr__share.is-open .yr__share-panel { transform: none; opacity: 1; }
+
+.yr__share-preview {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 12rem;
+}
+
+.yr__share-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: min(58vh, 520px);
+  border-radius: 1rem;
+  box-shadow: 0 10px 28px rgba(40, 20, 60, 0.25);
+}
+
+.yr__share-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.95rem;
+  color: rgba(43, 34, 51, 0.7);
+}
+
+.yr__share-loading[hidden] { display: none; }
+
+.yr__share-spinner {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 3px solid rgba(43, 34, 51, 0.12);
+  border-top-color: #ff4f8b;
+  animation: yrShareSpin 0.8s linear infinite;
+}
+
+@keyframes yrShareSpin {
+  to { transform: rotate(360deg); }
+}
+
+.yr__share-error {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #c0264f;
+  text-align: center;
+}
+
+.yr__share-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.yr .yr__share-actions .yr__btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  text-decoration: none;
+}
+
+.yr .yr__share-actions .yr__btn[hidden] { display: none; }
+
+.yr .yr__share-actions .yr__btn--ghost {
+  background: #f3eef7;
+  color: #2b2233;
+  border: 0;
+}
+
+.yr__share-cancel {
+  border: 0;
+  background: none;
+  padding: 0.5rem;
+  font: inherit;
+  font-size: 0.95rem;
+  color: rgba(43, 34, 51, 0.65);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .yr__share { align-items: flex-end; padding: 0; }
+  .yr__share-panel {
+    width: 100%;
+    border-radius: 1.6rem 1.6rem 0 0;
+    padding-bottom: calc(1.1rem + env(safe-area-inset-bottom, 0px));
+  }
+  .yr__share-preview img { max-height: 52vh; }
+}
+
+/* Dois botões no fim (Ver de novo · Dashboard): sempre lado a lado, também no iPhone */
+.yr .yr__actions-inline {
+  flex-wrap: nowrap;
+}
+
+.yr .yr__actions-inline > .yr__btn:not(:only-child) {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  white-space: nowrap;
+  text-align: center;
 }

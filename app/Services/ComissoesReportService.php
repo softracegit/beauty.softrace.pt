@@ -169,10 +169,9 @@ class ComissoesReportService
             }
         }
 
-        $storeIds = $this->normalizeStoreIds($storeIds);
-
+        // Sem filtro de loja: cada técnica tem um só registo em agents (user_id único) e,
+        // se mudou de loja, as vendas da loja antiga continuam a usar as taxas dela.
         $agents = Agent::query()
-            ->whereIn('store_id', $storeIds)
             ->whereIn('user_id', array_keys($userIds))
             ->with(['commissionPeriods', 'retentionFeePeriods'])
             ->get([

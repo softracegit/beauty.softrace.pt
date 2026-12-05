@@ -61,9 +61,6 @@
 .yr--scrap .yr__progress-seg > span { background: var(--s-ink); }
 .yr--scrap .yr__nav { background: none; }
 
-.yr.yr--scrap .yr__template-switch { background: #fff; border: 1.5px solid var(--s-ink); }
-.yr.yr--scrap .yr__template-switch a { color: var(--s-ink); font-weight: 600; }
-.yr.yr--scrap .yr__template-switch a.is-active { background: var(--s-ink); color: #fff; }
 
 /* ---- Slides ---- */
 
@@ -343,7 +340,7 @@
 
 .yr--scrap .yr__fx-ring,
 .yr--scrap .yr__fx-dot,
-.yr--scrap .yr__fx-blob--c { display: none; }
+.yr--scrap .yr__fx-blob.yr__fx-blob--c { display: none; }
 
 .yr--scrap .yr__fx-blob {
   display: flex;
@@ -431,26 +428,7 @@
 @media (max-width: 640px) {
   /* Barra de progresso no topo (como nas stories); cabeçalho por baixo */
   .yr--scrap .yr__progress { top: 0.7rem; }
-  .yr--scrap .yr__chrome { padding-top: 1.45rem; align-items: flex-start; }
-  .yr--scrap .yr__brand { padding-top: 0.5rem; }
-
-  /* O rodapé não pode tapar o seletor de template */
-  .yr--scrap .yr__nav { justify-content: flex-end; pointer-events: none; }
-  .yr--scrap .yr__nav-btns { pointer-events: auto; }
-
-  .yr.yr--scrap .yr__template-switch {
-    position: fixed;
-    left: 1rem;
-    bottom: 1.85rem;
-    z-index: 6;
-    gap: 0.1rem;
-    max-width: calc(100vw - 9.2rem);
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-  }
-
-  .yr.yr--scrap .yr__template-switch a { font-size: 0.55rem; letter-spacing: 0; padding: 0.28rem 0.34rem; }
+  .yr--scrap .yr__chrome { padding-top: 1.45rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -138,6 +138,71 @@ class FinancialDashboardService
         ];
     }
 
+    /**
+     * Só a faturação do ano (receita, ano anterior, nº de faturas, ticket médio) — sem comissões,
+     * tops nem gráficos. Mesmas regras do build(); muito mais rápido (usado pelo Year Recap).
+     *
+     * @param  list<int>|null  $storeIds  várias lojas (total da marca); null = só $storeId
+     * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
+     */
+    public function yearRevenueSummary(int $storeId, int $year, ?array $storeIds = null): array
+    {
+        $ids = $storeIds !== null && $storeIds !== [] ? array_values($storeIds) : [$storeId];
+        $today = StoreBusinessTime::nowForStore($storeId)->startOfDay();
+        [$start, $end, $prevStart, $prevEnd] = $this->resolvePeriodBounds($year, self::MONTH_WHOLE_YEAR, $today, true);
+
+        $receita = $this->vendasReportService->sumVendasPagasPorMarcacao($start, $end, $ids);
+        $numFaturas = $this->vendasReportService->reportQuery([
+            'desde' => $start->toDateString(),
+            'ate' => $end->toDateString(),
+            'data_criterio' => VendasReportService::DATE_CRITERION_MARCACAO,
+            'store_ids' => $ids,
+        ])->count();
+
+        return [
+            'receita' => $receita,
+            'receita_anterior' => $this->vendasReportService->sumVendasPagasPorMarcacao($prevStart, $prevEnd, $ids),
+            'num_faturas' => $numFaturas,
+            'ticket_medio' => $numFaturas > 0 ? round($receita / $numFaturas, 2) : null,
+        ];
+    }
+
+    /**
+     * Receita atribuída e comissão por técnica numa loja, para qualquer intervalo de datas
+     * (data da marcação). Mesmas regras do relatório de comissões.
+     *
+     * @return Collection<int, object{user_id: int, nome: string, receita: float, comissao: float, taxa: ?string, num_faturas: int}>
+     */
+    public function teamForRange(int $storeId, Carbon $start, Carbon $end): Collection
+    {
+        $comissaoPorUserId = $this->comissoesReportService->comissaoPorUserId([
+            'desde' => $start->toDateString(),
+            'ate' => $end->toDateString(),
+            'store_ids' => [$storeId],
+        ]);
+
+        return $this->comissoesPorTecnica($storeId, $start, $end, $comissaoPorUserId);
+    }
+
+    /**
+     * Total de comissões (c/ IVA) de várias lojas num intervalo, como no rodapé do relatório.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{comissoes: float, historico: bool}
+     */
+    public function commissionTotalsForRange(array $storeIds, Carbon $start, Carbon $end): array
+    {
+        $filters = ['desde' => $start->toDateString(), 'ate' => $end->toDateString(), 'store_ids' => $storeIds];
+        $sales = $this->comissoesReportService->salesForReport($filters);
+        $lines = $this->comissoesReportService->linesCollection($sales, null, null, $storeIds);
+        $totais = $this->comissoesReportService->totaisRodape($lines, $filters);
+
+        return [
+            'comissoes' => round((float) $totais['total_comissao_com_iva'], 2),
+            'historico' => $this->comissoesReportService->footerUsesHistoricalOverride($filters),
+        ];
+    }
+
     private function receitaForPeriod(Carbon $start, Carbon $end): float
     {
         return $this->vendasReportService->sumVendasPagasPorMarcacao($start, $end);
@@ -187,6 +252,7 @@ class FinancialDashboardService
             'desde' => $start->toDateString(),
             'ate' => $end->toDateString(),
             'data_criterio' => VendasReportService::DATE_CRITERION_MARCACAO,
+            'store_ids' => [$storeId],
         ])
             ->where('store_id', $storeId)
             ->with(['items.calendarEventService.event', 'items.service', 'calendarEvent', 'client', 'settledEvents'])
@@ -306,8 +372,8 @@ class FinancialDashboardService
     private function comissoesPorTecnica(int $storeId, Carbon $start, Carbon $end, array $comissaoPorUserId): Collection
     {
         $attributed = $this->receitaAtribuidaPorTecnica($storeId, $start, $end)->keyBy('user_id');
+        // Sem filtro de loja: a técnica pode ter mudado de loja (agents.user_id é único).
         $agentRates = Agent::query()
-            ->where('store_id', $storeId)
             ->whereIn('user_id', array_unique(array_merge(
                 $attributed->keys()->all(),
                 array_keys($comissaoPorUserId),

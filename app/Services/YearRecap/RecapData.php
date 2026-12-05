@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\DB;
  *
  * "Marcação realizada" = marcação da agenda (sem tempo pessoal), não cancelada,
  * não anulada e sem falta, com início dentro do período.
+ *
+ * Âmbito pessoal (prestadora): conta as marcações dela em TODAS as lojas onde
+ * trabalhou no ano (ex.: esteve na loja 1 e agora está na loja 2), não só na loja atual.
  */
 final class RecapData
 {
@@ -36,6 +39,9 @@ final class RecapData
 
             return $this->eventsQuery($this->ctx->startUtc(), $this->ctx->endUtc())
                 ->select(['id', 'start_at', 'end_at', 'client_id', 'user_id', 'marcacao_source'])
+                // Mesma regra do CRM (CalendarEvent::resolvedMarcacaoSource): sem origem gravada,
+                // uma reserva do booking ligada à marcação conta como online.
+                ->selectRaw('EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) as has_booking')
                 ->orderBy('start_at')
                 ->get()
                 ->map(function (object $row) use ($tz): object {
@@ -53,10 +59,21 @@ final class RecapData
                         'minutes' => $minutes,
                         'client_id' => $row->client_id !== null ? (int) $row->client_id : null,
                         'user_id' => $row->user_id !== null ? (int) $row->user_id : null,
-                        'online' => $row->marcacao_source === 'online',
+                        'online' => self::isOnline($row->marcacao_source, (bool) $row->has_booking),
                     ];
                 });
         });
+    }
+
+    /** Origem online, como em CalendarEvent::resolvedMarcacaoSource(). */
+    public static function isOnline(?string $source, bool $hasBooking): bool
+    {
+        $normalized = CalendarEvent::normalizeMarcacaoSource($source);
+        if ($normalized !== null) {
+            return $normalized === \App\Support\ActivityLogMarcacaoOrigin::ONLINE;
+        }
+
+        return $hasBooking;
     }
 
     public function previousYearCount(): int
@@ -143,8 +160,8 @@ final class RecapData
             return [];
         }
 
+        // Um só registo de agenda por utilizador (agents.user_id é único), em qualquer loja.
         $agentNames = DB::table('agents')
-            ->where('store_id', $this->ctx->storeId)
             ->whereIn('user_id', $ids)
             ->pluck('name', 'user_id');
         $userNames = DB::table('users')->whereIn('id', $ids)->pluck('name', 'id');
@@ -167,11 +184,15 @@ final class RecapData
             ->all());
     }
 
-    /** KPIs financeiros do ano (mesmas regras do dashboard financeiro). */
-    public function financial(): array
+    /**
+     * Faturação do ano das lojas do contexto (mesmas regras do dashboard financeiro, só os números precisos).
+     *
+     * @return array{receita: float, receita_anterior: float, num_faturas: int, ticket_medio: ?float}
+     */
+    public function revenue(): array
     {
-        return $this->remember('financial', fn (): array => app(FinancialDashboardService::class)
-            ->build($this->ctx->storeId, $this->ctx->year, FinancialDashboardService::MONTH_WHOLE_YEAR));
+        return $this->remember('revenue', fn (): array => app(FinancialDashboardService::class)
+            ->yearRevenueSummary($this->ctx->storeId, $this->ctx->year, $this->ctx->storeIds));
     }
 
     /**
@@ -182,7 +203,7 @@ final class RecapData
     public function paymentsByMethod(): Collection
     {
         return $this->remember('paymentsByMethod', fn (): Collection => DB::table('sales')
-            ->where('store_id', $this->ctx->storeId)
+            ->whereIn('store_id', $this->ctx->storeIds)
             ->where('status', Sale::STATUS_PAGO)
             ->whereDate('data_emissao', '>=', $this->ctx->start->toDateString())
             ->whereDate('data_emissao', '<=', $this->ctx->end->toDateString())
@@ -201,7 +222,7 @@ final class RecapData
     public function smsByType(): Collection
     {
         return $this->remember('smsByType', fn (): Collection => DB::table('sms_messages')
-            ->where('store_id', $this->ctx->storeId)
+            ->whereIn('store_id', $this->ctx->storeIds)
             ->whereBetween('sent_at', [$this->fmt($this->ctx->startUtc()), $this->fmt($this->ctx->endUtc())])
             ->groupBy('type')
             ->selectRaw('type, count(*) as qtd')
@@ -250,8 +271,13 @@ final class RecapData
 
     private function applyEventFilters(Builder $query, ?Carbon $fromUtc, ?Carbon $toUtc): void
     {
+        // Âmbito pessoal: todas as lojas da prestadora (filtra só por ela, mais abaixo).
+        // Âmbito loja/marca: as lojas do contexto (admin = todas as lojas da marca).
+        if (! $this->ctx->isPersonal()) {
+            $query->whereIn('calendar_events.store_id', $this->ctx->storeIds);
+        }
+
         $query
-            ->where('calendar_events.store_id', $this->ctx->storeId)
             ->where('calendar_events.event_type', CalendarEvent::TYPE_MARCACAO)
             ->whereNull('calendar_events.personal_time_type_id')
             ->whereNotIn('calendar_events.status', [

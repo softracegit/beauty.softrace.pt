@@ -232,16 +232,22 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     });
 
     Route::get('/dashboard', [DashboardController::class, 'resumo'])->name('dashboard');
+    Route::post('/dashboard/resumo/periodo', [DashboardController::class, 'resumoPeriodo'])->name('dashboard.resumo.periodo');
     Route::get('/dashboard/marcacoes', [DashboardController::class, 'marcacoes'])->name('dashboard.marcacoes');
+    Route::get('/dashboard/detalhe/marcacoes', [DashboardController::class, 'detalheMarcacoes'])->name('dashboard.detalhe.marcacoes');
     Route::get('/dashboard/ocupacao', [DashboardController::class, 'ocupacao'])->name('dashboard.ocupacao');
     Route::get('/dashboard/financeiro', [DashboardController::class, 'financeiro'])->name('dashboard.financeiro');
+    Route::get('/dashboard/financeiro/equipa', [DashboardController::class, 'financeiroEquipa'])->name('dashboard.financeiro.equipa');
     Route::get('/dashboard/clientes', [DashboardController::class, 'clientes'])->name('dashboard.clientes');
+    Route::get('/dashboard/clientes/recuperar', [DashboardController::class, 'clientesRecuperar'])->name('dashboard.clientes.recuperar');
+    Route::post('/dashboard/clientes/{client}/contacto', [DashboardController::class, 'clientesContacto'])->name('dashboard.clientes.contacto');
     Route::get('/dashboard/equipa', [DashboardController::class, 'equipa'])->name('dashboard.equipa');
     Route::get('/dashboard/imoveis', [DashboardController::class, 'imoveis'])->name('dashboard.imoveis');
     Route::get('/dashboard/negocios', [DashboardController::class, 'negocios'])->name('dashboard.negocios');
 
     // Year Recap (dados reais por perfil; ?demo=1 para os dados de demonstração)
     Route::get('/year-recap', [YearRecapController::class, 'show'])->name('year-recap.show');
+    Route::post('/year-recap/aviso-visto', [YearRecapController::class, 'seen'])->name('year-recap.seen');
 
     Route::get('/activity', [ActivityLogController::class, 'index'])->name('activity.index');
     Route::get('/activity/navegacao', [ActivityLogController::class, 'navigation'])->name('activity.navigation');
@@ -360,6 +366,8 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
 
     // Agenda (Calendário)
     Route::get('agenda', [CalendarController::class, 'index'])->name('agenda.index');
+    // Agenda v2 (protótipo mobile — offcanvas em bottom sheet). Mesmos endpoints da agenda.
+    Route::get('agenda2', [CalendarController::class, 'indexV2'])->name('agenda.v2');
     Route::get('agenda/resources', [CalendarController::class, 'resources'])->name('agenda.resources');
     Route::get('agenda/members/{user}/services', [CalendarController::class, 'memberServices'])->name('agenda.members.services');
     Route::get('agenda/clients', [CalendarController::class, 'clients'])->name('agenda.clients');

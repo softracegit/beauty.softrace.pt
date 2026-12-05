@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\CrmSetting;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CashRegisterService;
+use App\Support\CrmPrivacyLock;
 use App\Support\CurrentStore;
 use App\Support\StoreContextPreference;
 use Closure;
@@ -15,6 +17,18 @@ use Symfony\Component\HttpFoundation\Response;
 class SetCurrentStore
 {
     public const SESSION_KEY = 'current_store_id';
+
+    /**
+     * Loja do registo resolvido no route binding quando é de outra loja acessível ({@see \App\Models\Concerns\BelongsToStore}).
+     * O pedido corre nessa loja; a sessão e o cookie só mudam nas páginas de {@see self::PERSIST_BINDING_STORE_ROUTES}.
+     */
+    public const BINDING_STORE_ATTR = 'binding_store_id';
+
+    /** Páginas completas em que faz sentido ficar na loja da marcação (os pedidos seguintes já não têm o binding). */
+    private const PERSIST_BINDING_STORE_ROUTES = [
+        'agenda.checkout',
+        'agenda.deposit.show',
+    ];
 
     public function __construct(
         private readonly CurrentStore $currentStore,
@@ -38,6 +52,16 @@ class SetCurrentStore
         }
         if ($homeStore === null || $accessibleIds === []) {
             abort(503, 'A sua conta não está associada a uma loja. Contacte o administrador.');
+        }
+
+        // Posto bloqueado: fica na loja onde foi bloqueado. Ignora ?loja= e o cookie, senão bastava abrir um link
+        // de outra loja (sem bloqueio ligado) para sair do modo posto.
+        if ($request->hasSession() && $request->session()->get(CrmPrivacyLock::SESSION_LOCKED_KEY)) {
+            $lockedId = $request->session()->get(self::SESSION_KEY);
+            $lockedId = is_numeric($lockedId) ? (int) $lockedId : null;
+            if ($lockedId !== null && in_array($lockedId, $accessibleIds, true) && CrmSetting::privacyLockEnabled($lockedId)) {
+                return $accessible->firstWhere('id', $lockedId) ?? $homeStore;
+            }
         }
 
         $fromQuery = StoreContextPreference::parseStoreIdParam(
@@ -75,6 +99,18 @@ class SetCurrentStore
 
         $resolved = self::resolveActiveStore($user, $request);
 
+        $bindingStoreId = $request->attributes->get(self::BINDING_STORE_ATTR);
+        if (is_int($bindingStoreId) && $bindingStoreId !== (int) $resolved->id) {
+            $bindingStore = $user->accessibleStores()->firstWhere('id', $bindingStoreId);
+            if ($bindingStore !== null) {
+                $routeName = (string) ($request->route()?->getName() ?? '');
+                if (! in_array($routeName, self::PERSIST_BINDING_STORE_ROUTES, true)) {
+                    return $this->continueInStore($request, $next, $user, $bindingStore);
+                }
+                $resolved = $bindingStore;
+            }
+        }
+
         $sessionId = $request->session()->get(self::SESSION_KEY);
         $sessionId = is_numeric($sessionId) ? (int) $sessionId : null;
 
@@ -95,6 +131,16 @@ class SetCurrentStore
             }
         }
 
+        return $this->continueInStore($request, $next, $user, $resolved);
+    }
+
+    /**
+     * Regista a loja do pedido e partilha o contexto com as views.
+     *
+     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     */
+    private function continueInStore(Request $request, Closure $next, User $user, Store $resolved): Response
+    {
         $this->currentStore->set($resolved);
 
         $user->loadMissing(['agent.store']);

@@ -4,13 +4,14 @@
 
 @section('css')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap.css') }}?v={{ filemtime(public_path('template/css/year-recap.css')) }}">
-<link rel="stylesheet" href="{{ asset('template/css/year-recap-aurora.css') }}?v={{ filemtime(public_path('template/css/year-recap-aurora.css')) }}">
-<link rel="stylesheet" href="{{ asset('template/css/year-recap-lava.css') }}?v={{ filemtime(public_path('template/css/year-recap-lava.css')) }}">
 @if(($recap['template'] ?? '') === 'scrap')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap-scrap.css') }}?v={{ filemtime(public_path('template/css/year-recap-scrap.css')) }}">
 @endif
 @if(($recap['template'] ?? '') === 'gloss')
 <link rel="stylesheet" href="{{ asset('template/css/year-recap-gloss.css') }}?v={{ filemtime(public_path('template/css/year-recap-gloss.css')) }}">
+@endif
+@if(($recap['template'] ?? '') === 'bombom')
+<link rel="stylesheet" href="{{ asset('template/css/year-recap-bombom.css') }}?v={{ filemtime(public_path('template/css/year-recap-bombom.css')) }}">
 @endif
 @endsection
 
@@ -18,7 +19,7 @@
 @php
   $slides = $recap['slides'] ?? [];
   $total = count($slides);
-  $template = $recap['template'] ?? 'nocturne';
+  $template = $recap['template'] ?? 'bombom';
   $firstTheme = $slides[0]['theme'] ?? 'cover';
   // Logo da marca na capa
   $logoPath = 'booking-assets/img/logo-fada.png';
@@ -29,7 +30,6 @@
   class="yr yr--{{ $template }}"
   id="yearRecap"
   data-fx="{{ $firstTheme }}"
-  @if($template === 'lava') data-bg="lilac" @endif
   @if($template === 'gloss') data-bg="cherry" @endif
   role="region"
   aria-label="Year Recap {{ $recap['year'] }}"
@@ -52,23 +52,12 @@
       @if(!empty($recap['is_demo']))
         <span class="yr__demo-badge">Pré-visualização</span>
       @endif
-      <nav class="yr__template-switch" aria-label="Template">
-        <a href="{{ route('year-recap.show', ['template' => 'nocturne']) }}" class="{{ $template === 'nocturne' ? 'is-active' : '' }}">Nocturne</a>
-        <a href="{{ route('year-recap.show', ['template' => 'aurora']) }}" class="{{ $template === 'aurora' ? 'is-active' : '' }}">Aurora</a>
-        <a href="{{ route('year-recap.show', ['template' => 'lava']) }}" class="{{ $template === 'lava' ? 'is-active' : '' }}">Lava</a>
-        <a href="{{ route('year-recap.show', ['template' => 'gloss']) }}" class="{{ $template === 'gloss' ? 'is-active' : '' }}">Gloss</a>
-        <a href="{{ route('year-recap.show', ['template' => 'scrap']) }}" class="{{ $template === 'scrap' ? 'is-active' : '' }}">Scrap</a>
-      </nav>
     </div>
-    <div class="yr__chrome-actions">
-      <button type="button" class="yr__icon-btn" data-yr-pause aria-label="Pausar" title="Pausar">
-        <i class="ph-duotone ph-pause" data-yr-pause-icon aria-hidden="true"></i>
-      </button>
-      <a class="yr__close" href="{{ route('dashboard') }}" title="Sair">
-        <i class="ph-duotone ph-x" aria-hidden="true"></i>
-        Sair
-      </a>
-    </div>
+    {{-- Sair no canto superior direito, alinhado com o título (abaixo da barra de progresso) --}}
+    <a class="yr__close" href="{{ route('dashboard') }}" title="Sair">
+      <i class="ph-duotone ph-x" aria-hidden="true"></i>
+      Sair
+    </a>
   </div>
 
   <div class="yr__morph" aria-hidden="true">
@@ -145,7 +134,7 @@
                 {{ $slide['cta'] ?? 'Ver de novo' }}
               </button>
               <a class="yr__btn yr__btn--ghost" href="{{ route('dashboard') }}">
-                {{ $slide['exit'] ?? 'Voltar ao dashboard' }}
+                {{ $slide['exit'] ?? 'Dashboard' }}
               </a>
             </div>
 
@@ -215,7 +204,15 @@
   </div>
 
   <div class="yr__nav">
-    <div class="yr__nav-hint">← → laterais · Espaço pausa · Esc sair</div>
+    {{-- Pausa no canto inferior esquerdo (em cima tapava a barra de progresso) --}}
+    <div class="yr__chrome-actions">
+      <button type="button" class="yr__icon-btn" data-yr-pause aria-label="Pausar" title="Pausar">
+        <i class="ph-duotone ph-pause" data-yr-pause-icon aria-hidden="true"></i>
+      </button>
+      <button type="button" class="yr__icon-btn" data-yr-share aria-label="Partilhar este slide" title="Partilhar este slide">
+        <i class="ph-duotone ph-export" aria-hidden="true"></i>
+      </button>
+    </div>
     <div class="yr__nav-btns">
       <button type="button" class="yr__nav-btn" data-yr-prev aria-label="Anterior" disabled>
         <i class="ph-duotone ph-arrow-left" aria-hidden="true"></i>
@@ -225,6 +222,33 @@
       </button>
     </div>
   </div>
+
+  {{-- Assinatura que só aparece na imagem partilhada --}}
+  <div class="yr__stamp" aria-hidden="true">Year Recap {{ $recap['year'] }} · {{ $recap['store_name'] }}</div>
+
+  {{-- Partilhar o slide: pré-visualização da imagem + Partilhar / Guardar --}}
+  <div class="yr__share" data-yr-share-sheet hidden>
+    <div class="yr__share-backdrop" data-yr-share-close></div>
+    <div class="yr__share-panel" role="dialog" aria-modal="true" aria-label="Partilhar este slide">
+      <div class="yr__share-preview">
+        <div class="yr__share-loading" data-yr-share-loading>
+          <span class="yr__share-spinner" aria-hidden="true"></span>
+          A criar a imagem…
+        </div>
+        <img alt="Imagem do slide para partilhar" data-yr-share-img hidden>
+      </div>
+      <p class="yr__share-error" data-yr-share-error hidden>Não foi possível criar a imagem. Tenta outra vez.</p>
+      <div class="yr__share-actions">
+        <button type="button" class="yr__btn yr__btn--primary" data-yr-share-native hidden>
+          <i class="ph-duotone ph-share-network" aria-hidden="true"></i> Partilhar
+        </button>
+        <a class="yr__btn yr__btn--ghost" data-yr-share-download hidden download>
+          <i class="ph-duotone ph-download-simple" aria-hidden="true"></i> Guardar imagem
+        </a>
+        <button type="button" class="yr__share-cancel" data-yr-share-close>Fechar</button>
+      </div>
+    </div>
+  </div>
 </div>
 @endsection
 
@@ -232,5 +256,10 @@
 @if(($recap['template'] ?? '') === 'gloss')
 <script src="{{ asset('template/js/year-recap-gloss.js') }}?v={{ filemtime(public_path('template/js/year-recap-gloss.js')) }}"></script>
 @endif
+@if(($recap['template'] ?? '') === 'bombom')
+<script src="{{ asset('template/js/year-recap-bombom.js') }}?v={{ filemtime(public_path('template/js/year-recap-bombom.js')) }}"></script>
+@endif
 <script src="{{ asset('template/js/year-recap.js') }}?v={{ filemtime(public_path('template/js/year-recap.js')) }}"></script>
+<script src="{{ asset('template/vendor/modern-screenshot/modern-screenshot.min.js') }}?v={{ filemtime(public_path('template/vendor/modern-screenshot/modern-screenshot.min.js')) }}" defer></script>
+<script src="{{ asset('template/js/year-recap-share.js') }}?v={{ filemtime(public_path('template/js/year-recap-share.js')) }}" defer></script>
 @endsection

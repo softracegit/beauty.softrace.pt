@@ -13,6 +13,15 @@
 
 return [
 
+    // Ano anunciado no aviso "novidade" (aparece uma vez a cada utilizador) e no ícone do menu.
+    // 0 desliga o aviso e esconde o ícone (o endereço /year-recap continua a abrir, para testes).
+    'announce_year' => (int) env('YEAR_RECAP_ANNOUNCE_YEAR', 2026),
+
+    // Os canais (agenda vs booking online) só contam a partir desta data: antes, as marcações
+    // vieram importadas do Zappy sem origem (o CRM arrancou a 12 de julho; agosto por segurança).
+    // Em anos seguintes já não tem efeito.
+    'canais_desde' => env('YEAR_RECAP_CANAIS_DESDE', '2026-08-01'),
+
     // Minutos em cache para o ano corrente. Anos fechados ficam 30 dias.
     'cache_minutes' => (int) env('YEAR_RECAP_CACHE_MINUTES', 60),
 
@@ -59,13 +68,12 @@ return [
             'horas',
             'recordes',
             'horario',
-            'faturacao_pessoal',
         ],
     ],
 
     // Destaques do último slide (os primeiros 4 disponíveis, por esta ordem).
     'finale_priority' => [
-        'marcacoes', 'clientes', 'unhas', 'horas', 'retorno', 'faturacao', 'faturacao_pessoal', 'marcadas_por_mim',
+        'marcacoes', 'clientes', 'unhas', 'horas', 'retorno', 'faturacao', 'marcadas_por_mim',
     ],
 
 ];

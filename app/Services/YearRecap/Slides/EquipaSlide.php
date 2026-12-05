@@ -6,7 +6,7 @@ use App\Services\YearRecap\RecapContext;
 use App\Services\YearRecap\RecapData;
 use App\Services\YearRecap\RecapFormat as F;
 
-/** Técnica com mais horas de serviço (só no âmbito loja). */
+/** Técnica com mais horas de serviço (âmbito loja/marca). */
 class EquipaSlide implements RecapSlide
 {
     public function key(): string

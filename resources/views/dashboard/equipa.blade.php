@@ -2,8 +2,8 @@
 @section('title', 'Dashboard - Equipa | Beauty CRM')
 
 @section('css')
+@include('dashboard.partials.dm-styles')
 <style>
-    .dash-equipa-panel[hidden] { display: none !important; }
     .dash-equipa-card {
         border-top: 3px solid var(--equipa-accent, #6c757d);
         height: 100%;
@@ -85,6 +85,9 @@
         align-items: center;
         gap: 0.4rem;
     }
+    .dash-equipa-dd[data-dd-url] { border-radius: 8px; transition: background-color .15s ease; }
+    .dash-equipa-dd[data-dd-url]:hover, .dash-equipa-dd[data-dd-url]:focus-visible { background: var(--background-color, #f5f6f8); }
+    .dash-equipa-dd[data-dd-url] .dash-equipa-marcacoes, .dash-equipa-dd[data-dd-url] strong { text-decoration: underline; text-decoration-color: rgba(0, 0, 0, .2); text-underline-offset: 3px; }
     .dash-equipa-status-item strong {
         font-variant-numeric: tabular-nums;
     }
@@ -147,96 +150,60 @@
         text-align: right;
         padding-right: 0.35rem;
     }
-#equipaPeriodTabs {
-    border-bottom: 1px solid var(--border-color);
-}
-#equipaPeriodTabs .nav-link {
-    position: relative;
-    border: none !important;
-    margin-bottom: 0;
-    padding-bottom: calc(0.625rem + 4px);
-    font-weight: 500;
-    background: transparent !important;
-}
-#equipaPeriodTabs .nav-link::after {
-    content: '';
-    position: absolute;
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: -1px;
-    height: 0;
-    background: var(--accent-color);
-    border-radius: 3px 3px 0 0;
-    transition: height 0.15s ease, opacity 0.15s ease;
-    z-index: 2;
-}
-#equipaPeriodTabs .nav-link:hover::after,
-#equipaPeriodTabs .nav-link:focus::after {
-    height: 2px;
-    opacity: 0.45;
-}
-#equipaPeriodTabs .nav-link.active {
-    color: var(--accent-color);
-    font-weight: 600;
-}
-#equipaPeriodTabs .nav-link.active::after {
-    height: 4px;
-    opacity: 1;
-}
 </style>
 @endsection
 
 @section('content')
 
-@php
-    $periodKeys = $periodKeys ?? ['ontem', 'hoje', 'amanha', 'semana', 'mes'];
-    $periodLabels = $periodLabels ?? [
-        'ontem' => 'Ontem',
-        'hoje' => 'Hoje',
-        'amanha' => 'Amanhã',
-        'semana' => 'Semana',
-        'mes' => 'Mês',
-    ];
-    $cardsByPeriod = $cardsByPeriod ?? [];
-@endphp
+@include('dashboard.partials.period-filter', [
+    'title' => 'Equipa',
+    'action' => route('dashboard.equipa'),
+    'formId' => 'dash-equipa-filters',
+])
 
-<div class="dash-welcome mb-4">
-    <div class="dash-welcome-header-row">
-        <div class="dash-welcome-content flex-grow-1 min-w-0">
-            <h2 class="dash-welcome-title mb-0">Equipa</h2>
+{{-- Totais da equipa no período --}}
+@php
+    // Números clicáveis → lista no offcanvas (métricas equipa_*: mesma conta destes cartões). $tecnica: user_id ou null = equipa.
+    $eqDd = fn (string $metric, string $title, $tecnica, int $n): string => $n > 0
+        ? ' role="button" tabindex="0" '.\App\Services\Dashboard\DashboardDrilldownService::attrs($metric, $period['start'], $period['end'], $title.' · '.$period['label'], ['tecnica' => $tecnica])
+        : '';
+@endphp
+<div class="dm-kpis">
+    <div class="dash-kpi"{!! $eqDd('equipa_marcacoes', 'Marcações da equipa', null, (int) $totais['marcacoes']) !!}>
+        <div class="dash-kpi-icon primary"><i class="ph-duotone ph-calendar-check"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ number_format($totais['marcacoes'], 0, ',', ' ') }}</div>
+            <div class="dash-kpi-label">Marcações</div>
+            <div class="dm-kpi-sub">{{ number_format($totais['concluidas'], 0, ',', ' ') }} concluídas · {{ $period['label'] }}</div>
         </div>
-        <div class="dash-welcome-actions d-flex align-items-center gap-2 flex-wrap">
-            @include('partials.store-context-filter', [
-                'selected' => $dashStoreSelected ?? \App\Support\StoreContextPreference::SCOPE_ALL,
-                'allowAll' => true,
-                'allLabel' => 'Todas as lojas',
-                'inputId' => 'dash_equipa_store_filter',
-            ])
-            <a href="{{ route('equipa.index') }}" class="btn btn-primary btn-sm dash-welcome-filter-btn text-nowrap">
-                <i class="ph ph-users"></i><span class="dash-welcome-filter-btn-label">Ver equipa</span>
-            </a>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon success"><i class="ph-duotone ph-chart-pie-slice"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['preenchimento'] !== null ? $totais['preenchimento'].'%' : '—' }}</div>
+            <div class="dash-kpi-label">Preenchimento</div>
+            <div class="dm-kpi-sub">{{ $totais['horas_marcacao'] }} de {{ $totais['horas_capacidade'] }}</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon info"><i class="ph-duotone ph-hourglass-medium"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['horas_vagas'] }}</div>
+            <div class="dash-kpi-label">Horas vagas</div>
+            <div class="dm-kpi-sub">por preencher na agenda</div>
+        </div>
+    </div>
+    <div class="dash-kpi">
+        <div class="dash-kpi-icon warning"><i class="ph-duotone ph-coffee"></i></div>
+        <div class="dash-kpi-body">
+            <div class="dash-kpi-value">{{ $totais['horas_pessoal'] }}</div>
+            <div class="dash-kpi-label">Tempo pessoal</div>
+            <div class="dm-kpi-sub">{{ count($cards) }} {{ count($cards) === 1 ? 'técnica ativa' : 'técnicas ativas' }}</div>
         </div>
     </div>
 </div>
 
-<ul class="nav nav-tabs nav-tabs-bordered mb-4" id="equipaPeriodTabs" role="tablist">
-    @foreach ($periodKeys as $periodKey)
-        <li class="nav-item" role="presentation">
-            <button
-                type="button"
-                class="nav-link {{ $periodKey === 'hoje' ? 'active' : '' }}"
-                id="equipa-tab-{{ $periodKey }}"
-                data-equipa-period="{{ $periodKey }}"
-                role="tab"
-                aria-selected="{{ $periodKey === 'hoje' ? 'true' : 'false' }}"
-            >{{ $periodLabels[$periodKey] ?? $periodKey }}</button>
-        </li>
-    @endforeach
-</ul>
-
-@foreach ($periodKeys as $periodKey)
-    @php $cards = $cardsByPeriod[$periodKey] ?? []; @endphp
-    <div class="dash-equipa-panel" data-equipa-panel="{{ $periodKey }}" @if($periodKey !== 'hoje') hidden @endif>
+<div>
         @if (count($cards) === 0)
             <div class="card">
                 <div class="card-body text-muted">Não há técnicas activas nesta loja.</div>
@@ -255,7 +222,7 @@
                                     </div>
                                 </div>
 
-                                <div class="mb-3">
+                                <div class="mb-3 dash-equipa-dd"{!! $eqDd('equipa_marcacoes', 'Marcações de '.$card['name'], $card['user_id'], (int) $card['marcacoes']) !!}>
                                     <div class="dash-equipa-marcacoes">{{ $card['marcacoes'] }}</div>
                                     <div class="dash-equipa-marcacoes-label">Marcações</div>
                                 </div>
@@ -333,11 +300,11 @@
                                 </div>
 
                                 <div class="dash-equipa-status">
-                                    <div class="dash-equipa-status-item">
+                                    <div class="dash-equipa-status-item dash-equipa-dd"{!! $eqDd('equipa_concluidas', 'Concluídas de '.$card['name'], $card['user_id'], (int) $card['concluidas']) !!}>
                                         <span class="dash-equipa-dot dash-equipa-dot--concluidas"></span>
                                         <span><strong>{{ $card['concluidas'] }}</strong> concluídas</span>
                                     </div>
-                                    <div class="dash-equipa-status-item">
+                                    <div class="dash-equipa-status-item dash-equipa-dd"{!! $eqDd('equipa_por_concluir', 'Por concluir de '.$card['name'], $card['user_id'], (int) $card['por_concluir']) !!}>
                                         <span class="dash-equipa-dot dash-equipa-dot--por-concluir"></span>
                                         <span><strong>{{ $card['por_concluir'] }}</strong> por concluir</span>
                                     </div>
@@ -348,32 +315,195 @@
                 @endforeach
             </div>
         @endif
+</div>
+
+{{-- Receita por hora e rebooking por técnica (EquipaProdutividadeService) --}}
+@php
+    $pd = $produtividade;
+    $pdEur = fn ($v, int $dec = 0) => number_format((float) $v, $dec, ',', ' ').' €';
+    $pdHoras = function (int $min): string {
+        $h = intdiv($min, 60);
+        $m = $min % 60;
+
+        return $m > 0 ? $h.'h'.str_pad((string) $m, 2, '0', STR_PAD_LEFT) : $h.'h';
+    };
+    $pdMaxHora = max(1, ...array_values(array_map(fn ($r) => (float) ($r['receita_hora'] ?? 0), $pd['rows'] ?: [['receita_hora' => 0]])));
+    $pdTone = fn (?int $t) => $t === null ? '' : ($t >= 50 ? 'good' : ($t >= 30 ? 'mid' : 'low'));
+    // Célula clicável → offcanvas com a lista (DashboardDrilldownService). $tecnica: user_id, 0 = sem técnica, null = todas.
+    $ddCell = function (int $n, string $metric, string $title, $tecnica, string $tag = 'td', string $class = 'text-end', ?string $shown = null) use ($period): string {
+        $label = e($shown ?? (string) $n);
+        if ($n <= 0) {
+            return '<'.$tag.' class="'.$class.'">'.$label.'</'.$tag.'>';
+        }
+        $attrs = \App\Services\Dashboard\DashboardDrilldownService::attrs($metric, $period['start'], $period['end'], $title.' · '.$period['label'], ['tecnica' => $tecnica]);
+
+        return '<'.$tag.' class="'.$class.' dd-cell" role="button" tabindex="0" '.$attrs.'><span class="dd-cell-num">'.$label.'</span></'.$tag.'>';
+    };
+@endphp
+<div class="card mt-4 mb-4">
+    <div class="card-header">
+        <div>
+            <h5 class="card-title mb-0">Receita por hora e rebooking</h5>
+            <div class="small text-muted">Por técnica · {{ $period['label'] }}</div>
+        </div>
     </div>
-@endforeach
+    <div class="card-body p-0">
+        @if (count($pd['rows']) === 0)
+            <div class="dm-empty m-3">Sem marcações neste período.</div>
+        @else
+            <div class="table-responsive">
+                <table class="table dash-table dm-table mb-0 er-table">
+                    <thead>
+                        <tr>
+                            <th>Técnica</th>
+                            <th class="text-end">Faturado</th>
+                            <th class="text-end">Horas pagas</th>
+                            <th class="er-rate-col">Receita por hora</th>
+                            <th class="text-end">Visitas</th>
+                            <th class="er-rate-col" title="Clientes que saíram com a próxima marcação já feita">Rebooking</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($pd['rows'] as $r)
+                            <tr>
+                                <td class="fw-medium">{{ $r['nome'] }}</td>
+                                <td class="text-end">{{ $pdEur($r['receita']) }}</td>
+                                <td class="text-end">{{ $pdHoras($r['minutos']) }}</td>
+                                <td class="er-rate-col">
+                                    @if ($r['receita_hora'] !== null)
+                                        <div class="er-rate">
+                                            <div class="er-bar"><span style="width: {{ max(2, round($r['receita_hora'] / $pdMaxHora * 100)) }}%"></span></div>
+                                            <strong>{{ $pdEur($r['receita_hora']) }}</strong>
+                                        </div>
+                                    @else
+                                        <span class="text-muted small">—</span>
+                                    @endif
+                                </td>
+                                {!! $ddCell((int) $r['visitas'], 'rebooking_visitas', 'Visitas de '.$r['nome'], $r['user_id'] ?? 0, 'td', 'text-end', $r['visitas'] ? null : '—') !!}
+                                <td class="er-rate-col">
+                                    @if ($r['taxa_rebooking'] !== null)
+                                        <div class="er-rate er-rate--{{ $pdTone($r['taxa_rebooking']) }}">
+                                            <div class="er-bar"><span style="width: {{ max(2, $r['taxa_rebooking']) }}%"></span></div>
+                                            <strong class="er-rate-n">{{ $r['rebooked'] }} <span>({{ $r['taxa_rebooking'] }}%)</span></strong>
+                                        </div>
+                                    @else
+                                        <span class="text-muted small">—</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    @if (count($pd['rows']) > 1)
+                        @php $t = $pd['total']; @endphp
+                        <tfoot>
+                            <tr>
+                                <th>Total</th>
+                                <th class="text-end">{{ $pdEur($t['receita']) }}</th>
+                                <th class="text-end">{{ $pdHoras($t['minutos']) }}</th>
+                                <th class="er-rate-col">{{ $t['receita_hora'] !== null ? $pdEur($t['receita_hora']) : '—' }}</th>
+                                {!! $ddCell((int) $t['visitas'], 'rebooking_visitas', 'Visitas da equipa', null, 'th', 'text-end', $t['visitas'] ? null : '—') !!}
+                                <th class="er-rate-col">{{ $t['taxa_rebooking'] !== null ? $t['rebooked'].' ('.$t['taxa_rebooking'].'%)' : '—' }}</th>
+                            </tr>
+                        </tfoot>
+                    @endif
+                </table>
+            </div>
+            <div class="small text-muted px-3 py-2">
+                Receita por hora = faturado das marcações pagas ÷ horas dessas marcações.
+                Rebooking = visitas em que a cliente saiu com a próxima marcação já feita (criada até ao fim do dia).
+                @if ($pd['rebooking_sem_dados'])
+                    O rebooking só se calcula a partir de {{ $pd['rebooking_desde']?->format('d/m/Y') ?? '01/08/2026' }} (antes, as marcações foram importadas).
+                @elseif ($pd['rebooking_desde'])
+                    Rebooking contado desde {{ $pd['rebooking_desde']->format('d/m/Y') }} (antes, as marcações foram importadas).
+                @endif
+            </div>
+        @endif
+    </div>
+</div>
 
-@endsection
+{{-- Retorno dos clientes novos por técnica (EquipaRetornoService) --}}
+@php
+    $rt = $retorno;
+    $rtDias = \App\Services\Dashboard\EquipaRetornoService::RETURN_DAYS;
+    $rtTone = fn (?int $t) => $t === null ? '' : ($t >= 60 ? 'good' : ($t >= 40 ? 'mid' : 'low'));
+@endphp
+<div class="card mb-4">
+    <div class="card-header">
+        <div>
+            <h5 class="card-title mb-0">Retorno dos clientes novos</h5>
+            <div class="small text-muted">Clientes com a 1.ª visita no período ({{ $period['label'] }}), pela técnica dessa visita · voltaram nos {{ $rtDias }} dias seguintes</div>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        @if (count($rt['rows']) === 0)
+            <div class="dm-empty m-3">Sem clientes novos neste período.</div>
+        @else
+            <div class="table-responsive">
+                <table class="table dash-table dm-table mb-0 er-table">
+                    <thead>
+                        <tr>
+                            <th>Técnica</th>
+                            <th class="text-end">Novos</th>
+                            <th class="text-end">Voltaram</th>
+                            <th class="er-rate-col">Taxa de retorno</th>
+                            <th class="text-end">Com a mesma técnica</th>
+                            <th class="text-end" title="Ainda dentro dos {{ $rtDias }} dias e sem voltar: não entram na taxa">A aguardar</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($rt['rows'] as $r)
+                            <tr>
+                                <td class="fw-medium">{{ $r['nome'] }}</td>
+                                {!! $ddCell((int) $r['novas'], 'retorno_novos', 'Clientes novos de '.$r['nome'], $r['user_id'] ?? 0) !!}
+                                {!! $ddCell((int) $r['voltaram'], 'retorno_voltaram', 'Voltaram · '.$r['nome'], $r['user_id'] ?? 0) !!}
+                                <td class="er-rate-col">
+                                    @if ($r['taxa'] !== null)
+                                        <div class="er-rate er-rate--{{ $rtTone($r['taxa']) }}">
+                                            <div class="er-bar"><span style="width: {{ max(2, $r['taxa']) }}%"></span></div>
+                                            <strong>{{ $r['taxa'] }}%</strong>
+                                        </div>
+                                    @else
+                                        <span class="text-muted small">ainda sem dados</span>
+                                    @endif
+                                </td>
+                                <td class="text-end">{{ $r['pct_mesma'] !== null ? $r['pct_mesma'].'%' : '—' }}</td>
+                                {!! $ddCell((int) $r['aguardar'], 'retorno_aguardar', 'A aguardar · '.$r['nome'], $r['user_id'] ?? 0, 'td', 'text-end text-muted', $r['aguardar'] ? null : '—') !!}
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    @if (count($rt['rows']) > 1)
+                        @php $t = $rt['total']; @endphp
+                        <tfoot>
+                            <tr>
+                                <th>Total</th>
+                                {!! $ddCell((int) $t['novas'], 'retorno_novos', 'Clientes novos da equipa', null, 'th') !!}
+                                {!! $ddCell((int) $t['voltaram'], 'retorno_voltaram', 'Voltaram · equipa', null, 'th') !!}
+                                <th class="er-rate-col">{{ $t['taxa'] !== null ? $t['taxa'].'%' : '—' }}</th>
+                                <th class="text-end">{{ $t['pct_mesma'] !== null ? $t['pct_mesma'].'%' : '—' }}</th>
+                                {!! $ddCell((int) $t['aguardar'], 'retorno_aguardar', 'A aguardar · equipa', null, 'th', 'text-end text-muted', $t['aguardar'] ? null : '—') !!}
+                            </tr>
+                        </tfoot>
+                    @endif
+                </table>
+            </div>
+            <div class="small text-muted px-3 py-2">Taxa = voltaram ÷ (novos − a aguardar). "A aguardar": ainda dentro dos {{ $rtDias }} dias e sem voltar.</div>
+        @endif
+    </div>
+</div>
+<style>
+    .er-rate-col { min-width: 11rem; }
+    .er-rate { display: flex; align-items: center; gap: .6rem; }
+    .er-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--border-color, #eef0f4); overflow: hidden; max-width: 8rem; }
+    .er-bar span { display: block; height: 100%; background: var(--accent-color); }
+    .er-rate--good .er-bar span { background: var(--success-color, #198754); }
+    .er-rate--mid .er-bar span { background: var(--warning-color, #f59f00); }
+    .er-rate--low .er-bar span { background: var(--danger-color, #dc3545); }
+    .er-rate strong { font-variant-numeric: tabular-nums; min-width: 2.6rem; text-align: right; }
+    .er-rate strong.er-rate-n { min-width: 4.8rem; white-space: nowrap; }
+    .er-rate-n span { font-weight: 500; color: var(--muted-color); }
+    .er-table tfoot th { border-top: 1px solid var(--border-color); text-transform: none; }
+    .er-table td:first-child, .er-table th { white-space: nowrap; }
+</style>
 
-@section('js')
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    var tabs = document.getElementById('equipaPeriodTabs');
-    if (!tabs) return;
-    tabs.querySelectorAll('[data-equipa-period]').forEach(function(tab) {
-        tab.addEventListener('click', function() {
-            var period = this.getAttribute('data-equipa-period');
-            tabs.querySelectorAll('[data-equipa-period]').forEach(function(t) {
-                t.classList.toggle('active', t === tab);
-                t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-            });
-            document.querySelectorAll('[data-equipa-panel]').forEach(function(panel) {
-                if (panel.getAttribute('data-equipa-panel') === period) {
-                    panel.removeAttribute('hidden');
-                } else {
-                    panel.setAttribute('hidden', '');
-                }
-            });
-        });
-    });
-});
-</script>
+@include('dashboard.partials.drilldown-offcanvas')
 @endsection

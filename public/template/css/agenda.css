@@ -1156,10 +1156,6 @@ body > .flatpickr-calendar.open {
 .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__hero .client-tag-chip__remove .ph {
     font-size: 0.78rem;
 }
-.agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel .agenda-client-birthday-banner {
-    margin-top: 0;
-    flex-shrink: 0;
-}
 
 /* Picker: Cliente existente + Novo cliente (áreas dashed) */
 .agenda-oc-client-picker {
@@ -1586,7 +1582,7 @@ body > .flatpickr-calendar.open {
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-alerts-wrap:not(.has-allergies):not(.is-editing) {
         display: none !important;
     }
-    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__footer-cards:not(:has(.agenda-oc-client-alerts-wrap.has-allergies)):not(:has(.agenda-oc-client-alerts-wrap.is-editing)):not(:has(.agenda-client-birthday-banner:not(.d-none))) {
+    .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__footer-cards:not(:has(.agenda-oc-client-alerts-wrap.has-allergies)):not(:has(.agenda-oc-client-alerts-wrap.is-editing)) {
         display: none;
     }
     .agenda-marcacao-test-offcanvas--wide .agenda-oc-client-panel__details {
@@ -2562,8 +2558,8 @@ body.page-agenda .app-wrapper .container-fluid {
     min-width: 1.15rem;
     min-height: 1.15rem;
     border-radius: 50%;
-    background: #fff;
-    color: #f97316;
+    background: #fdeaf2;
+    color: #c2255c;
     padding: 0;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
     contain: layout style paint;
@@ -2583,43 +2579,42 @@ body.page-agenda .app-wrapper .container-fluid {
     display: block;
     line-height: 1;
 }
-.agenda-client-birthday-banner {
+/* Grelha: 1.a visita (mesma cor do badge do painel) */
+.agenda-event-birthday-badge.agenda-event-first-badge {
+    background: #fff;
+    color: var(--accent-color, #6366f1);
+}
+/* Badges no painel da cliente (iguais aos dos dashboards): 1.a visita e aniversario no proprio dia */
+.agenda-oc-client-badges {
     display: flex;
-    align-items: flex-start;
+    justify-content: center;
+    flex-wrap: wrap;
     gap: 0.35rem;
-    padding: 0.55rem 0.65rem;
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-radius: 0.5rem;
-    color: #1e3a8a;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.3;
+    width: 100%;
+    margin-top: 0.65rem;
 }
-.agenda-client-birthday-banner__icon {
-    flex-shrink: 0;
-    margin-top: 0.1rem;
-    font-size: 0.95rem;
+.agenda-oc-client-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.agenda-oc-client-badge .ph {
+    font-size: 1.05rem;
     line-height: 1;
-    color: #2563eb;
 }
-.agenda-client-birthday-banner__text {
-    line-height: 1.3;
-    min-width: 0;
-    font-weight: 600;
-    color: #111827;
+.agenda-oc-client-badge--first {
+    background: rgba(var(--accent-color-rgb, 99, 102, 241), 0.12);
+    color: var(--accent-color);
 }
-.agenda-client-birthday-banner__text strong {
-    color: #1e3a8a;
-    font-weight: 700;
-}
-.agenda-client-birthday-banner--month {
-    background: #eff6ff;
-    border-color: #bfdbfe;
-    color: #1e3a8a;
-}
-.agenda-client-birthday-banner--month .agenda-client-birthday-banner__text strong {
-    color: #1e40af;
+.agenda-oc-client-badge--bday {
+    background: rgba(214, 51, 132, 0.12);
+    color: #c2255c;
 }
 .agenda-client-tech-alert {
     display: flex;

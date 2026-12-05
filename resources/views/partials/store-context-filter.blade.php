@@ -40,7 +40,8 @@
         @if ($selectStyle !== '') style="{{ $selectStyle }}" @endif
         @if ($formId)
           form="{{ $formId }}"
-          onchange="document.getElementById(@json($formId))?.requestSubmit?.() || document.getElementById(@json($formId))?.submit()"
+          {{-- Não usar @json aqui: as aspas duplas fechavam o atributo e o onchange não corria. --}}
+          onchange="(function (f) { if (!f) return; if (f.requestSubmit) { f.requestSubmit(); } else { f.submit(); } })(document.getElementById('{{ $formId }}'))"
         @else
           onchange="this.form.submit()"
         @endif

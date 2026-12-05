@@ -7,6 +7,7 @@ use App\Services\YearRecap\Slides\RecapSlide;
 use App\Support\StoreBusinessTime;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Log;
  */
 class YearRecapBuilder
 {
-    /** Ciclo de temas (usado pelos templates Nocturne/Aurora). */
+    /** Ciclo de temas (data-fx de cada slide: muda o fundo/decoração nos templates Scrap e Bombom). */
     private const THEMES = ['ink', 'rose', 'sage', 'ink', 'amber', 'rose', 'sage', 'amber'];
 
     /** @var array<string, class-string<RecapSlide>> */
@@ -33,13 +34,12 @@ class YearRecapBuilder
         'canais' => Slides\CanaisSlide::class,
         'marcadas_por_mim' => Slides\MarcadasPorMimSlide::class,
         'faturacao' => Slides\FaturacaoSlide::class,
-        'faturacao_pessoal' => Slides\FaturacaoPessoalSlide::class,
         'pagamentos' => Slides\PagamentosSlide::class,
         'sms' => Slides\SmsSlide::class,
     ];
 
     /** Versão da estrutura em cache: subir quando os slides mudam. */
-    private const CACHE_VERSION = 1;
+    private const CACHE_VERSION = 5;
 
     /**
      * @return array{year: int, store_name: string, audience: string, is_partial_year: bool, slides: list<array<string, mixed>>}
@@ -49,6 +49,15 @@ class YearRecapBuilder
         $audience = RecapContext::audienceFor($viewer);
         abort_if($audience === null, 403);
 
+        // Admin: total da marca (todas as lojas a que tem acesso). Receção: a loja atual.
+        $storeIds = [$storeId];
+        if ($audience === RecapContext::AUDIENCE_ADMIN) {
+            $storeIds = $viewer->accessibleStores()->pluck('id')->map(fn ($id) => (int) $id)->push($storeId)->unique()->sort()->values()->all();
+            if (count($storeIds) > 1) {
+                $storeName = $this->brandName($storeId) ?? $storeName;
+            }
+        }
+
         $ctx = new RecapContext(
             viewer: $viewer,
             audience: $audience,
@@ -56,15 +65,27 @@ class YearRecapBuilder
             storeName: $storeName,
             year: $year,
             timezone: StoreBusinessTime::timezoneForStore($storeId),
+            storeIds: $storeIds,
         );
 
-        // A chave inclui quem vê: o conteúdo depende do perfil e das permissões.
-        $key = sprintf('year-recap:v%d:%d:%d:%d:%s', self::CACHE_VERSION, $storeId, $year, $viewer->id, $audience);
+        // A chave inclui quem vê e as lojas: o conteúdo depende do perfil, das permissões e do âmbito.
+        $key = sprintf('year-recap:v%d:%s:%d:%d:%s', self::CACHE_VERSION, implode('-', $ctx->storeIds), $year, $viewer->id, $audience);
         if ($refresh) {
             Cache::forget($key);
         }
 
         return Cache::remember($key, $this->ttl($ctx), fn () => $this->compute($ctx));
+    }
+
+    /** Nome da marca (organização) da loja, para o recap com várias lojas. */
+    private function brandName(int $storeId): ?string
+    {
+        $name = DB::table('stores')
+            ->join('organizations', 'organizations.id', '=', 'stores.organization_id')
+            ->where('stores.id', $storeId)
+            ->value('organizations.name');
+
+        return $name !== null && trim((string) $name) !== '' ? trim((string) $name) : null;
     }
 
     /** Calcula sem cache (útil em testes). */
@@ -133,7 +154,8 @@ class YearRecapBuilder
     private function cover(RecapContext $ctx): array
     {
         $first = $ctx->viewerFirstName();
-        $until = $ctx->isPartialYear ? ' Contas feitas até '.RecapFormat::dayMonth($ctx->end).'.' : '';
+        // Sem datas: o recap pode ser lançado a meio de dezembro sem mostrar até que dia conta.
+        $until = $ctx->isPartialYear ? ' E o ano ainda não acabou.' : '';
 
         return [
             'id' => 'cover',
@@ -165,7 +187,7 @@ class YearRecapBuilder
                 'body' => 'Ainda não há marcações suficientes em '.$ctx->year.' para contar esta história. Volta mais perto do fim do ano.',
                 'highlights' => [],
                 'cta' => 'Ver de novo',
-                'exit' => 'Voltar ao dashboard',
+                'exit' => 'Dashboard',
             ];
         }
 
@@ -194,11 +216,11 @@ class YearRecapBuilder
                 : 'Foi um ano cheio.',
             'body' => $ctx->t(
                 'Cada marcação, cada cliente que voltou, cada recorde — tudo isto é o teu '.$ctx->year.'.',
-                'Marcações, regressos, picos e calmaria — tudo isto é a história da loja em '.$ctx->year.'.',
+                'Marcações, regressos, picos e calmaria — tudo isto é a história '.($ctx->isMultiStore() ? 'da marca' : 'da loja').' em '.$ctx->year.'.',
             ),
             'highlights' => $highlights,
             'cta' => 'Ver de novo',
-            'exit' => 'Voltar ao dashboard',
+            'exit' => 'Dashboard',
         ];
     }
 

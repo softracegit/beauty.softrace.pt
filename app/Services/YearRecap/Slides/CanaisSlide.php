@@ -21,7 +21,18 @@ class CanaisSlide implements RecapSlide
 
     public function build(RecapContext $ctx, RecapData $data): ?array
     {
+        // Antes do CRM (dados importados do Zappy) não se sabe a origem das marcações:
+        // tudo entrou como "agenda". Os canais contam só a partir de year-recap.canais_desde.
         $events = $data->events();
+        $since = null;
+        $sinceConfig = (string) config('year-recap.canais_desde', '');
+        if ($sinceConfig !== '') {
+            $sinceDate = \Carbon\Carbon::parse($sinceConfig, $ctx->timezone)->startOfDay();
+            if ($sinceDate->gt($ctx->start)) {
+                $since = $sinceDate;
+                $events = $events->filter(fn ($e) => $e->start->gte($sinceDate));
+            }
+        }
         $total = $events->count();
         if ($total < 20) {
             return null;
@@ -41,9 +52,10 @@ class CanaisSlide implements RecapSlide
                 ['label' => 'Agenda / balcão · '.F::int($agenda), 'pct' => $agendaPct, 'value' => $agendaPct.'%'],
                 ['label' => 'Booking online · '.F::int($online), 'pct' => $onlinePct, 'value' => $onlinePct.'%'],
             ],
-            'body' => $online === 0
-                ? 'Este ano foi tudo pela agenda. O booking online tem espaço para crescer.'
-                : 'O booking online já traz '.($ratio < 0.1 ? 'quase 1' : F::inTen($ratio)).' em cada 10 marcações.',
+            'body' => ($since !== null ? 'Desde '.mb_strtolower(F::month($since->month)).', o' : 'O')
+                .($online === 0
+                    ? ' booking online ainda não trouxe marcações. Tem espaço para crescer.'
+                    : ' booking online já traz '.($ratio < 0.1 ? 'quase 1' : F::inTen($ratio)).' em cada 10 marcações.'),
         ];
     }
 }

@@ -321,8 +321,8 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
     function agendaOcProfileFieldEditable(fieldKey) {
-        // Prestador: vê telm/email mascarados, sem editar.
-        if (isPrestadorStaff && (fieldKey === 'phone' || fieldKey === 'email')) {
+        // Prestador: vê telm/email mascarados e o nome, sem os editar.
+        if (isPrestadorStaff && (fieldKey === 'phone' || fieldKey === 'email' || fieldKey === 'name')) {
             return false;
         }
         return !!canEditClientContacts;
@@ -3123,7 +3123,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function agendaBirthdayBadgeHtml(title) {
         var t = agendaEscAttr(title || 'Aniversário do cliente');
-        return '<span class="agenda-event-birthday-badge" title="' + t + '" aria-label="' + t + '"><i class="ri-gift-2-fill" aria-hidden="true"></i></span>';
+        return '<span class="agenda-event-birthday-badge" title="' + t + '" aria-label="' + t + '"><i class="ph ph-cake" aria-hidden="true"></i></span>';
+    }
+    function agendaFirstVisitBadgeHtml() {
+        var t = '1.ª visita';
+        return '<span class="agenda-event-birthday-badge agenda-event-first-badge" title="' + t + '" aria-label="' + t + '"><i class="ph ph-calendar-star" aria-hidden="true"></i></span>';
     }
     function agendaClientAlertIconHtml() {
         var t = 'Alertas do cliente';
@@ -3150,6 +3154,7 @@ document.addEventListener('DOMContentLoaded', function() {
             ev.setExtendedProp('client_has_alerts', flag);
         });
     }
+    /** Aniversário só no próprio dia da marcação (29/02 conta a 28/02 nos anos não bissextos). */
     function agendaClientBirthdayScope(birthDateStr, appointmentDate) {
         if (!birthDateStr || !appointmentDate) return null;
         var parts = String(birthDateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -3158,30 +3163,10 @@ document.addEventListener('DOMContentLoaded', function() {
         var bDay = parseInt(parts[3], 10);
         var a = appointmentDate instanceof Date ? appointmentDate : new Date(appointmentDate);
         if (isNaN(a.getTime())) return null;
-        if ((a.getMonth() + 1) === bMonth && a.getDate() === bDay) return 'day';
-        if ((a.getMonth() + 1) === bMonth) return 'month';
-        return null;
-    }
-    function agendaClientBirthdayTense(birthDateStr, appointmentDate, scope) {
-        if (scope === 'day') return 'present';
-        if (scope !== 'month' || !birthDateStr || !appointmentDate) return 'present';
-        var parts = String(birthDateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (!parts) return 'present';
-        var bDay = parseInt(parts[3], 10);
-        var a = appointmentDate instanceof Date ? appointmentDate : new Date(appointmentDate);
-        if (isNaN(a.getTime())) return 'present';
-        return a.getDate() > bDay ? 'past' : 'present';
-    }
-    function agendaBirthdayVerb(tense) {
-        return tense === 'past' ? 'fez' : 'faz';
-    }
-    function agendaFormatBirthdayDayMonth(birthDateStr) {
-        var parts = String(birthDateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (!parts) return '';
-        var day = parseInt(parts[3], 10);
-        var monthIdx = parseInt(parts[2], 10) - 1;
-        if (isNaN(day) || monthIdx < 0 || monthIdx > 11) return '';
-        return day + ' de ' + MONTHS_LONG[monthIdx];
+        var y = a.getFullYear();
+        var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+        if (bMonth === 2 && bDay === 29 && !leap) bDay = 28;
+        return ((a.getMonth() + 1) === bMonth && a.getDate() === bDay) ? 'day' : null;
     }
     function eventDetailOcResolveAppointmentDateForBirthday() {
         var dStr = agendaOcReadDateStr('eventDetailOcDate', eventDetailOcDateFlatpickr);
@@ -3992,56 +3977,39 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     }
 
+    /** Badges do painel da cliente: "1.ª visita" e "Faz anos" (só no próprio dia da marcação). Devolve 'day' ou null. */
     function agendaOcRenderBirthdayBanner(prefix, birthDate, apptDate, clientName, fallback) {
-        var banner = $id(prefix + 'ClientBirthdayBanner');
-        var textEl = $id(prefix + 'ClientBirthdayText');
-        if (!banner) return null;
+        var wrap = $id(prefix + 'ClientBadges');
+        var bday = $id(prefix + 'ClientBirthdayBadge');
+        var first = $id(prefix + 'ClientFirstVisitBadge');
+        if (!wrap) return null;
         var apptInstant = apptDate ? (apptDate + 'T12:00:00') : null;
         var scope = agendaClientBirthdayScope(birthDate, apptInstant);
-        // Flags do servidor só quando ainda não há birth_date local (evita banner stale após editar)
-        if (!scope && !birthDate && fallback) {
-            if (fallback.onDay) scope = 'day';
-            else if (fallback.onMonth) scope = 'month';
-        }
-        if (!scope) {
-            banner.classList.add('d-none');
-            banner.classList.remove('agenda-client-birthday-banner--month');
-            return null;
-        }
-        var tense = agendaClientBirthdayTense(birthDate, apptInstant, scope);
-        if (!birthDate && fallback && fallback.tense) tense = fallback.tense;
-        var verb = agendaBirthdayVerb(tense);
-        var nameEsc = String(clientName || 'o cliente').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        var age = null;
-        if (birthDate && apptDate) {
-            var by = parseInt(birthDate.slice(0, 4), 10);
-            var ay = parseInt(apptDate.slice(0, 4), 10);
-            if (!isNaN(by) && !isNaN(ay)) age = ay - by;
-        } else if (fallback && fallback.age != null) {
-            age = parseInt(fallback.age, 10);
-        }
-        var agePart = (age != null && !isNaN(age) && age > 0)
-            ? (' <strong>' + age + ' anos</strong>')
-            : ' anos';
-        var bdayWhen = agendaFormatBirthdayDayMonth(birthDate);
-        banner.classList.toggle('agenda-client-birthday-banner--month', scope === 'month');
-        if (textEl) {
-            if (scope === 'day') {
-                textEl.innerHTML = nameEsc + ' faz' + agePart + ' neste dia.';
-            } else {
-                var whenPart = bdayWhen ? (' a <strong>' + bdayWhen + '</strong>') : ' este mês';
-                textEl.innerHTML = nameEsc + ' ' + verb + agePart + whenPart + '.';
+        // Flag do servidor só quando ainda não há birth_date local (evita badge desatualizado após editar)
+        if (!scope && !birthDate && fallback && fallback.onDay) scope = 'day';
+        var isFirst = !!(fallback && fallback.firstVisit);
+        if (bday) {
+            // "Faz 37 anos": idade na data da marcação (ou a do servidor, se ainda não há data local).
+            var age = null;
+            if (birthDate && apptDate) {
+                var by = parseInt(String(birthDate).slice(0, 4), 10);
+                var ay = parseInt(String(apptDate).slice(0, 4), 10);
+                if (!isNaN(by) && !isNaN(ay)) age = ay - by;
+            } else if (fallback && fallback.age != null) {
+                age = parseInt(fallback.age, 10);
             }
+            var label = (age != null && !isNaN(age) && age > 0) ? ('Faz ' + age + ' anos') : 'Faz anos';
+            bday.innerHTML = '<i class="ph ph-cake" aria-hidden="true"></i> ' + label;
+            bday.classList.toggle('d-none', scope !== 'day');
         }
-        banner.classList.remove('d-none');
+        if (first) first.classList.toggle('d-none', !isFirst);
+        wrap.classList.toggle('d-none', scope !== 'day' && !isFirst);
         return scope;
     }
     function eventDetailOcSyncBirthdayFlags(scope) {
         if (!eventDetailCurrentData) return;
         eventDetailCurrentData.client_birthday_on_appointment_day = scope === 'day';
-        eventDetailCurrentData.client_birthday_on_appointment_month = scope === 'day' || scope === 'month';
         if (!scope) {
-            eventDetailCurrentData.client_birthday_tense = null;
             eventDetailCurrentData.client_birthday_age = null;
         }
     }
@@ -4057,10 +4025,12 @@ document.addEventListener('DOMContentLoaded', function() {
         var clientName = (eventDetailSelectedClient && eventDetailSelectedClient.name)
             || (eventDetailCurrentData && eventDetailCurrentData.client_name)
             || 'o cliente';
+        // 1.ª visita vem do servidor para a cliente desta marcação; se mudarem a cliente, deixa de se saber.
+        var sameClient = !eventDetailSelectedClient || !eventDetailCurrentData
+            || String(eventDetailSelectedClient.id || '') === String(eventDetailCurrentData.client_id || '');
         var scope = agendaOcRenderBirthdayBanner('eventDetailOc', birthDate, apptDate, clientName, {
             onDay: !!(eventDetailCurrentData && eventDetailCurrentData.client_birthday_on_appointment_day),
-            onMonth: !!(eventDetailCurrentData && eventDetailCurrentData.client_birthday_on_appointment_month),
-            tense: eventDetailCurrentData && eventDetailCurrentData.client_birthday_tense,
+            firstVisit: sameClient && !!(eventDetailCurrentData && eventDetailCurrentData.client_first_visit),
             age: eventDetailCurrentData && eventDetailCurrentData.client_birthday_age
         });
         eventDetailOcSyncBirthdayFlags(scope);
@@ -6128,7 +6098,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (ocClientPhoneInput) ocClientPhoneInput.disabled = lockClientFields;
         if (ocClientEmailInput) ocClientEmailInput.disabled = lockClientFields;
         var ocClientNameInput = $id('eventDetailOcClientNameInput');
-        if (ocClientNameInput) ocClientNameInput.disabled = lockClientFields;
+        if (ocClientNameInput) ocClientNameInput.disabled = lockClientFields || !agendaOcProfileFieldEditable('name');
         if (ocClientEmailSave) ocClientEmailSave.disabled = lockClientFields;
         if (ocClientBirthInput) ocClientBirthInput.disabled = lockClientFields;
         if (ocClientBirthSave) ocClientBirthSave.disabled = lockClientFields;
@@ -6155,8 +6125,9 @@ document.addEventListener('DOMContentLoaded', function() {
         AGENDA_OC_PROFILE_FIELD_KEYS.forEach(function(fieldKey) {
             var textEl = $id('eventDetailOcClientSelected' + agendaOcProfileFieldSuffix(fieldKey));
             if (!textEl) return;
-            textEl.style.pointerEvents = lockClientFields ? 'none' : '';
-            textEl.classList.toggle('agenda-oc-client-panel__value-text--readonly', lockClientFields);
+            var fieldLocked = lockClientFields || !agendaOcProfileFieldEditable(fieldKey);
+            textEl.style.pointerEvents = fieldLocked ? 'none' : '';
+            textEl.classList.toggle('agenda-oc-client-panel__value-text--readonly', fieldLocked);
         });
         if (lockClientFields && eventDetailOcClientProfileEditing) {
             eventDetailOcSetClientProfileEditMode(false);
@@ -6714,8 +6685,8 @@ document.addEventListener('DOMContentLoaded', function() {
         eventDetailOcFillClientProfileFields(null);
         eventDetailOcSetClientProfileEditMode(false);
         eventDetailOcShowClientSearchMode();
-        var birthdayBanner = $id('eventDetailOcClientBirthdayBanner');
-        if (birthdayBanner) birthdayBanner.classList.add('d-none');
+        var clientBadges = $id('eventDetailOcClientBadges');
+        if (clientBadges) clientBadges.classList.add('d-none');
         agendaOcApplyClientTechnicalSheet('eventDetailOc', null);
     }
     function eventDetailOcApplyClientFromApi(c, opts) {
@@ -9498,8 +9469,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var ceditCancel = $id('agendaOcClientCancelEditBtn');
         if (ceditCancel) ceditCancel.classList.add('d-none');
         agendaOcSetClientDetailsOpen('agendaOc', false);
-        var birthdayBanner = $id('agendaOcClientBirthdayBanner');
-        if (birthdayBanner) birthdayBanner.classList.add('d-none');
+        var clientBadges = $id('agendaOcClientBadges');
+        if (clientBadges) clientBadges.classList.add('d-none');
     }
 
     function agendaOcApplyClientFromApi(c, opts) {
@@ -13971,16 +13942,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Linha 1: ícone + cliente (ou título)
             var birthdayHtml = '';
-            if (extProps.client_birthday_in_month && !isTempoPessoal) {
-                var bdayTitle = extProps.client_birthday_today ? 'Aniversário hoje' : 'Aniversário este mês';
-                birthdayHtml = agendaBirthdayBadgeHtml(bdayTitle);
+            if (extProps.client_birthday_on_appointment_day && !isTempoPessoal) {
+                birthdayHtml = agendaBirthdayBadgeHtml('Faz anos neste dia');
             }
             var clientNameText = clientName || fallbackTitle || '…';
             if ((extProps.event_type || '') === 'marcacao' && extProps.marcacao_source === 'online') {
                 clientNameText += ' <span class="agenda-online-at-mark" aria-hidden="true">@</span>';
             }
             var alertHtml = (extProps.client_has_alerts && !isTempoPessoal) ? agendaClientAlertIconHtml() : '';
-            var badgesInner = alertHtml + birthdayHtml;
+            var firstVisitHtml = (extProps.client_first_visit && !isTempoPessoal) ? agendaFirstVisitBadgeHtml() : '';
+            var badgesInner = alertHtml + firstVisitHtml + birthdayHtml;
             var badgesWrapHtml = badgesInner ? '<span class="fc-event-client-badges">' + badgesInner + '</span>' : '';
             const line1 = iconHtml + '<span class="fc-event-client-row"><strong class="fc-event-client">' + clientNameText + '</strong>' + badgesWrapHtml + '</span>';
 

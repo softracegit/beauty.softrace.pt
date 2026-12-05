@@ -193,14 +193,56 @@ class YearRecapTest extends TestCase
         $this->assertSame('30 h', $slides['horas']['value']);
         $this->assertSame('O teu ano, Ana', $slides['cover']['subtitle']);
 
-        // Só o dinheiro dela: 30 × 25 € e 40% de comissão.
-        $this->assertSame('750 €', $slides['faturacao_pessoal']['value']);
-        $this->assertSame('300 €', $slides['faturacao_pessoal']['stat_secondary']['value']);
-
-        foreach (['faturacao', 'pagamentos', 'sms', 'canais', 'equipa', 'marcadas_por_mim'] as $forbidden) {
+        foreach (['faturacao', 'faturacao_pessoal', 'pagamentos', 'sms', 'canais', 'equipa', 'marcadas_por_mim'] as $forbidden) {
             $this->assertArrayNotHasKey($forbidden, $slides, "Prestadora não pode ver o slide {$forbidden}");
         }
-        $this->assertStringNotContainsString('1 425', json_encode($recap, JSON_UNESCAPED_UNICODE)); // total da loja
+        $this->assertStringNotContainsString('€', json_encode($recap, JSON_UNESCAPED_UNICODE)); // sem valores em dinheiro
+    }
+
+    public function test_prestadora_que_mudou_de_loja_ve_o_ano_inteiro_nas_duas_lojas(): void
+    {
+        $fx = $this->fixture();
+        $ana = $fx['ana'];
+
+        // A Ana passou da loja 1 para a loja 2: 5 marcações novas lá (cliente e serviço da loja 2).
+        $loja2 = Store::query()->create(['organization_id' => $fx['org']->id, 'name' => 'Studio Porto', 'slug' => 'studio-porto']);
+        $ana->stores()->sync([$fx['store']->id, $loja2->id]);
+        // Cada utilizador tem um só registo de agenda (agents.user_id é único): muda de loja.
+        Agent::query()->withoutGlobalScopes()->where('user_id', $ana->id)->update(['store_id' => $loja2->id]);
+        $cat = Category::query()->create(['store_id' => $loja2->id, 'name' => 'Unhas', 'sort_order' => 1]);
+        $gel2 = Service::query()->create([
+            'store_id' => $loja2->id, 'category_id' => $cat->id, 'name' => 'Verniz Gel',
+            'duration' => 60, 'price' => 30, 'online_price' => 30, 'sort_order' => 1,
+        ]);
+        $cliente2 = Client::query()->create(['store_id' => $loja2->id, 'name' => 'Cliente Porto', 'type' => Client::TYPE_POTENCIAL_CLIENTE]);
+        for ($i = 0; $i < 5; $i++) {
+            $start = Carbon::parse('2026-10-20 10:00', 'Europe/Lisbon')->addDays($i)->utc();
+            $this->marcacao($loja2, $ana, $cliente2, $gel2, $start, 60, 30.0, 'agenda', $fx['admin']);
+        }
+
+        // Vista a partir da loja 2: conta as 30 da loja 1 + as 5 da loja 2.
+        $slides = $this->slidesById($this->recapFor($ana, $loja2));
+        $this->assertSame('35', $slides['marcacoes']['value']);
+        $this->assertSame('11', $slides['clientes']['value']);
+        $this->assertSame('35 h', $slides['horas']['value']);
+
+        // O mesmo ano, visto a partir da loja 1.
+        $this->assertSame('35', $this->slidesById($this->recapFor($ana, $fx['store']))['marcacoes']['value']);
+
+        // A receção continua só com a loja atual (loja 1: 30 da Ana + 15 da Sara).
+        $this->assertSame('45', $this->slidesById($this->recapFor($fx['rececao'], $fx['store']))['marcacoes']['value']);
+
+        // O admin vê o total da marca: as duas lojas, com o nome da organização na capa.
+        $this->actingAs($fx['admin']);
+        app(CurrentStore::class)->set($fx['store']);
+        $recap = app(YearRecapBuilder::class)->build($fx['admin'], $fx['store']->id, $fx['store']->name, 2026, refresh: true);
+        $admin = $this->slidesById($recap);
+        $this->assertSame('Org Recap', $recap['store_name']);
+        $this->assertSame('Org Recap', $admin['cover']['subtitle']);
+        $this->assertSame('50', $admin['marcacoes']['value']);
+        $this->assertSame('1 575 €', $admin['faturacao']['value']); // 1 425 € + 5 × 30 €
+        $this->assertSame('50', $admin['pagamentos']['value']);
+        $this->assertStringContainsString('da marca', $admin['finale']['body']);
     }
 
     public function test_rececao_sees_store_without_financials(): void
@@ -233,7 +275,8 @@ class YearRecapTest extends TestCase
         $this->assertSame('45', $slides['pagamentos']['value']);
         $this->assertSame('12', $slides['sms']['value']);
         $this->assertSame('split', $slides['canais']['type']);
-        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // 10 de 45 online
+        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // online desde agosto (antes não conta)
+        $this->assertStringStartsWith('Desde agosto, o booking online', $slides['canais']['body']);
         $this->assertCount(4, $slides['finale']['highlights']);
     }
 
@@ -259,15 +302,107 @@ class YearRecapTest extends TestCase
             ->get(route('year-recap.show'))
             ->assertOk()
             ->assertSee('O teu ano, Ana')
-            ->assertSee('O que faturaste')
+            ->assertSee('yr--bombom', false) // tema por omissão
+            ->assertDontSee('O que faturaste')
             ->assertDontSee('Faturação do ano')
             ->assertDontSee('Pagamentos recebidos');
 
         $this->actingAs($fx['admin'])
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
-            ->get(route('year-recap.show', ['template' => 'nocturne']))
+            ->get(route('year-recap.show', ['template' => 'scrap']))
             ->assertOk()
             ->assertSee('Faturação do ano')
             ->assertSee('SMS enviadas');
+    }
+    public function test_aviso_de_novidade_aparece_uma_vez_e_o_menu_fica(): void
+    {
+        $fx = $this->fixture();
+        config(['year-recap.announce_year' => 2026]);
+        $session = [SetCurrentStore::SESSION_KEY => $fx['store']->id];
+
+        // 1.ª visita a qualquer página do CRM: aviso + ícone no menu.
+        $this->actingAs($fx['ana'])->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('id="yearRecapAnnouncement"', false)
+            ->assertSee('O teu ano em revista')
+            ->assertSee('iconbar-item--recap', false);
+
+        // O aviso foi mostrado: o browser avisa o servidor.
+        $this->actingAs($fx['ana'])->withSession($session)
+            ->post(route('year-recap.seen'))
+            ->assertNoContent();
+        $this->assertSame(2026, (int) $fx['ana']->fresh()->year_recap_seen_year);
+
+        // Não volta a aparecer; o ícone continua no menu.
+        $this->actingAs($fx['ana']->fresh())->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('id="yearRecapAnnouncement"', false)
+            ->assertSee('iconbar-item--recap', false);
+
+        // Quem abre o recap pelo menu também já não vê o aviso.
+        $this->actingAs($fx['admin'])->withSession($session)->get(route('year-recap.show'))->assertOk();
+        $this->assertSame(2026, (int) $fx['admin']->fresh()->year_recap_seen_year);
+
+        // Desligado na config (0): sem aviso e sem ícone no menu.
+        config(['year-recap.announce_year' => 0]);
+        $this->actingAs($fx['sara'])->withSession($session)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('id="yearRecapAnnouncement"', false)
+            ->assertDontSee('iconbar-item--recap', false);
+    }
+    public function test_crm_bloqueado_esconde_e_bloqueia_o_year_recap(): void
+    {
+        $fx = $this->fixture();
+        config(['year-recap.announce_year' => 2026]);
+        \App\Models\CrmSetting::setPrivacyLockPinHash(Hash::make('1234'), $fx['store']->id);
+        $locked = [SetCurrentStore::SESSION_KEY => $fx['store']->id, 'crm_privacy_locked' => true];
+
+        // Ex.: uma técnica na receção com o CRM bloqueado.
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->get(route('year-recap.show'))
+            ->assertRedirect(route('agenda.index'));
+
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->postJson(route('year-recap.seen'))
+            ->assertForbidden();
+
+        $this->actingAs($fx['rececao'])->withSession($locked)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('iconbar-item--recap', false)
+            ->assertDontSee('id="yearRecapAnnouncement"', false);
+    }
+    public function test_canais_ignoram_marcacoes_importadas_antes_do_crm(): void
+    {
+        $fx = $this->fixture();
+        $gel = Service::query()->where('name', 'Verniz Gel')->first();
+        $client = Client::query()->first();
+
+        // 20 marcações de março (importadas do Zappy, todas como "agenda"): não contam nos canais.
+        for ($i = 0; $i < 20; $i++) {
+            $this->marcacao($fx['store'], $fx['ana'], $client, $gel, Carbon::parse('2026-03-02 10:00', 'UTC')->addDays($i), 60, null, 'agenda', null);
+        }
+
+        $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
+        $this->assertSame('65', $slides['marcacoes']['value']); // o total do ano conta tudo
+        $this->assertSame(22, $slides['canais']['split'][1]['pct']); // canais: só desde agosto
+
+        // Sem data configurada, conta o ano inteiro (10 de 65).
+        config(['year-recap.canais_desde' => '']);
+        $slides = $this->slidesById($this->recapFor($fx['admin'], $fx['store']));
+        $this->assertSame(15, $slides['canais']['split'][1]['pct']);
+    }
+    public function test_origem_online_segue_a_regra_do_crm(): void
+    {
+        $online = [\App\Services\YearRecap\RecapData::class, 'isOnline'];
+        $this->assertTrue($online('online', false));
+        $this->assertTrue($online(null, true));   // sem origem gravada, mas com reserva do booking
+        $this->assertTrue($online('', true));
+        $this->assertFalse($online(null, false));
+        $this->assertFalse($online('agenda', true));
+        $this->assertFalse($online('import', false)); // importadas (Zappy) contam como agenda
     }
 }
