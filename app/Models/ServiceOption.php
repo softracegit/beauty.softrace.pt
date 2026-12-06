@@ -3,7 +3,10 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -14,7 +17,7 @@ class ServiceOption extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['service_id', 'name', 'description', 'short_description', 'duration', 'price', 'online_price', 'sort_order', 'is_baseline', 'type'])
+            ->logOnly(['service_id', 'name', 'description', 'short_description', 'duration', 'price', 'online_price', 'sort_order', 'is_baseline', 'type', 'archived_at'])
             ->logOnlyDirty()
             ->setDescriptionForEvent(fn (string $eventName) => match ($eventName) {
                 'created' => 'Opção de serviço criada',
@@ -51,10 +54,12 @@ class ServiceOption extends Model
         'sort_order',
         'is_baseline',
         'type',
+        'archived_at',
     ];
 
     protected $casts = [
         'service_id' => 'integer',
+        'archived_at' => 'datetime',
         'duration' => 'integer',
         'price' => 'decimal:2',
         'online_price' => 'decimal:2',
@@ -90,5 +95,30 @@ class ServiceOption extends Model
         }
 
         return $minutes.'min';
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    /** Linhas de marcação (qualquer data ou estado) que usam esta variante. */
+    public function eventServiceLines(): HasMany
+    {
+        return $this->hasMany(CalendarEventService::class, 'service_option_id');
+    }
+
+    /** Marcações futuras em aberto com esta variante (mesmo critério do contador do serviço). */
+    public function futureActiveMarcacoes(): BelongsToMany
+    {
+        return Service::applyFutureActiveMarcacaoFilter(
+            $this->belongsToMany(CalendarEvent::class, 'calendar_event_services', 'service_option_id', 'calendar_event_id')
+        );
+    }
+
+    /** Acrescenta `future_marcacoes_count` a cada variante (lista e edição de serviços). */
+    public function scopeWithFutureMarcacoesCount(Builder $query): Builder
+    {
+        return $query->withCount('futureActiveMarcacoes as future_marcacoes_count');
     }
 }

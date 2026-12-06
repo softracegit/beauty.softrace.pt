@@ -175,6 +175,15 @@ class Service extends Model
      */
     public function options(): HasMany
     {
+        return $this->hasMany(ServiceOption::class)->whereNull('service_options.archived_at')->orderBy('sort_order');
+    }
+
+    /**
+     * Todas as variantes, incluindo as arquivadas (retiradas do serviço mas ainda presentes em marcações).
+     * Usar só onde se trata de marcações que já existem.
+     */
+    public function allOptions(): HasMany
+    {
         return $this->hasMany(ServiceOption::class)->orderBy('sort_order');
     }
 
@@ -205,6 +214,16 @@ class Service extends Model
      */
     public function futureActiveMarcacoes(): BelongsToMany
     {
+        return self::applyFutureActiveMarcacaoFilter(
+            $this->belongsToMany(CalendarEvent::class, 'calendar_event_services')
+        );
+    }
+
+    /**
+     * Critério de «marcação futura em aberto» (partilhado com {@see ServiceOption::futureActiveMarcacoes}).
+     */
+    public static function applyFutureActiveMarcacaoFilter(BelongsToMany $relation): BelongsToMany
+    {
         $terminal = [
             CalendarEvent::STATUS_TERMINADO,
             CalendarEvent::STATUS_FALTOU,
@@ -213,7 +232,7 @@ class Service extends Model
             CalendarEvent::STATUS_COMPLETO,
         ];
 
-        return $this->belongsToMany(CalendarEvent::class, 'calendar_event_services')
+        return $relation
             ->where('calendar_events.event_type', CalendarEvent::TYPE_MARCACAO)
             ->whereNull('calendar_events.personal_time_type_id')
             ->where('calendar_events.start_at', '>=', now()->utc())

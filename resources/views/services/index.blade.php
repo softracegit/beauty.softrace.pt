@@ -911,6 +911,15 @@ a.clinical-field-ghost-btn {
     padding: 0.2rem 0;
     font-size: 0.8125rem;
     line-height: 1.35;
+    /* nome | marcações futuras | duração | preço — larguras fixas para as colunas alinharem entre linhas */
+    grid-template-columns: minmax(0, 1fr) 7.5rem 5rem 8.5rem;
+}
+.service-item-variant-marcacoes {
+    font-size: 0.8125rem;
+    color: var(--muted-color, #6b7280);
+    white-space: nowrap;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 .service-item-variant-copy {
     display: flex;
@@ -960,6 +969,9 @@ a.clinical-field-ghost-btn {
     .service-item-variant-row {
         grid-template-columns: minmax(0, 1fr) auto 7.25rem;
         column-gap: 0.65rem;
+    }
+    .service-item-variant-row {
+        grid-template-columns: minmax(0, 1fr) 6.5rem 4.5rem 7.25rem;
     }
 }
 .service-item-price {
@@ -1763,7 +1775,7 @@ a.clinical-field-ghost-btn {
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
-                <p class="mb-0">Tem a certeza que deseja eliminar esta variante?</p>
+                <p class="mb-0" id="deleteServiceVariantConfirmText">Tem a certeza que deseja eliminar esta variante?</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>

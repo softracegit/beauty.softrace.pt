@@ -43,7 +43,7 @@ class ServiceController extends Controller
                         ->where('agents.status', Agent::STATUS_ACTIVE)
                         ->with(['store:id,name'])
                         ->orderBy('agents.name'),
-                    'options' => fn ($oq) => $oq->orderBy('sort_order'),
+                    'options' => fn ($oq) => $oq->orderBy('sort_order')->withFutureMarcacoesCount(),
                 ])
                 ->withCount([
                     'extras',
@@ -76,7 +76,7 @@ class ServiceController extends Controller
                     ->where('agents.status', Agent::STATUS_ACTIVE)
                     ->with(['store:id,name'])
                     ->orderBy('agents.name'),
-                'options' => fn ($q) => $q->orderBy('sort_order'),
+                'options' => fn ($q) => $q->orderBy('sort_order')->withFutureMarcacoesCount(),
             ])
             ->withCount([
                 'extras',
@@ -104,7 +104,7 @@ class ServiceController extends Controller
                 'agents',
                 'extras',
                 'fees',
-                'options' => fn ($q) => $q->orderBy('sort_order'),
+                'options' => fn ($q) => $q->orderBy('sort_order')->withFutureMarcacoesCount(),
             ]),
         ]);
     }
@@ -194,7 +194,7 @@ class ServiceController extends Controller
                     $q->visibleInBooking();
                 }
                 $q->with([
-                    'options' => fn ($oq) => $oq->orderBy('sort_order'),
+                    'options' => fn ($oq) => $oq->orderBy('sort_order')->withFutureMarcacoesCount(),
                 ])->orderBy('sort_order');
             }])
             ->get()
@@ -261,7 +261,7 @@ class ServiceController extends Controller
                 'agents',
                 'extras',
                 'fees',
-                'options' => fn ($q) => $q->orderBy('sort_order'),
+                'options' => fn ($q) => $q->orderBy('sort_order')->withFutureMarcacoesCount(),
             ]),
         ]);
     }
@@ -296,7 +296,7 @@ class ServiceController extends Controller
                 'category',
                 'agents',
                 'extras',
-                'options' => fn ($q) => $q->orderBy('sort_order'),
+                'options' => fn ($q) => $q->orderBy('sort_order')->withFutureMarcacoesCount(),
             ]),
         ]);
     }
@@ -315,7 +315,7 @@ class ServiceController extends Controller
                     ->where('agents.status', Agent::STATUS_ACTIVE)
                     ->with(['store:id,name'])
                     ->orderBy('agents.name'),
-                'options' => fn ($q) => $q->orderBy('sort_order'),
+                'options' => fn ($q) => $q->orderBy('sort_order')->withFutureMarcacoesCount(),
             ])
             ->withCount([
                 'extras',

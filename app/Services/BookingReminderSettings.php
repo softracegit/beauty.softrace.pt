@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CalendarEvent;
 use App\Models\CrmSetting;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +24,7 @@ class BookingReminderSettings
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
      *   same_day_send_end_minutes: int,
+     *   same_day_include_confirmed: bool,
      *   sms_day_before_max_per_run: int,
      *   sms_same_day_max_per_run: int,
      *   email_max_per_run: int
@@ -47,6 +49,7 @@ class BookingReminderSettings
             'same_day_lead_max_minutes' => $leadMax,
             'same_day_send_start_minutes' => $windowStart,
             'same_day_send_end_minutes' => $windowEnd,
+            'same_day_include_confirmed' => true,
             'sms_day_before_max_per_run' => max(1, (int) config('booking.sms_reminder_max_per_run', 3)),
             'sms_same_day_max_per_run' => max(1, (int) config('booking.sms_same_day_max_per_run', 3)),
             'email_max_per_run' => max(1, (int) config('booking.email_reminder_max_per_run', 10)),
@@ -66,6 +69,7 @@ class BookingReminderSettings
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
      *   same_day_send_end_minutes: int,
+     *   same_day_include_confirmed: bool,
      *   sms_day_before_max_per_run: int,
      *   sms_same_day_max_per_run: int,
      *   email_max_per_run: int
@@ -101,6 +105,7 @@ class BookingReminderSettings
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
      *   same_day_send_end_minutes: int,
+     *   same_day_include_confirmed: bool,
      *   sms_day_before_max_per_run: int,
      *   sms_same_day_max_per_run: int,
      *   email_max_per_run: int
@@ -149,6 +154,7 @@ class BookingReminderSettings
             'same_day_lead_max_minutes' => self::hoursToMinutes($leadMaxHours),
             'same_day_send_start_minutes' => max(0, min(23, $sameDayStartHour)) * 60,
             'same_day_send_end_minutes' => max(1, min(24, $sameDayEndHour)) * 60,
+            'same_day_include_confirmed' => ! empty($input['same_day_include_confirmed']),
             // Limites técnicos: mantêm-se no .env / valor já guardado (não expostos na UI).
             'sms_day_before_max_per_run' => $existing['sms_day_before_max_per_run'],
             'sms_same_day_max_per_run' => $existing['sms_same_day_max_per_run'],
@@ -167,6 +173,7 @@ class BookingReminderSettings
             'same_day_lead_max_minutes' => ['integer', 'min:1', 'max:1440'],
             'same_day_send_start_minutes' => ['integer', 'min:0', 'max:1439'],
             'same_day_send_end_minutes' => ['integer', 'min:1', 'max:1440'],
+            'same_day_include_confirmed' => ['boolean'],
             'sms_day_before_max_per_run' => ['integer', 'min:1', 'max:100'],
             'sms_same_day_max_per_run' => ['integer', 'min:1', 'max:100'],
             'email_max_per_run' => ['integer', 'min:1', 'max:100'],
@@ -192,6 +199,7 @@ class BookingReminderSettings
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
      *   same_day_send_end_minutes: int,
+     *   same_day_include_confirmed: bool,
      *   sms_day_before_max_per_run: int,
      *   sms_same_day_max_per_run: int,
      *   email_max_per_run: int
@@ -303,11 +311,27 @@ class BookingReminderSettings
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
      *   same_day_send_end_minutes: int,
+     *   same_day_include_confirmed: bool,
      *   sms_day_before_max_per_run: int,
      *   sms_same_day_max_per_run: int,
      *   email_max_per_run: int
      * }
      */
+    /**
+     * Lembretes do próprio dia (SMS e email): a marcação neste estado pode receber o lembrete?
+     * Marcações já confirmadas só recebem se a loja tiver "Enviar também a marcações já confirmadas" ligado.
+     *
+     * @param  array{same_day_include_confirmed?: bool}  $settings
+     */
+    public static function sameDayAllowsStatus(array $settings, ?string $status): bool
+    {
+        if ((string) $status === CalendarEvent::STATUS_CONFIRMADO) {
+            return (bool) ($settings['same_day_include_confirmed'] ?? true);
+        }
+
+        return true;
+    }
+
     private static function normalize(array $data): array
     {
         $leadMin = max(1, (int) ($data['same_day_lead_min_minutes'] ?? 120));
@@ -327,6 +351,7 @@ class BookingReminderSettings
             'same_day_lead_max_minutes' => $leadMax,
             'same_day_send_start_minutes' => $windowStart,
             'same_day_send_end_minutes' => $windowEnd,
+            'same_day_include_confirmed' => (bool) ($data['same_day_include_confirmed'] ?? true),
             'sms_day_before_max_per_run' => max(1, (int) ($data['sms_day_before_max_per_run'] ?? 3)),
             'sms_same_day_max_per_run' => max(1, (int) ($data['sms_same_day_max_per_run'] ?? 3)),
             'email_max_per_run' => max(1, (int) ($data['email_max_per_run'] ?? 10)),

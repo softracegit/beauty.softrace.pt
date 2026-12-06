@@ -241,7 +241,7 @@ Artisan::command('booking:dispatch-same-day-sms-reminders', function () {
                 ->where('phone', '!=', '');
         })
         ->with(['client:id,phone'])
-        ->select(['id', 'store_id', 'start_at', 'client_id'])
+        ->select(['id', 'store_id', 'start_at', 'client_id', 'status'])
         ->orderBy('id')
         ->chunkById(100, function ($events) use (
             &$count,
@@ -259,6 +259,11 @@ Artisan::command('booking:dispatch-same-day-sms-reminders', function () {
                 $storeId = (int) ($event->store_id ?? 0);
                 $settings = $settingsByStore[$storeId] ??= BookingReminderSettings::forStore($storeId > 0 ? $storeId : null);
                 if (! $settings['sms_same_day_enabled']) {
+                    $skippedDisabled++;
+
+                    continue;
+                }
+                if (! BookingReminderSettings::sameDayAllowsStatus($settings, (string) $event->status)) {
                     $skippedDisabled++;
 
                     continue;
@@ -370,7 +375,7 @@ Artisan::command('booking:dispatch-same-day-email-reminders', function () {
                 ->whereNotNull('email')
                 ->where('email', '!=', '');
         })
-        ->select(['id', 'store_id', 'start_at', 'client_id'])
+        ->select(['id', 'store_id', 'start_at', 'client_id', 'status'])
         ->orderBy('id')
         ->chunkById(100, function ($events) use (
             &$count,
@@ -387,6 +392,11 @@ Artisan::command('booking:dispatch-same-day-email-reminders', function () {
                 $storeId = (int) ($event->store_id ?? 0);
                 $settings = $settingsByStore[$storeId] ??= BookingReminderSettings::forStore($storeId > 0 ? $storeId : null);
                 if (! $settings['email_same_day_enabled']) {
+                    $skippedDisabled++;
+
+                    continue;
+                }
+                if (! BookingReminderSettings::sameDayAllowsStatus($settings, (string) $event->status)) {
                     $skippedDisabled++;
 
                     continue;
