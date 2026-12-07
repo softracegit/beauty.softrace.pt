@@ -168,7 +168,7 @@ class MarcacaoServicesActivityLogger
             : Service::query()
                 ->forStore($storeId)
                 ->whereIn('id', array_keys($serviceIds))
-                ->with(['options' => fn ($q) => $q->orderBy('sort_order')])
+                ->with(['allOptions'])
                 ->get()
                 ->keyBy('id');
 
@@ -204,7 +204,7 @@ class MarcacaoServicesActivityLogger
 
         $base = '';
         if ($optionId && $service) {
-            $option = $service->options->firstWhere('id', $optionId);
+            $option = $service->allOptions->firstWhere('id', $optionId);
             $base = trim((string) ($option?->name ?? ''));
         }
         if ($base === '') {

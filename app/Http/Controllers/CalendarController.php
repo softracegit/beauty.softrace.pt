@@ -1694,7 +1694,13 @@ class CalendarController extends Controller
         $servicesPayload = $request->input('services', []);
         if (is_array($servicesPayload) && $servicesPayload !== []) {
             // withTrashed: permite manter/editar marcações cujo serviço já foi para o Arquivo.
-            $this->assertMarcacaoServicesOptionsValid($servicesPayload, true);
+            $keepOptionIds = $calendarEvent->eventServices()
+                ->pluck('calendar_event_services.service_option_id')
+                ->filter()
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+            $this->assertMarcacaoServicesOptionsValid($servicesPayload, true, $keepOptionIds);
         }
         if (($calendarEvent->event_type ?? '') === CalendarEvent::TYPE_MARCACAO) {
             $targetUserId = $request->exists('user_id')
@@ -1949,7 +1955,7 @@ class CalendarController extends Controller
                     ->withTrashed()
                     ->forStore(current_store_id())
                     ->whereIn('id', array_values(array_unique(array_map(fn ($row) => (int) ($row['service_id'] ?? 0), $servicesPayload))))
-                    ->with(['options' => fn ($q) => $q->orderBy('sort_order')])
+                    ->with(['allOptions'])
                     ->get()
                     ->keyBy('id');
                 foreach ($servicesPayload as $i => $item) {
@@ -2772,7 +2778,10 @@ class CalendarController extends Controller
     /**
      * @param  array<int, array<string, mixed>>  $servicesPayload
      */
-    private function assertMarcacaoServicesOptionsValid(array $servicesPayload, bool $allowTrashed = false): void
+    /**
+     * @param  list<int>  $keepOptionIds  Variantes que a marcação já tem: podem estar arquivadas e continuam válidas ao editar.
+     */
+    private function assertMarcacaoServicesOptionsValid(array $servicesPayload, bool $allowTrashed = false, array $keepOptionIds = []): void
     {
         $serviceIds = array_values(array_unique(array_map(fn ($row) => (int) ($row['service_id'] ?? 0), $servicesPayload)));
         $serviceIds = array_values(array_filter($serviceIds, fn (int $id) => $id > 0));
@@ -2782,7 +2791,7 @@ class CalendarController extends Controller
         }
         $services = $servicesQuery
             ->whereIn('id', $serviceIds)
-            ->with(['options' => fn ($q) => $q->orderBy('sort_order')])
+            ->with(['allOptions'])
             ->get()
             ->keyBy('id');
 
@@ -2797,16 +2806,24 @@ class CalendarController extends Controller
                     "services.{$idx}.service_id" => ['Serviço inválido.'],
                 ]);
             }
-            $hasVariants = $service->options->isNotEmpty();
+            $activeOptions = $service->allOptions->filter(fn ($o) => $o->archived_at === null);
+            $hasVariants = $activeOptions->isNotEmpty();
             $optRaw = $item['service_option_id'] ?? null;
             $optId = ($optRaw !== null && $optRaw !== '') ? (int) $optRaw : null;
+            // Variante arquivada que esta marcação já tinha: continua aceite (não obriga a trocar de variante).
+            $keptArchived = $optId
+                && in_array($optId, $keepOptionIds, true)
+                && $service->allOptions->contains('id', $optId);
+            if ($keptArchived) {
+                continue;
+            }
             if ($hasVariants) {
                 if (! $optId) {
                     throw ValidationException::withMessages([
                         "services.{$idx}.service_option_id" => ['Selecione a variante do serviço.'],
                     ]);
                 }
-                if (! $service->options->contains('id', $optId)) {
+                if (! $activeOptions->contains('id', $optId)) {
                     throw ValidationException::withMessages([
                         "services.{$idx}.service_option_id" => ['A variante não pertence a este serviço.'],
                     ]);
@@ -2965,7 +2982,9 @@ class CalendarController extends Controller
         $optId = ($optRaw !== null && $optRaw !== '') ? (int) $optRaw : null;
         if ($optId > 0) {
             $service = $servicesById->get($sid);
-            $opt = $service?->options?->firstWhere('id', $optId);
+            // Na edição vem `allOptions` (inclui arquivadas, já validadas); na criação, só as ativas.
+            $catalogOptions = $service?->relationLoaded('allOptions') ? $service->allOptions : $service?->options;
+            $opt = $catalogOptions?->firstWhere('id', $optId);
             if ($opt) {
                 $row['service_option_id'] = $opt->id;
                 $row['option_name'] = $opt->name;

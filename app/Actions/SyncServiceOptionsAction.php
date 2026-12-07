@@ -15,7 +15,7 @@ final class SyncServiceOptionsAction
     {
         DB::transaction(function () use ($service, $hasOptions, $options): void {
             if (! $hasOptions || $options === []) {
-                $service->options()->delete();
+                $this->removeOptions($service, []);
 
                 return;
             }
@@ -59,8 +59,8 @@ final class SyncServiceOptionsAction
                 $keptIds[] = ServiceOption::create($attributes)->id;
             }
 
-            // Só desaparecem as variantes que foram mesmo retiradas do formulário
-            $service->options()->whereNotIn('id', $keptIds)->delete();
+            // Só saem as variantes que foram mesmo retiradas do formulário
+            $this->removeOptions($service, $keptIds);
 
             $baseline = $service->options()->where('is_baseline', true)->first();
             if ($baseline) {
@@ -71,5 +71,28 @@ final class SyncServiceOptionsAction
                 ]);
             }
         });
+    }
+
+    /**
+     * Retira as variantes ativas que não estão em $keptIds. Uma variante que já tem marcações (passadas ou futuras)
+     * fica arquivada: deixa de aparecer no booking e em novas marcações, mas as marcações mantêm a ligação.
+     * As que nunca foram usadas são apagadas.
+     *
+     * @param  list<int>  $keptIds
+     */
+    private function removeOptions(Service $service, array $keptIds): void
+    {
+        $removed = $service->options()
+            ->when($keptIds !== [], fn ($q) => $q->whereNotIn('id', $keptIds))
+            ->withCount('eventServiceLines')
+            ->get();
+
+        foreach ($removed as $option) {
+            if ((int) $option->event_service_lines_count > 0) {
+                $option->update(['archived_at' => now(), 'is_baseline' => false]);
+            } else {
+                $option->delete();
+            }
+        }
     }
 }

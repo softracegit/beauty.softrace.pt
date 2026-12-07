@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\CalendarEvent;
+use App\Services\BookingReminderSettings;
 use App\Notifications\ClientAppointmentReminderNotification;
 use App\Services\MarcacaoReminderActivityLogger;
 use App\Support\BookingLocale;
@@ -55,6 +56,12 @@ class SendBookingSameDayEmailReminderJob implements ShouldQueue
             if (! in_array((string) $event->status, self::ELIGIBLE_STATUSES, true)) {
                 $this->markFailed('status_not_eligible');
 
+                return;
+            }
+
+            // Confirmada com a opção desligada: não envia nem marca falha (o dispatcher também já a ignora).
+            $reminderSettings = BookingReminderSettings::forStore((int) $event->store_id > 0 ? (int) $event->store_id : null);
+            if (! BookingReminderSettings::sameDayAllowsStatus($reminderSettings, (string) $event->status)) {
                 return;
             }
 

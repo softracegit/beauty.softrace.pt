@@ -53,6 +53,8 @@
                                 'shortDescription' => $opt->short_description,
                             ])
                         </div>
+                        @php $optMarcacoesN = (int) ($opt->future_marcacoes_count ?? 0); @endphp
+                        <span class="service-item-variant-marcacoes"@if($optMarcacoesN > 0) title="Marcações futuras com esta variante"@endif>{{ $optMarcacoesN > 0 ? $optMarcacoesN.' '.($optMarcacoesN === 1 ? 'marcação' : 'marcações') : '' }}</span>
                         <span class="service-item-variant-duration">{{ $opt->isAddon() ? '+' : '' }}{{ $opt->formatted_duration }}</span>
                         <span class="service-item-variant-price">{{ $opt->isAddon() ? '+' : '' }}{{ $opt->formatted_price }}</span>
                     </div>

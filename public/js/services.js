@@ -563,7 +563,9 @@ document.addEventListener('DOMContentLoaded', function() {
                             '<div class="service-item-left min-w-0">' +
                                 '<h6 class="mb-0 service-item-name text-truncate">' + escapeHtml(item.name || 'Sem nome') + addonBadge + '</h6>' +
                                 shortHtml +
-                                '<div class="text-muted small">' + plus + escapeHtml(formatVariantDuration(item.duration)) + '</div>' +
+                                '<div class="text-muted small">' + plus + escapeHtml(formatVariantDuration(item.duration)) +
+                                    (item.id && variantMarcacoesLabel(item.future_marcacoes_count) ? ' · ' + escapeHtml(variantMarcacoesLabel(item.future_marcacoes_count)) : '') +
+                                '</div>' +
                             '</div>' +
                             '<div class="d-flex align-items-center gap-2 flex-shrink-0">' +
                                 '<span class="service-item-price">' + plus + escapeHtml(formatVariantPrice(item.price)) + '</span>' +
@@ -838,6 +840,29 @@ document.addEventListener('DOMContentLoaded', function() {
         renderServiceVariants(prefix);
     }
 
+    /**
+     * Texto do modal de eliminar variante: avisa quando há marcações futuras (a variante fica arquivada, não se perde).
+     * Com 2 variantes, eliminar uma tira as variantes ao serviço: contam as marcações das duas.
+     */
+    function setDeleteVariantConfirmText(prefix, key) {
+        const el = document.getElementById('deleteServiceVariantConfirmText');
+        if (!el) return;
+        const items = serviceVariantsState[prefix] || [];
+        const item = items.find(function (i) { return i.key === key; });
+        const affected = items.length <= 2 ? items : (item ? [item] : []);
+        const total = affected.reduce(function (sum, i) { return sum + (parseInt(i.future_marcacoes_count, 10) || 0); }, 0);
+        if (total === 0) {
+            el.textContent = items.length <= 2
+                ? 'Tem a certeza que deseja eliminar esta variante? O serviço deixa de ter variantes.'
+                : 'Tem a certeza que deseja eliminar esta variante?';
+            return;
+        }
+        const marc = total + (total === 1 ? ' marcação futura' : ' marcações futuras');
+        el.textContent = items.length <= 2
+            ? 'O serviço deixa de ter variantes. As variantes têm ' + marc + ': ficam arquivadas, ou seja, deixam de aparecer no booking e em novas marcações, mas essas marcações mantêm a variante, o preço e a duração.'
+            : 'Esta variante tem ' + marc + '. Fica arquivada: deixa de aparecer no booking e em novas marcações, mas essas marcações mantêm a variante, o preço e a duração.';
+    }
+
     function deleteVariant(prefix, key) {
         const items = serviceVariantsState[prefix];
         const idx = items.findIndex(function (i) { return i.key === key; });
@@ -883,6 +908,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 online_price: opt.online_price,
                 is_baseline: !!opt.is_baseline,
                 type: opt.type === 'addon' && !opt.is_baseline ? 'addon' : 'choice',
+                future_marcacoes_count: parseInt(opt.future_marcacoes_count, 10) || 0,
             };
         });
         ensureBaselineExists(prefix);
@@ -963,6 +989,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     duplicateVariant(prefix, key);
                 } else if (action === 'delete') {
                     pendingVariantDelete = { prefix: prefix, key: key };
+                    setDeleteVariantConfirmText(prefix, key);
                     bootstrap.Modal.getOrCreateInstance(document.getElementById('deleteServiceVariantConfirmModal')).show();
                 }
                 return;
@@ -2278,6 +2305,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // --- Render da lista de serviços (HTML) ---
+    /** «3 marcações» / «1 marcação»; vazio sem marcações (marcações futuras em aberto da variante). */
+    function variantMarcacoesLabel(n) {
+        const count = parseInt(n, 10) || 0;
+        if (count === 0) return '';
+        return count + ' ' + (count === 1 ? 'marcação' : 'marcações');
+    }
+
     function renderServicesList(services, categoryColor, options) {
         const archived = !!(options && options.archived);
         const borderColor = categoryColor || '#6c757d';
@@ -2365,6 +2399,9 @@ document.addEventListener('DOMContentLoaded', function() {
                             '</span>' +
                             renderCatalogItemCopy(opt) +
                             '</div>' +
+                            '<span class="service-item-variant-marcacoes"' + ((parseInt(opt.future_marcacoes_count, 10) || 0) > 0 ? ' title="Marcações futuras com esta variante"' : '') + '>' +
+                            escapeHtml(variantMarcacoesLabel(opt.future_marcacoes_count)) +
+                            '</span>' +
                             '<span class="service-item-variant-duration">' +
                             plus + escapeHtml(formatDuration(opt.duration)) +
                             '</span>' +

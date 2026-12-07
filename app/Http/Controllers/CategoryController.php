@@ -51,7 +51,7 @@ class CategoryController extends Controller
                         ->orderBy('agents.name'),
                     'extras',
                     'fees',
-                    'options',
+                    'options' => fn ($oq) => $oq->withFutureMarcacoesCount(),
                 ])
                 ->withCount([
                     'extras',

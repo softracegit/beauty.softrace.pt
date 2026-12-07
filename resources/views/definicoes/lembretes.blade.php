@@ -118,6 +118,10 @@
             @error('same_day_lead_max_hours')<div class="invalid-feedback">{{ $message }}</div>@enderror
           </div>
         </div>
+        <div class="form-check form-switch mt-3 mb-0">
+          <input class="form-check-input" type="checkbox" name="same_day_include_confirmed" value="1" id="same_day_include_confirmed" @checked(old('same_day_include_confirmed', $r['same_day_include_confirmed'] ?? true))>
+          <label class="form-check-label" for="same_day_include_confirmed">Enviar também a marcações já confirmadas</label>
+        </div>
       </div>
     </div>
 
