@@ -724,6 +724,24 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    /** Hora de chegada (registada pelo servidor ao passar a «Chegou»). */
+    function eventDetailSyncArrivedAt(iso) {
+        var el = $id('eventDetailArrivedAt');
+        if (!el) return;
+        var d = iso ? new Date(iso) : null;
+        if (!d || isNaN(d.getTime())) {
+            el.textContent = '';
+            el.classList.add('d-none');
+            return;
+        }
+        var hh = String(d.getHours()).padStart(2, '0');
+        var mm = String(d.getMinutes()).padStart(2, '0');
+        var dd = String(d.getDate()).padStart(2, '0');
+        var mo = String(d.getMonth() + 1).padStart(2, '0');
+        el.textContent = 'Chegou às ' + hh + ':' + mm + ' (' + dd + '/' + mo + ')';
+        el.classList.remove('d-none');
+    }
+
     function eventDetailSyncStatusSelect(statusVal) {
         marcacaoSyncStatusSelect('eventDetail', statusVal, { allowTerminal: true });
     }
@@ -6314,6 +6332,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         var statusVal = data.status || 'agendado';
         eventDetailSyncStatusSelect(statusVal);
+        eventDetailSyncArrivedAt((data.event_type || '') === 'marcacao' ? data.arrived_at : null);
 
         var sourceBadge = $id('eventDetailMarcacaoSourceBadge');
         if (sourceBadge) {
@@ -16593,6 +16612,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (res.success) {
                         eventDetailOriginalStatus = res.status || status;
                             eventDetailSyncStatusSelect(res.status || status);
+                        eventDetailSyncArrivedAt(res.arrived_at || null);
                         var ev = typeof calendar !== 'undefined' ? calendar.getEventById(evId) : null;
                         if (ev) {
                             ev.setExtendedProp('status', res.status);

@@ -18,6 +18,10 @@ class Booking extends Model
     public const PAYMENT_FAILED = 'failed';
 
     protected $fillable = [
+        'legal_accepted_at',
+        'legal_accepted_ip',
+        'legal_terms_document_id',
+        'legal_privacy_document_id',
         'store_id',
         'public_id',
         'calendar_event_id',
@@ -34,6 +38,7 @@ class Booking extends Model
     ];
 
     protected $casts = [
+        'legal_accepted_at' => 'datetime',
         'request_payload' => 'array',
         'total_price' => 'decimal:2',
         'paid_amount' => 'decimal:2',

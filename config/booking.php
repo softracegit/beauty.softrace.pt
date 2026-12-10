@@ -184,6 +184,9 @@ return [
     // Fallback legado. Em runtime preferir App\Support\DepositPolicy (Definições → Pagamentos → Booking).
     'deposit_percent' => max(0, min(100, (int) env('BOOKING_DEPOSIT_PERCENT', 20))),
 
+    // Validade (meses) do crédito na carteira quando a cliente cancela dentro do prazo (Termos, cláusula 4).
+    'wallet_credit_validity_months' => max(1, (int) env('BOOKING_WALLET_CREDIT_VALIDITY_MONTHS', 12)),
+
     'currency' => strtolower((string) env('BOOKING_CURRENCY', 'eur')),
 
     /*

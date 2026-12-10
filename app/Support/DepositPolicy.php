@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\CrmSetting;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 
 /**
  * Pré-pagamento: regras partilhadas (tiers) + toggles independentes Agenda / Booking.
@@ -17,6 +19,20 @@ final class DepositPolicy
     public const CHANNEL_AGENDA = 'agenda';
 
     public const CHANNEL_BOOKING = 'booking';
+
+    /** Quem paga: todas as clientes, nenhuma, ou por regras (novas e com faltas recentes). */
+    public const WHO_ALL = 'all';
+
+    public const WHO_NONE = 'none';
+
+    public const WHO_RULES = 'rules';
+
+    /** Valores por defeito das regras (Termos, cláusulas 4 e 5). */
+    public const RULES_DEPOSIT_AFTER_DEFAULT = 1;
+
+    public const RULES_FULL_AFTER_DEFAULT = 2;
+
+    public const RULES_WINDOW_MONTHS_DEFAULT = 12;
 
     /**
      * @return array{
@@ -44,6 +60,9 @@ final class DepositPolicy
     public static function setForStore(array $policy, ?int $storeId = null): void
     {
         $normalized = self::normalize($policy);
+        if ($normalized['who_pays'] === self::WHO_RULES && $normalized['rules_count_from'] === null) {
+            $normalized['rules_count_from'] = self::defaultCountFrom($storeId);
+        }
         CrmSetting::setString(
             CrmSetting::KEY_BOOKING_DEPOSIT_POLICY,
             json_encode($normalized, JSON_UNESCAPED_UNICODE),
@@ -52,19 +71,65 @@ final class DepositPolicy
         // Chave legada = toggle Booking.
         CrmSetting::setBool(
             CrmSetting::KEY_BOOKING_ONLINE_PAYMENT_REQUIRED,
-            $normalized['booking_enabled'],
+            $normalized['booking_enabled'] && $normalized['who_pays'] !== self::WHO_NONE,
             $storeId,
         );
     }
 
+    /**
+     * Ao ligar «por regras» (ou numa política antiga sem o campo), as faltas passam a contar a partir de hoje,
+     * para não penalizar o histórico anterior às regras. Se a loja já estava em «por regras» e a data foi apagada,
+     * fica vazia (conta toda a janela).
+     */
+    private static function defaultCountFrom(?int $storeId): ?string
+    {
+        $raw = CrmSetting::getString(CrmSetting::KEY_BOOKING_DEPOSIT_POLICY, '', $storeId);
+        $previous = $raw !== '' ? json_decode($raw, true) : null;
+        if (is_array($previous)
+            && ($previous['who_pays'] ?? null) === self::WHO_RULES
+            && array_key_exists('rules_count_from', $previous)) {
+            return null;
+        }
+
+        $now = $storeId !== null && $storeId > 0
+            ? StoreBusinessTime::nowForStore($storeId)
+            : now((string) config('booking.business_timezone', 'Europe/Lisbon'));
+
+        return $now->toDateString();
+    }
+
+    /**
+     * Início (UTC) da contagem de faltas: o mais recente entre «hoje − N meses» e a data «contar a partir de» (meia-noite da loja).
+     */
+    public static function incidentsSince(array $policy, ?int $storeId = null): CarbonInterface
+    {
+        $since = now()->subMonths(max(1, (int) ($policy['rules_window_months'] ?? self::RULES_WINDOW_MONTHS_DEFAULT)));
+        $from = $policy['rules_count_from'] ?? null;
+        if (is_string($from) && $from !== '') {
+            $tz = $storeId !== null && $storeId > 0
+                ? StoreBusinessTime::timezoneForStore($storeId)
+                : (string) config('booking.business_timezone', 'Europe/Lisbon');
+            $fromUtc = Carbon::createFromFormat('Y-m-d', $from, $tz)->startOfDay()->utc();
+            if ($fromUtc->greaterThan($since)) {
+                return $fromUtc;
+            }
+        }
+
+        return $since;
+    }
+
     public static function isAgendaEnabled(?int $storeId = null): bool
     {
-        return self::forStore($storeId)['agenda_enabled'] === true;
+        $policy = self::forStore($storeId);
+
+        return $policy['agenda_enabled'] === true && $policy['who_pays'] !== self::WHO_NONE;
     }
 
     public static function isBookingEnabled(?int $storeId = null): bool
     {
-        return self::forStore($storeId)['booking_enabled'] === true;
+        $policy = self::forStore($storeId);
+
+        return $policy['booking_enabled'] === true && $policy['who_pays'] !== self::WHO_NONE;
     }
 
     /** @deprecated Use isBookingEnabled() / isAgendaEnabled() */
@@ -252,6 +317,37 @@ final class DepositPolicy
             'agenda_enabled' => $agendaEnabled,
             'booking_enabled' => $bookingEnabled,
             'tiers' => array_values($tiers),
+        ] + self::normalizeWhoPays($input);
+    }
+
+    /**
+     * Quem paga e parâmetros das regras (vêm no mesmo JSON da política; sem valor = todas pagam, como antes).
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{who_pays: string, rules_deposit_after: int, rules_full_after: int, rules_window_months: int, rules_count_from: string|null}
+     */
+    public static function normalizeWhoPays(array $input): array
+    {
+        $who = (string) ($input['who_pays'] ?? self::WHO_ALL);
+        if (! in_array($who, [self::WHO_ALL, self::WHO_NONE, self::WHO_RULES], true)) {
+            $who = self::WHO_ALL;
+        }
+        $depositAfter = max(1, min(20, (int) ($input['rules_deposit_after'] ?? self::RULES_DEPOSIT_AFTER_DEFAULT)));
+        // 0 = sem pagamento integral antecipado.
+        $fullAfter = max(0, min(20, (int) ($input['rules_full_after'] ?? self::RULES_FULL_AFTER_DEFAULT)));
+        $window = max(1, min(36, (int) ($input['rules_window_months'] ?? self::RULES_WINDOW_MONTHS_DEFAULT)));
+        $countFrom = trim((string) ($input['rules_count_from'] ?? ''));
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $countFrom) !== 1
+            || ! checkdate((int) substr($countFrom, 5, 2), (int) substr($countFrom, 8, 2), (int) substr($countFrom, 0, 4))) {
+            $countFrom = null;
+        }
+
+        return [
+            'who_pays' => $who,
+            'rules_deposit_after' => $depositAfter,
+            'rules_full_after' => $fullAfter,
+            'rules_window_months' => $window,
+            'rules_count_from' => $countFrom,
         ];
     }
 
@@ -280,7 +376,7 @@ final class DepositPolicy
                     'value' => (float) $percent,
                 ],
             ],
-        ];
+        ] + self::normalizeWhoPays([]);
     }
 
     /**
@@ -288,6 +384,10 @@ final class DepositPolicy
      */
     private static function channelActive(array $policy, string $channel): bool
     {
+        if (($policy['who_pays'] ?? self::WHO_ALL) === self::WHO_NONE) {
+            return false;
+        }
+
         return match ($channel) {
             self::CHANNEL_AGENDA => $policy['agenda_enabled'] === true,
             self::CHANNEL_BOOKING => $policy['booking_enabled'] === true,

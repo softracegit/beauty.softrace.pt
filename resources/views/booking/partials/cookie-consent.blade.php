@@ -12,7 +12,7 @@
     <div class="booking-cookie-consent__inner container-fluid">
         <p id="bookingCookieConsentText" class="booking-cookie-consent__text mb-0">
             {{ __('booking.cookie_consent.message') }}
-            <a href="{{ route('legal.cookies') }}" class="booking-cookie-consent__link" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.cookies') }}</a>.
+            <a href="{{ route('legal.cookies', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" class="booking-cookie-consent__link" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.cookies') }}</a>.
         </p>
         <div class="booking-cookie-consent__actions">
             <button type="button" class="btn btn-sm booking-cookie-consent__refuse flex-shrink-0" id="bookingCookieConsentRefuse">

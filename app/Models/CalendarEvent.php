@@ -46,6 +46,9 @@ class CalendarEvent extends Model
                 'avisou_dentro_prazo',
                 'cancellation_evaluated_at',
                 'cancellation_notice_hours_applied',
+                'incident_waived_at',
+                'incident_waived_reason',
+                'arrived_at',
                 'wallet_credit_amount_cents',
                 'eventable_type',
                 'eventable_id',
@@ -261,7 +264,56 @@ class CalendarEvent extends Model
         });
     }
 
+    protected static function booted(): void
+    {
+        static::saving(function (CalendarEvent $event): void {
+            $event->syncArrivedAtWithStatus();
+        });
+    }
+
+    /**
+     * Ao passar a «Chegou» guarda a hora de chegada (só a primeira vez).
+     * Se voltar a um estado anterior à chegada ou a «Faltou», a hora é apagada (foi engano).
+     */
+    public function syncArrivedAtWithStatus(): void
+    {
+        if (! $this->isDirty('status') || ($this->event_type ?? '') !== self::TYPE_MARCACAO) {
+            return;
+        }
+
+        if ($this->status === self::STATUS_CHEGOU && $this->arrived_at === null && ! $this->isDirty('arrived_at')) {
+            $this->arrived_at = now();
+
+            return;
+        }
+
+        if (in_array($this->status, [
+            self::STATUS_AGENDADO,
+            self::STATUS_NOTIFICADO,
+            self::STATUS_CONFIRMADO,
+            self::STATUS_FALTOU,
+        ], true) && ! $this->isDirty('arrived_at')) {
+            $this->arrived_at = null;
+        }
+    }
+
+    /** Falta ou cancelamento fora do prazo (conta para o pré-pagamento, salvo «não conta»). */
+    public function isDepositIncidentCandidate(): bool
+    {
+        return $this->status === self::STATUS_FALTOU
+            || ($this->status === self::STATUS_CANCELADO && $this->avisou_dentro_prazo === false);
+    }
+
+    public function incidentWaivedBy(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'incident_waived_by_user_id');
+    }
+
     protected $fillable = [
+        'legal_accepted_at',
+        'legal_accepted_ip',
+        'legal_terms_document_id',
+        'legal_privacy_document_id',
         'store_id',
         'title',
         'start_at',
@@ -293,12 +345,17 @@ class CalendarEvent extends Model
         'avisou_dentro_prazo',
         'cancellation_evaluated_at',
         'cancellation_notice_hours_applied',
+        'incident_waived_at',
+        'incident_waived_reason',
+        'incident_waived_by_user_id',
+        'arrived_at',
         'wallet_credit_amount_cents',
         'eventable_type',
         'eventable_id',
     ];
 
     protected $casts = [
+        'legal_accepted_at' => 'datetime',
         'start_at' => 'datetime',
         'end_at' => 'datetime',
         'created_at' => 'datetime',
@@ -312,6 +369,8 @@ class CalendarEvent extends Model
         'booking_email_same_day_sent_at' => 'datetime',
         'booking_email_same_day_failed_at' => 'datetime',
         'cancellation_evaluated_at' => 'datetime',
+        'incident_waived_at' => 'datetime',
+        'arrived_at' => 'datetime',
         'refund_reserva' => 'boolean',
         'avisou_dentro_prazo' => 'boolean',
         'cancellation_notice_hours_applied' => 'integer',

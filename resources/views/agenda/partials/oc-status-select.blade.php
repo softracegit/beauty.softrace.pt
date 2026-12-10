@@ -47,4 +47,5 @@
             <span class="badge event-detail-marcacao-source-badge d-none" id="eventDetailMarcacaoSourceBadge"></span>
         @endif
     </div>
+    <div class="small text-muted mt-1 d-none" id="{{ $prefix }}ArrivedAt"></div>
 </div>

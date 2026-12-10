@@ -99,6 +99,7 @@ return [
         'terms' => 'Términos y Condiciones',
         'privacy' => 'Política de Privacidad',
         'cookies' => 'Política de Cookies',
+        'accept' => 'He leído y acepto los :terms y la :privacy.',
     ],
 
     'cookie_consent' => [
@@ -336,6 +337,7 @@ return [
         'save_card' => 'Guardar tarjeta',
         'wallet_balance_label' => 'Saldo disponible',
         'wallet_balance_hint' => 'Créditos de :business para usar en reservas o pagos en tienda. No son reembolsos bancarios.',
+        'wallet_expires_line' => 'Válido hasta el :date: :amount',
         'wallet_history_title' => 'Historial',
         'wallet_history_subtitle' => 'Movimientos de créditos en tu monedero.',
         'wallet_empty' => 'Aún no tienes movimientos en el monedero.',
@@ -445,6 +447,7 @@ return [
     ],
 
     'js' => [
+        'accept_terms_required' => 'Para terminar, acepta los Términos y Condiciones y la Política de Privacidad.',
         'service_one' => 'servicio',
         'services_other' => 'servicios',
         'extra_fallback' => 'Extra',
@@ -552,6 +555,7 @@ return [
     ],
 
     'validation' => [
+        'accept_terms' => 'Para terminar, acepta los Términos y Condiciones y la Política de Privacidad.',
         'billing_nif_digits' => 'Introduce un NIF de 9 dígitos.',
         'services_different_stores' => 'Los servicios no pertenecen a la misma tienda.',
         'services_wrong_store' => 'Los servicios no pertenecen a esta tienda.',
@@ -630,6 +634,7 @@ return [
         'cancel_too_late_contact_store' => 'Ya no es posible cancelar online. El plazo era hasta :deadline. Contacta con la tienda.',
         'payment_disabled' => 'El pago online está desactivado. Confirma la reserva sin pago.',
         'payment_not_configured' => 'Los pagos online no están configurados.',
+        'payment_methods_none' => 'En este momento no es posible realizar pagos online. Por favor, contáctenos.',
         'deposit_zero' => 'El importe del depósito es cero. Contacta con la tienda.',
         'card_minimum' => 'El importe mínimo para pago con tarjeta es 0,50 €. Usa créditos del monedero o añade más servicios.',
         'payment_start_failed' => 'No se pudo iniciar el pago. Inténtalo de nuevo.',
@@ -687,7 +692,9 @@ return [
         'same_day_reminder_body' => "Recordatorio:\nCita hoy a las :time\n\nGracias\n+351300505149 / +351928116651",
         'reminder_when_today' => 'hoy a las :time',
         'reminder_when_tomorrow' => 'manana a las :time',
-        'reminder_when_date' => 'el :date a las :time',
+        'reminder_when_date' => 'el :weekday :date a las :time',
+        // Sem acentos fora do alfabeto GSM-7, para o SMS continuar a ser de 160 caracteres.
+        'weekdays_short' => ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'],
     ],
 
     'mail' => [
@@ -705,6 +712,14 @@ return [
         'verification_expires' => 'Este código caduca en :minutes minutos.',
         'verification_ignore' => 'Si no has solicitado esta verificación, por favor ignora este correo electrónico.',
         'verification_continue' => 'Continuar con la reserva online',
+    ],
+
+    'deposit_requirement' => [
+        'new_client' => 'Al ser su primera cita con nosotros, se solicita un prepago para confirmar la reserva.',
+        'incidents' => 'Debido a una ausencia o cancelación fuera de plazo en los últimos :months meses, se solicita un prepago para confirmar la reserva.',
+        'incidents_full' => 'Debido a ausencias o cancelaciones fuera de plazo en los últimos :months meses, se solicita el pago íntegro por adelantado.',
+        'regular_client' => 'Como cliente habitual, no necesita realizar un prepago en esta cita.',
+        'full_label' => 'Pago íntegro',
     ],
 
 ];

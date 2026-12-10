@@ -98,4 +98,86 @@ class BookingAvailabilityMinLeadTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_antecedencia_por_loja_definida_no_crm(): void
+    {
+        $fx = $this->fixture();
+        $tz = (string) config('booking.business_timezone', 'Europe/Lisbon');
+        \App\Models\CrmSetting::setInt(\App\Models\CrmSetting::KEY_BOOKING_MIN_LEAD_MINUTES, 120, $fx['store']->id);
+
+        Carbon::setTestNow(Carbon::parse('2026-10-21 10:10:00', $tz));
+
+        $slots = $this->getJson(route('booking.availability', [
+            'store' => $fx['store']->slug,
+            'date' => '2026-10-21',
+            'agent_id' => $fx['agent']->id,
+            'duration' => 30,
+        ]))->assertOk()->json('slots');
+
+        $this->assertNotEmpty($slots);
+        $this->assertSame('12:15', $slots[0]);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_antecedencia_de_um_dia_limita_tambem_o_dia_seguinte(): void
+    {
+        $fx = $this->fixture();
+        $tz = (string) config('booking.business_timezone', 'Europe/Lisbon');
+        \App\Models\CrmSetting::setInt(\App\Models\CrmSetting::KEY_BOOKING_MIN_LEAD_MINUTES, 1440, $fx['store']->id);
+
+        // Quarta às 10:10 com 24 h de antecedência: hoje nada; amanhã só a partir das 10:15.
+        Carbon::setTestNow(Carbon::parse('2026-10-21 10:10:00', $tz));
+
+        $today = $this->getJson(route('booking.availability', [
+            'store' => $fx['store']->slug, 'date' => '2026-10-21', 'agent_id' => $fx['agent']->id, 'duration' => 30,
+        ]))->assertOk()->json('slots');
+        $this->assertSame([], $today);
+
+        $tomorrow = $this->getJson(route('booking.availability', [
+            'store' => $fx['store']->slug, 'date' => '2026-10-22', 'agent_id' => $fx['agent']->id, 'duration' => 30,
+        ]))->assertOk()->json('slots');
+        $this->assertNotEmpty($tomorrow);
+        $this->assertSame('10:15', $tomorrow[0]);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_definicoes_guardam_a_antecedencia(): void
+    {
+        $fx = $this->fixture();
+        $org = $fx['store']->organization;
+        $admin = User::query()->create([
+            'name' => 'Admin Lead', 'email' => 'admin-lead@test.test', 'password' => Hash::make('password'),
+            'role' => User::ROLE_ADMIN, 'organization_id' => $org->id,
+        ]);
+        Agent::query()->create(['user_id' => $admin->id, 'store_id' => $fx['store']->id, 'name' => 'Admin Lead', 'status' => Agent::STATUS_ACTIVE]);
+        $admin->stores()->sync([$fx['store']->id]);
+        $storeId = (int) $fx['store']->id;
+        $C = \App\Models\CrmSetting::class;
+
+        $this->actingAs($admin)
+            ->withSession([\App\Http\Middleware\SetCurrentStore::SESSION_KEY => $storeId])
+            ->get(route('definicoes.marcacoes'))
+            ->assertOk()
+            ->assertSee('Antecedência mínima para marcar')
+            ->assertSee('name="booking_min_lead_minutes"', false);
+
+        $this->actingAs($admin)
+            ->withSession([\App\Http\Middleware\SetCurrentStore::SESSION_KEY => $storeId])
+            ->post(route('definicoes.marcacoes.update'), [
+                'booking_min_lead_minutes' => 45,
+                'booking_slot_hold_minutes' => $C::bookingSlotHoldMinutes($storeId),
+                'booking_cart_ttl_hours' => $C::bookingCartTtlHours($storeId),
+                'booking_slot_interval_minutes' => $C::bookingSlotIntervalMinutes($storeId),
+                'booking_cancellation_notice_hours' => $C::bookingCancellationNoticeHours($storeId),
+                'booking_any_staff_rule' => $C::bookingAnyStaffRule($storeId),
+                'booking_theme' => $C::bookingTheme($storeId),
+                'booking_width' => $C::bookingWidth($storeId),
+                'booking_services_layout' => $C::bookingServicesLayout($storeId),
+            ])
+            ->assertRedirect(route('definicoes.marcacoes'));
+
+        $this->assertSame(45, $C::bookingMinLeadMinutes($storeId));
+    }
 }

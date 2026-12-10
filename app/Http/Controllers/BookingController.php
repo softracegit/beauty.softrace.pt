@@ -15,8 +15,11 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\CancellationPolicyService;
 use App\Services\ClientWalletService;
+use App\Services\DepositRequirementService;
 use App\Support\AgentServiceExtras;
 use App\Support\CurrentStore;
+use App\Support\DepositPolicy;
+use App\Support\PaymentMethodCatalog;
 use App\Support\PortugueseNationalHolidays;
 use App\Support\WeeklyScheduleWindow;
 use App\Rules\ClientFullName;
@@ -297,17 +300,16 @@ class BookingController extends Controller
         if ($storeDayWindow === null) {
             return response()->json(['slots' => []]);
         }
-        $minLeadMinutes = max(0, (int) config('booking.min_lead_minutes', 30));
+        $minLeadMinutes = CrmSetting::bookingMinLeadMinutes((int) $this->bookingStore()->id);
         $nowLocal = now($tz);
-        $isToday = $day->isSameDay($nowLocal);
         $minLeadStart = null;
-        if ($isToday) {
-            $leadMoment = $nowLocal->copy()->addMinutes($minLeadMinutes);
-            // Se agora + antecedência já cai no dia seguinte, não há slots válidos hoje
-            // (senão minLeadStart fica "00:xx" e volta a mostrar manhã/tarde de hoje).
-            if (! $leadMoment->isSameDay($day)) {
-                return response()->json(['slots' => []]);
-            }
+        // Antecedência mínima (por loja, pode passar de um dia): dias antes do limite ficam sem slots;
+        // no dia do limite só a partir dessa hora.
+        $leadMoment = $nowLocal->copy()->addMinutes($minLeadMinutes);
+        if ($day->copy()->startOfDay()->lt($leadMoment->copy()->startOfDay())) {
+            return response()->json(['slots' => []]);
+        }
+        if ($leadMoment->isSameDay($day)) {
             $minLeadStart = ((int) $leadMoment->hour * 60) + (int) $leadMoment->minute;
         }
 
@@ -488,6 +490,20 @@ class BookingController extends Controller
                 ->get();
         }
         $onlineBookingPaymentRequired = CrmSetting::onlineBookingPaymentRequired($this->bookingStoreId());
+        $depositExemptMessage = null;
+        if ($onlineBookingPaymentRequired && $client) {
+            // Cliente habitual sem faltas: a dispensa não depende do valor, por isso decide-se já ao abrir a página.
+            $requirement = app(DepositRequirementService::class)->forClient(
+                $client,
+                (int) $this->bookingStoreId(),
+                DepositPolicy::CHANNEL_BOOKING,
+                1.0,
+            );
+            if ($requirement['reason'] === 'regular_client') {
+                $onlineBookingPaymentRequired = false;
+                $depositExemptMessage = __('booking.deposit_requirement.regular_client');
+            }
+        }
         $walletBalanceCents = $client
             ? app(ClientWalletService::class)->getBalanceCents($client)
             : 0;
@@ -500,8 +516,11 @@ class BookingController extends Controller
             'savedCards' => $savedCards,
             'walletBalanceCents' => $walletBalanceCents,
             'onlineBookingPaymentRequired' => $onlineBookingPaymentRequired,
+            'depositExemptMessage' => $depositExemptMessage,
+            'bookingStripeMethods' => PaymentMethodCatalog::bookingStripeTypes($this->bookingStoreId()),
             'bookingPaymentIntentUrl' => route('booking.payment.intent', ['store' => $this->bookingStoreSlug()]),
             'bookingPaymentCompleteUrl' => route('booking.payment.complete', ['store' => $this->bookingStoreSlug()]),
+            'bookingAcceptTermsUrl' => route('booking.payment.accept_terms', ['store' => $this->bookingStoreSlug()]),
             'bookingConfirmWithoutPaymentUrl' => route('booking.confirm.without_payment', ['store' => $this->bookingStoreSlug()]),
             'bookingCancellationPreviewUrl' => route('booking.cancellation.preview', ['store' => $this->bookingStoreSlug()]),
         ]));

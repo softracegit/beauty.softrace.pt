@@ -62,6 +62,9 @@
       <div class="csheet-hero__meta">
         <span><i class="ph ph-calendar-blank" aria-hidden="true"></i> {{ \App\Support\DateTimeDisplay::marcacao($ev->start_at, $storeId, 'd/m/Y') }}</span>
         <span><i class="ph ph-clock" aria-hidden="true"></i> {{ \App\Support\DateTimeDisplay::marcacao($ev->start_at, $storeId, 'H:i') }}–{{ \App\Support\DateTimeDisplay::marcacao($ev->end_at, $storeId, 'H:i') }}</span>
+        @if($ev->arrived_at)
+          <span title="Hora de chegada"><i class="ph ph-map-pin" aria-hidden="true"></i> Chegou às {{ \App\Support\DateTimeDisplay::marcacao($ev->arrived_at, $storeId, 'H:i') }}</span>
+        @endif
         @if($ev->user?->name)
           <span><i class="ph ph-user" aria-hidden="true"></i> {{ $ev->user->name }}</span>
         @endif
@@ -226,6 +229,34 @@
       </div>
       @if($ev->status === CalendarEvent::STATUS_FALTOU && !$ev->cancellation_type && !$ev->cancellation_reason)
         <p class="csheet-empty mb-0">Sem informação adicional registada.</p>
+      @endif
+      @if($ev->isDepositIncidentCandidate())
+        <div class="mt-3 pt-3 border-top">
+          @if($ev->incident_waived_at)
+            <p class="small mb-2">
+              <strong>Não conta para o pré-pagamento.</strong>
+              {{ $ev->incident_waived_reason }}
+              <span class="text-muted">— {{ $ev->incidentWaivedBy?->name ?? '—' }}, {{ $ev->incident_waived_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</span>
+            </p>
+            @if(auth()->user()?->isAdmin())
+              <form method="POST" action="{{ route('relatorios.marcacoes.incident-waiver.destroy', $ev) }}" class="m-0">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-light btn-sm">Voltar a contar</button>
+              </form>
+            @endif
+          @else
+            <p class="small text-muted mb-2">Conta para as regras do pré-pagamento (faltas nos últimos meses).</p>
+            @if(auth()->user()?->isAdmin())
+              <form method="POST" action="{{ route('relatorios.marcacoes.incident-waiver', $ev) }}" class="d-flex flex-wrap gap-2 m-0">
+                @csrf
+                <input type="text" name="incident_waived_reason" class="form-control form-control-sm flex-grow-1" style="min-width: 12rem;"
+                  maxlength="255" required placeholder="Motivo (ex.: urgência médica justificada)">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Não conta</button>
+              </form>
+            @endif
+          @endif
+        </div>
       @endif
     </section>
   @endif

@@ -25,7 +25,9 @@
         data-booking-payment-required="{{ ($onlineBookingPaymentRequired ?? true) ? '1' : '0' }}"
         data-booking-payment-intent-url="{{ $bookingPaymentIntentUrl }}"
         data-booking-payment-complete-url="{{ $bookingPaymentCompleteUrl }}"
+        data-booking-accept-terms-url="{{ $bookingAcceptTermsUrl ?? '' }}"
         data-booking-confirm-without-payment-url="{{ $bookingConfirmWithoutPaymentUrl }}"
+        data-booking-stripe-methods="{{ implode(',', $bookingStripeMethods ?? []) }}"
         @php
             $bookingStoreIdForDeposit = isset($bookingStore) ? (int) $bookingStore->id : \App\Models\Store::defaultPublicBookingStoreId();
             $bookingDepositPolicy = \App\Support\DepositPolicy::forStore($bookingStoreIdForDeposit);
@@ -137,6 +139,11 @@
                                             @include('booking.partials.checkout-invoice-options', ['bookingClient' => $bookingClient ?? null])
                                         </div>
 
+                                        @if (filled($depositExemptMessage ?? null))
+                                            <p class="booking-step3-block small text-muted mb-3" role="status">{{ $depositExemptMessage }}</p>
+                                        @endif
+                                        <p id="booking-deposit-requirement-msg" class="booking-step3-block small text-muted mb-3 d-none" role="status"></p>
+
                                         <div id="booking-payment-panel" class="booking-step3-block booking-step3-payment d-none"@if(!($onlineBookingPaymentRequired ?? true)) hidden @endif>
                                             <header class="mb-3">
                                                 <h2 class="h6 fw-semibold text-dark mb-2">{{ __('booking.flow.payment_heading') }}</h2>
@@ -234,6 +241,17 @@
                                             'bookingCancellationPreviewUrl' => $bookingCancellationPreviewUrl ?? null,
                                             'onlineBookingPaymentRequired' => $onlineBookingPaymentRequired ?? true,
                                         ])
+                                        @php $legalLinkQuery = array_filter(['loja' => $bookingStoreSlug ?? null]); @endphp
+                                        <div class="form-check booking-accept-terms mt-3 pt-3 border-top">
+                                            <input class="form-check-input" type="checkbox" value="1" id="booking-accept-terms" required>
+                                            <label class="form-check-label small" for="booking-accept-terms">
+                                                {!! __('booking.legal.accept', [
+                                                    'terms' => '<a href="'.e(route('legal.terms', $legalLinkQuery)).'" target="_blank" rel="noopener noreferrer">'.e(__('booking.legal.terms')).'</a>',
+                                                    'privacy' => '<a href="'.e(route('legal.privacy', $legalLinkQuery)).'" target="_blank" rel="noopener noreferrer">'.e(__('booking.legal.privacy')).'</a>',
+                                                ]) !!}
+                                            </label>
+                                            <p id="booking-accept-terms-error" class="booking-accept-terms__error small mb-0 mt-2 d-none" role="alert"></p>
+                                        </div>
                                         </div>
                                     </div>
                                 </div>

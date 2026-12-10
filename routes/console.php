@@ -5,6 +5,7 @@ use App\Jobs\SendBookingReminderSmsJob;
 use App\Jobs\SendBookingSameDayEmailReminderJob;
 use App\Jobs\SendBookingSameDayReminderSmsJob;
 use App\Models\CalendarEvent;
+use App\Models\CrmSetting;
 use App\Services\BookingReminderSettings;
 use App\Services\ClientWalletService;
 use App\Services\VendusApiService;
@@ -82,26 +83,29 @@ Artisan::command('booking:dispatch-sms-reminders', function () {
     $settingsByStore = [];
     $dispatchedByStore = [];
 
-    // Início do «amanhã» civil na timezone de negócio → intervalo em UTC na BD.
+    // «Amanhã» civil na timezone de negócio: regra de recurso para marcações feitas já dentro do prazo de cancelamento.
     $tomorrowStartLocal = $nowLocal->addDay()->startOfDay();
     $tomorrowEndLocal = $tomorrowStartLocal->addDay();
-    $windowStartUtc = $tomorrowStartLocal->utc();
-    $windowEndUtc = $tomorrowEndLocal->utc();
+    $tomorrowStartUtc = $tomorrowStartLocal->utc();
+    $tomorrowEndUtc = $tomorrowEndLocal->utc();
+    $noticeByStore = [];
 
     $count = 0;
     $skippedDisabled = 0;
     $skippedWindow = 0;
     $skippedTooSoon = 0;
+    $skippedNotYet = 0;
     $blockedCountry = 0;
     $failed = 0;
 
+    // Candidatas: os próximos 15 dias (antecedência máx. 7 dias + prazo de cancelamento); o filtro fino é por loja.
     CalendarEvent::query()
         ->where('event_type', CalendarEvent::TYPE_MARCACAO)
         ->where('status', CalendarEvent::STATUS_AGENDADO)
         ->whereNull('booking_sms_reminder_sent_at')
         ->whereNull('booking_sms_reminder_failed_at')
-        ->where('start_at', '>=', $windowStartUtc)
-        ->where('start_at', '<', $windowEndUtc)
+        ->where('start_at', '>', $nowUtc)
+        ->where('start_at', '<', $nowUtc->addDays(15))
         ->whereHas('client', function ($q): void {
             $q->where('notify_sms_booking_reminders', true)
                 ->whereNotNull('phone')
@@ -115,18 +119,38 @@ Artisan::command('booking:dispatch-sms-reminders', function () {
             &$skippedDisabled,
             &$skippedWindow,
             &$skippedTooSoon,
+            &$skippedNotYet,
             &$blockedCountry,
             &$failed,
             &$settingsByStore,
             &$dispatchedByStore,
+            &$noticeByStore,
             $nowUtc,
-            $hourLocal
+            $hourLocal,
+            $tomorrowStartUtc,
+            $tomorrowEndUtc
         ): bool {
             foreach ($events as $event) {
                 $storeId = (int) ($event->store_id ?? 0);
                 $settings = $settingsByStore[$storeId] ??= BookingReminderSettings::forStore($storeId > 0 ? $storeId : null);
                 if (! $settings['sms_day_before_enabled']) {
                     $skippedDisabled++;
+
+                    continue;
+                }
+                // Sai a partir de «fim do prazo de cancelamento − X h», para a cliente ainda poder cancelar sem custos.
+                // Se a marcação foi feita já dentro do prazo, fica a regra antiga: SMS no dia anterior.
+                $noticeHours = $noticeByStore[$storeId] ??= CrmSetting::bookingCancellationNoticeHours($storeId > 0 ? $storeId : null);
+                $startUtc = $event->start_at->copy()->utc();
+                $deadlineUtc = $startUtc->copy()->subHours(max(0, $noticeHours));
+                $targetUtc = BookingReminderSettings::confirmSmsTargetUtc($settings, $startUtc, $noticeHours);
+                $beforeDeadline = $nowUtc->lt($deadlineUtc);
+                $dueEarly = $beforeDeadline && $nowUtc->gte($targetUtc);
+                $dueFallback = ! $beforeDeadline
+                    && $startUtc->gte($tomorrowStartUtc)
+                    && $startUtc->lt($tomorrowEndUtc);
+                if (! $dueEarly && ! $dueFallback) {
+                    $skippedNotYet++;
 
                     continue;
                 }
@@ -183,10 +207,11 @@ Artisan::command('booking:dispatch-sms-reminders', function () {
         });
 
     $this->info(sprintf(
-        'SMS lembretes despachados: %d (dia da marcação = amanhã %s; TZ=%s; desligados=%d; fora janela=%d; adiados delay=%d; país bloqueado=%d; falhas=%d)',
+        'SMS lembretes despachados: %d (antes do fim do prazo de cancelamento, ou amanhã %s se já dentro do prazo; TZ=%s; ainda não=%d; desligados=%d; fora janela=%d; adiados delay=%d; país bloqueado=%d; falhas=%d)',
         $count,
         $tomorrowStartLocal->format('Y-m-d'),
         $tz,
+        $skippedNotYet,
         $skippedDisabled,
         $skippedWindow,
         $skippedTooSoon,
@@ -195,7 +220,7 @@ Artisan::command('booking:dispatch-sms-reminders', function () {
     ));
 
     return self::SUCCESS;
-})->purpose('Despacha SMS de lembrete no dia anterior à marcação (timezone de negócio)');
+})->purpose('Despacha o SMS de confirmação antes do fim do prazo de cancelamento (ou no dia anterior, se já dentro do prazo)');
 
 Schedule::command('booking:dispatch-sms-reminders')
     ->everyMinute()
@@ -879,3 +904,15 @@ Artisan::command(
         return self::SUCCESS;
     }
 )->purpose('Exporta dados da loja para importar no servidor via phpMyAdmin');
+
+Artisan::command('wallet:expire-credits', function (ClientWalletService $wallet) {
+    $count = $wallet->expireDueCredits();
+    $this->info(sprintf('Créditos expirados: %d', $count));
+
+    return self::SUCCESS;
+})->purpose('Regista como «Crédito expirado» os créditos da carteira com validade ultrapassada (ex.: 12 meses após um cancelamento)');
+
+Schedule::command('wallet:expire-credits')
+    ->dailyAt('03:17')
+    ->timezone((string) config('booking.business_timezone', 'Europe/Lisbon'))
+    ->withoutOverlapping(30);

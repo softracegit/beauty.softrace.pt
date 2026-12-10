@@ -12,6 +12,11 @@
   $bookingOn = !empty($policy['booking_enabled']) || (
     !array_key_exists('booking_enabled', $policy) && !empty($policy['enabled'])
   );
+  $whoPays = in_array($policy['who_pays'] ?? 'all', ['all', 'none', 'rules'], true) ? $policy['who_pays'] : 'all';
+  $rulesDepositAfter = (int) ($policy['rules_deposit_after'] ?? 1);
+  $rulesFullAfter = (int) ($policy['rules_full_after'] ?? 2);
+  $rulesWindow = (int) ($policy['rules_window_months'] ?? 12);
+  $rulesCountFrom = (string) ($policy['rules_count_from'] ?? '');
   $tiers = is_array($policy['tiers'] ?? null) ? $policy['tiers'] : [];
   if ($tiers === []) {
       $tiers = [['up_to' => null, 'mode' => 'percent', 'value' => 20]];
@@ -39,8 +44,62 @@
     <p class="small text-muted mb-0 mt-1">Exige o pré-pagamento no site público de marcações.</p>
   </div>
 
+  <div class="pay-toggle-row border-bottom" data-deposit-who-pays>
+    <p class="fw-semibold mb-1">Quem paga</p>
+    <div class="d-flex flex-column gap-1 mb-2">
+      @foreach ([
+        'all' => ['Todas as clientes', 'Pré-pagamento em todas as marcações.'],
+        'rules' => ['Por regras', 'Novas clientes e clientes com faltas recentes pagam; clientes habituais sem faltas não pagam.'],
+        'none' => ['Nenhuma cliente', 'Sem pré-pagamento na Agenda nem no Booking.'],
+      ] as $value => [$label, $help])
+        <div class="form-check m-0">
+          <input class="form-check-input" type="radio" name="deposit_who_pays" value="{{ $value }}"
+            id="{{ $idPrefix }}deposit_who_pays_{{ $value }}" @checked($whoPays === $value)>
+          <label class="form-check-label" for="{{ $idPrefix }}deposit_who_pays_{{ $value }}">
+            {{ $label }} <span class="small text-muted">— {{ $help }}</span>
+          </label>
+        </div>
+      @endforeach
+    </div>
+    <div class="row g-2 align-items-end" data-deposit-rules-params @if($whoPays !== 'rules') hidden @endif>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="{{ $idPrefix }}deposit_rules_deposit_after">Pré-pagamento a partir de</label>
+        <div class="input-group input-group-sm">
+          <input type="number" min="1" max="20" step="1" class="form-control" name="deposit_rules_deposit_after"
+            id="{{ $idPrefix }}deposit_rules_deposit_after" value="{{ $rulesDepositAfter }}">
+          <span class="input-group-text">falta(s)</span>
+        </div>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="{{ $idPrefix }}deposit_rules_full_after">Pagamento total a partir de</label>
+        <div class="input-group input-group-sm">
+          <input type="number" min="0" max="20" step="1" class="form-control" name="deposit_rules_full_after"
+            id="{{ $idPrefix }}deposit_rules_full_after" value="{{ $rulesFullAfter }}">
+          <span class="input-group-text">falta(s)</span>
+        </div>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="{{ $idPrefix }}deposit_rules_window_months">Período</label>
+        <div class="input-group input-group-sm">
+          <input type="number" min="1" max="36" step="1" class="form-control" name="deposit_rules_window_months"
+            id="{{ $idPrefix }}deposit_rules_window_months" value="{{ $rulesWindow }}">
+          <span class="input-group-text">meses</span>
+        </div>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="{{ $idPrefix }}deposit_rules_count_from">Contar faltas a partir de</label>
+        <input type="date" class="form-control form-control-sm" name="deposit_rules_count_from"
+          id="{{ $idPrefix }}deposit_rules_count_from" value="{{ $rulesCountFrom }}">
+      </div>
+      <p class="small text-muted mb-0">
+        Contam faltas e cancelamentos fora do prazo em qualquer loja da organização. Uma falta marcada como «não conta» na ficha da marcação não é contada. Pagamento total a 0 = nunca.
+        Faltas anteriores à data «Contar faltas a partir de» são ignoradas (preenchida com o dia em que liga «Por regras»; vazia = todo o período).
+      </p>
+    </div>
+  </div>
+
   <div class="pay-toggle-row deposit-tiers" data-deposit-tiers-wrap>
-    <p class="fw-semibold mb-1">Regras</p>
+    <p class="fw-semibold mb-1">Valor do pré-pagamento</p>
     <p class="small text-muted mb-2">
       As mesmas regras aplicam-se à Agenda e ao Booking quando o respectivo toggle está ligado. Pode editar mesmo com ambos desligados.
     </p>
@@ -156,8 +215,21 @@
     });
   }
 
+  function bindWhoPays(root) {
+    var params = root.querySelector('[data-deposit-rules-params]');
+    if (!params) return;
+    root.addEventListener('change', function (e) {
+      if (e.target && e.target.name === 'deposit_who_pays') {
+        params.hidden = e.target.value !== 'rules';
+      }
+    });
+  }
+
   function init() {
-    document.querySelectorAll('[data-deposit-policy-root]').forEach(bindRoot);
+    document.querySelectorAll('[data-deposit-policy-root]').forEach(function (root) {
+      bindRoot(root);
+      bindWhoPays(root);
+    });
   }
 
   if (document.readyState === 'loading') {

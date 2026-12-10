@@ -24,6 +24,9 @@ class ClientWalletTransaction extends Model
 
     public const TYPE_DEBIT_ADMIN_ADJUSTMENT = 'debit_admin_adjustment';
 
+    /** Crédito que passou a validade sem ser gasto (comando diário `wallet:expire-credits`). */
+    public const TYPE_DEBIT_CREDIT_EXPIRED = 'debit_credit_expired';
+
     public const CREATED_BY_SYSTEM = 'system';
 
     public const CREATED_BY_CLIENT = 'client';
@@ -36,6 +39,8 @@ class ClientWalletTransaction extends Model
         'store_id',
         'client_id',
         'amount_cents',
+        'remaining_cents',
+        'expires_at',
         'balance_after_cents',
         'type',
         'idempotency_key',
@@ -51,6 +56,8 @@ class ClientWalletTransaction extends Model
 
     protected $casts = [
         'amount_cents' => 'integer',
+        'remaining_cents' => 'integer',
+        'expires_at' => 'datetime',
         'balance_after_cents' => 'integer',
         'metadata' => 'array',
         'created_at' => 'datetime',
@@ -88,8 +95,11 @@ class ClientWalletTransaction extends Model
 
     protected static function booted(): void
     {
-        static::updating(static function (): void {
-            throw new \LogicException('Wallet ledger entries are immutable.');
+        // O movimento é imutável; só o «por gastar» de um crédito muda à medida que é usado ou expira.
+        static::updating(static function (self $transaction): void {
+            if (array_keys($transaction->getDirty()) !== ['remaining_cents']) {
+                throw new \LogicException('Wallet ledger entries are immutable.');
+            }
         });
 
         static::deleting(static function (): void {

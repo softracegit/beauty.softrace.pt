@@ -21,6 +21,7 @@ class ClientWalletTransactionLabel
             ClientWalletTransaction::TYPE_CREDIT_CASHBACK => 'Cashback',
             ClientWalletTransaction::TYPE_CREDIT_ADMIN_ADJUSTMENT => 'Ajuste de crédito',
             ClientWalletTransaction::TYPE_DEBIT_ADMIN_ADJUSTMENT => 'Ajuste de débito',
+            ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED => 'Crédito expirado',
             default => 'Movimento na carteira',
         };
     }

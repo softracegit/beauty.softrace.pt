@@ -60,7 +60,7 @@ class LembretesSettingsTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Canais activos', false);
-        $response->assertSee('Timings — dia anterior', false);
+        $response->assertSee('Timings — SMS de confirmação e email do dia anterior', false);
         $response->assertSee('Timings — próprio dia', false);
     }
 

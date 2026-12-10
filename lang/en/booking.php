@@ -99,6 +99,7 @@ return [
         'terms' => 'Terms and Conditions',
         'privacy' => 'Privacy Policy',
         'cookies' => 'Cookie Policy',
+        'accept' => 'I have read and accept the :terms and the :privacy.',
     ],
 
     'cookie_consent' => [
@@ -336,6 +337,7 @@ return [
         'save_card' => 'Save card',
         'wallet_balance_label' => 'Available balance',
         'wallet_balance_hint' => ':business credits to use for bookings or in-store payments. These are not bank refunds.',
+        'wallet_expires_line' => 'Valid until :date: :amount',
         'wallet_history_title' => 'History',
         'wallet_history_subtitle' => 'Credit activity in your wallet.',
         'wallet_empty' => 'You do not have any wallet activity yet.',
@@ -445,6 +447,7 @@ return [
     ],
 
     'js' => [
+        'accept_terms_required' => 'To finish, please accept the Terms and Conditions and the Privacy Policy.',
         'service_one' => 'service',
         'services_other' => 'services',
         'extra_fallback' => 'Extra',
@@ -552,6 +555,7 @@ return [
     ],
 
     'validation' => [
+        'accept_terms' => 'To finish, please accept the Terms and Conditions and the Privacy Policy.',
         'billing_nif_digits' => 'Enter a tax ID with 9 digits.',
         'services_different_stores' => 'The services do not belong to the same store.',
         'services_wrong_store' => 'The services do not belong to this store.',
@@ -630,6 +634,7 @@ return [
         'cancel_too_late_contact_store' => 'Online cancellation is no longer available. The deadline was :deadline. Please contact the store.',
         'payment_disabled' => 'Online payment is disabled. Confirm the booking without payment.',
         'payment_not_configured' => 'Online payments are not configured.',
+        'payment_methods_none' => 'Online payments are currently unavailable. Please contact us.',
         'deposit_zero' => 'The deposit amount is zero. Contact the store.',
         'card_minimum' => 'The minimum card payment amount is €0.50. Use wallet credits or add more services.',
         'payment_start_failed' => 'Could not start payment. Please try again.',
@@ -687,7 +692,9 @@ return [
         'same_day_reminder_body' => "Reminder:\nAppointment today at :time\n\nThank you\n+351300505149 / +351928116651",
         'reminder_when_today' => 'today at :time',
         'reminder_when_tomorrow' => 'tomorrow at :time',
-        'reminder_when_date' => 'on :date at :time',
+        'reminder_when_date' => 'on :weekday :date at :time',
+        // Sem acentos fora do alfabeto GSM-7, para o SMS continuar a ser de 160 caracteres.
+        'weekdays_short' => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     ],
 
     'mail' => [
@@ -705,6 +712,14 @@ return [
         'verification_expires' => 'This code expires in :minutes minutes.',
         'verification_ignore' => 'If you did not request this verification, please ignore this email.',
         'verification_continue' => 'Continue online booking',
+    ],
+
+    'deposit_requirement' => [
+        'new_client' => 'As this is your first appointment with us, a prepayment is required to confirm your booking.',
+        'incidents' => 'Due to a missed appointment or late cancellation in the last :months months, a prepayment is required to confirm your booking.',
+        'incidents_full' => 'Due to missed appointments or late cancellations in the last :months months, full payment in advance is required.',
+        'regular_client' => 'As a regular client, no prepayment is required for this appointment.',
+        'full_label' => 'Full payment',
     ],
 
 ];
