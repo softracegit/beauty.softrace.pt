@@ -114,6 +114,22 @@
 
   <div class="row g-3 align-items-end mt-3">
     <div class="col-12 col-md-4 col-lg-3">
+      <label for="{{ $idPrefix }}booking_min_lead_minutes" class="form-label fw-semibold mb-1">Antecedência mínima para marcar</label>
+      <div class="input-group">
+        <input id="{{ $idPrefix }}booking_min_lead_minutes" name="booking_min_lead_minutes" type="number" min="0" max="1440" step="5"
+          class="form-control @error('booking_min_lead_minutes') is-invalid @enderror"
+          value="{{ old('booking_min_lead_minutes', $bookingMinLeadMinutes ?? \App\Models\CrmSetting::bookingMinLeadMinutes()) }}" required>
+        <span class="input-group-text">min</span>
+      </div>
+      @error('booking_min_lead_minutes')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+    </div>
+  </div>
+  <p class="small text-muted mb-0 mt-2">
+    O booking só mostra horários a partir de agora + este tempo (ex.: 30 min às 10:00 → a partir das 10:30).
+  </p>
+
+  <div class="row g-3 align-items-end mt-3">
+    <div class="col-12 col-md-4 col-lg-3">
       <label for="{{ $idPrefix }}booking_slot_hold_minutes" class="form-label fw-semibold mb-1">Reserva temporária do slot</label>
       <div class="input-group">
         <input id="{{ $idPrefix }}booking_slot_hold_minutes" name="booking_slot_hold_minutes" type="number" min="1" max="240" step="1"

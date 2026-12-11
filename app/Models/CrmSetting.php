@@ -34,6 +34,11 @@ class CrmSetting extends Model
 
     public const KEY_BOOKING_SLOT_HOLD_MINUTES = 'booking.slot_hold_minutes';
 
+    /** Antecedência mínima (minutos) para marcar online: só aparecem horários a partir de agora + este tempo. */
+    public const KEY_BOOKING_MIN_LEAD_MINUTES = 'booking.min_lead_minutes';
+
+    public const BOOKING_MIN_LEAD_MINUTES_MAX = 1440;
+
     /** Horas até limpar serviços/seleção guardados no browser do cliente (localStorage). */
     public const KEY_BOOKING_CART_TTL_HOURS = 'booking.cart_ttl_hours';
 
@@ -420,6 +425,16 @@ class CrmSetting extends Model
     public static function bookingSlotHoldMinutes(?int $storeId = null): int
     {
         return max(1, self::getInt(self::KEY_BOOKING_SLOT_HOLD_MINUTES, 6, $storeId));
+    }
+
+    /**
+     * Antecedência mínima para marcar no booking (por loja). Sem valor gravado usa `BOOKING_MIN_LEAD_MINUTES` do .env (30).
+     */
+    public static function bookingMinLeadMinutes(?int $storeId = null): int
+    {
+        $fallback = max(0, (int) config('booking.min_lead_minutes', 30));
+
+        return max(0, min(self::BOOKING_MIN_LEAD_MINUTES_MAX, self::getInt(self::KEY_BOOKING_MIN_LEAD_MINUTES, $fallback, $storeId)));
     }
 
     /**

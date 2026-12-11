@@ -183,9 +183,14 @@ class SendBookingReminderSmsJob implements ShouldQueue
             return __('booking.sms.reminder_when_tomorrow', ['time' => $startAt->format('H:i')]);
         }
 
-        return __('booking.sms.reminder_when_date', [
-            'date' => $startAt->format('d/m/Y'),
+        // Ex.: «em sex 12/12 às 10:00» (o lembrete pode sair até alguns dias antes).
+        $weekdays = __('booking.sms.weekdays_short');
+        $weekday = is_array($weekdays) ? (string) ($weekdays[$startAt->dayOfWeek] ?? '') : '';
+
+        return trim(__('booking.sms.reminder_when_date', [
+            'weekday' => $weekday,
+            'date' => $startAt->format('d/m'),
             'time' => $startAt->format('H:i'),
-        ]);
+        ]));
     }
 }

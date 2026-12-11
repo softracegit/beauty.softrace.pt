@@ -99,6 +99,7 @@ return [
         'terms' => 'Termos e Condições',
         'privacy' => 'Política de Privacidade',
         'cookies' => 'Política de Cookies',
+        'accept' => 'Li e aceito os :terms e a :privacy.',
     ],
 
     'cookie_consent' => [
@@ -336,6 +337,7 @@ return [
         'save_card' => 'Guardar cartão',
         'wallet_balance_label' => 'Saldo disponível',
         'wallet_balance_hint' => 'Créditos da :business para usar em marcações ou pagamentos na loja. Não são reembolsos bancários.',
+        'wallet_expires_line' => 'Válido até :date: :amount',
         'wallet_history_title' => 'Histórico',
         'wallet_history_subtitle' => 'Movimentos de créditos na sua carteira.',
         'wallet_empty' => 'Ainda não tem movimentos na carteira.',
@@ -445,6 +447,7 @@ return [
     ],
 
     'js' => [
+        'accept_terms_required' => 'Para concluir, aceite os Termos e Condições e a Política de Privacidade.',
         'service_one' => 'serviço',
         'services_other' => 'serviços',
         'extra_fallback' => 'Extra',
@@ -552,6 +555,7 @@ return [
     ],
 
     'validation' => [
+        'accept_terms' => 'Para concluir, aceite os Termos e Condições e a Política de Privacidade.',
         'billing_nif_digits' => 'Indique um NIF com 9 dígitos.',
         'services_different_stores' => 'Os serviços não pertencem à mesma loja.',
         'services_wrong_store' => 'Os serviços não pertencem a esta loja.',
@@ -630,6 +634,7 @@ return [
         'cancel_too_late_contact_store' => 'Já não é possível cancelar online. O prazo era até :deadline. Contacte a loja.',
         'payment_disabled' => 'O pagamento online está desativado. Confirme a marcação sem pagamento.',
         'payment_not_configured' => 'Pagamentos online não estão configurados.',
+        'payment_methods_none' => 'De momento não é possível efetuar pagamentos online. Por favor, contacte-nos.',
         'deposit_zero' => 'O valor do depósito é zero. Contacte a loja.',
         'card_minimum' => 'O valor mínimo para pagamento com cartão é 0,50 €. Use créditos da carteira ou escolha mais serviços.',
         'payment_start_failed' => 'Não foi possível iniciar o pagamento. Tente novamente.',
@@ -687,7 +692,9 @@ return [
         'same_day_reminder_body' => "Lembrete:\nMarcacao hoje às :time\n\nObrigado\n+351300505149 / +351928116651",
         'reminder_when_today' => 'hoje às :time',
         'reminder_when_tomorrow' => 'amanha às :time',
-        'reminder_when_date' => 'em :date às :time',
+        'reminder_when_date' => 'em :weekday :date às :time',
+        // Sem acentos fora do alfabeto GSM-7, para o SMS continuar a ser de 160 caracteres.
+        'weekdays_short' => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'],
     ],
 
     'mail' => [
@@ -705,6 +712,14 @@ return [
         'verification_expires' => 'Este código expira em :minutes minutos.',
         'verification_ignore' => 'Se não pediu esta verificação, por favor ignore este email.',
         'verification_continue' => 'Continuar na marcação online',
+    ],
+
+    'deposit_requirement' => [
+        'new_client' => 'Como é a sua primeira marcação connosco, é pedido um pré-pagamento para confirmar a reserva.',
+        'incidents' => 'Devido a uma falta ou cancelamento fora do prazo nos últimos :months meses, é pedido um pré-pagamento para confirmar a reserva.',
+        'incidents_full' => 'Devido a faltas ou cancelamentos fora do prazo nos últimos :months meses, é pedido o pagamento integral antecipado da marcação.',
+        'regular_client' => 'Como cliente habitual, não precisa de efetuar pré-pagamento nesta marcação.',
+        'full_label' => 'Pagamento integral',
     ],
 
 ];

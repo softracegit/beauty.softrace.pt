@@ -27,6 +27,7 @@ use App\Http\Controllers\YearRecapController;
 use App\Http\Controllers\DealController;
 use App\Http\Controllers\DevErrorTestController;
 use App\Http\Controllers\DefinicoesController;
+use App\Http\Controllers\DefinicoesLegalController;
 use App\Http\Controllers\ExtraCategoryController;
 use App\Http\Controllers\ExtraController;
 use App\Http\Controllers\MaterialController;
@@ -70,7 +71,7 @@ if (! app()->isProduction()) {
         });
 }
 
-Route::prefix('legal')->name('legal.')->group(function () {
+Route::prefix('legal')->middleware('booking.locale')->name('legal.')->group(function () {
     Route::get('/termos', [LegalController::class, 'terms'])->name('terms');
     Route::get('/privacidade', [LegalController::class, 'privacy'])->name('privacy');
     Route::get('/cookies', [LegalController::class, 'cookies'])->name('cookies');
@@ -110,6 +111,9 @@ Route::prefix('booking/{store:slug}')->middleware(['booking', 'booking.locale'])
     Route::post('/pagamento/intencao', [BookingPaymentController::class, 'createIntent'])
         ->middleware('throttle:20,1')
         ->name('payment.intent');
+    Route::post('/pagamento/aceitar-termos', [BookingPaymentController::class, 'acceptTerms'])
+        ->middleware('throttle:30,1')
+        ->name('payment.accept_terms');
     Route::post('/pagamento/finalizar', [BookingPaymentController::class, 'complete'])
         ->middleware('throttle:30,1')
         ->name('payment.complete');
@@ -297,6 +301,10 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
         Route::get('pagamentos', [DefinicoesController::class, 'pagamentos'])->name('pagamentos');
         Route::post('pagamentos', [DefinicoesController::class, 'updatePagamentos'])->name('pagamentos.update');
         Route::post('pagamentos/stripe', [DefinicoesController::class, 'updatePagamentosStripe'])->name('pagamentos.stripe.update');
+        Route::get('textos-legais', [DefinicoesLegalController::class, 'index'])->name('textos-legais');
+        Route::post('textos-legais', [DefinicoesLegalController::class, 'update'])->name('textos-legais.update');
+        Route::post('textos-legais/pre-visualizar', [DefinicoesLegalController::class, 'preview'])->name('textos-legais.preview');
+        Route::get('textos-legais/versao/{legalDocument}', [DefinicoesLegalController::class, 'version'])->name('textos-legais.versao');
     });
 
     Route::get('client-tags', [ClientTagController::class, 'index'])->name('client-tags.index');
@@ -501,6 +509,10 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
             ->name('marcacoes.reativar-preview');
         Route::post('marcacoes/{calendarEvent}/reativar', [RelatoriosController::class, 'marcacoesReativar'])
             ->name('marcacoes.reativar');
+        Route::post('marcacoes/{calendarEvent}/nao-conta', [\App\Http\Controllers\MarcacaoIncidentWaiverController::class, 'store'])
+            ->name('marcacoes.incident-waiver');
+        Route::delete('marcacoes/{calendarEvent}/nao-conta', [\App\Http\Controllers\MarcacaoIncidentWaiverController::class, 'destroy'])
+            ->name('marcacoes.incident-waiver.destroy');
         Route::get('marcacoes', [RelatoriosController::class, 'marcacoes'])->name('marcacoes');
         Route::get('vendas/export', [RelatoriosController::class, 'vendasExport'])->name('vendas.export');
         Route::get('vendas/pdf', [RelatoriosController::class, 'vendasPdf'])->name('vendas.pdf');

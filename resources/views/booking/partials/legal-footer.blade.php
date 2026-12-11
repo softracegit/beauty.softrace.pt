@@ -1,3 +1,7 @@
+@php
+    // Nas próprias páginas legais abre no mesmo separador; no fluxo de marcação, num separador novo.
+    $legalLinkTarget = request()->routeIs('legal.*') ? '' : 'target="_blank" rel="noopener noreferrer"';
+@endphp
 @if (($bookingTheme ?? null) === \App\Support\BookingTheme::MINIMAL)
     {{-- Tema Minimal: links à esquerda, sem linha; inclui as línguas e o WhatsApp (que saem da navbar e do canto) --}}
     @php
@@ -7,9 +11,9 @@
     @endphp
     <footer class="booking-legal-footer booking-legal-footer--minimal mt-auto">
         <nav class="booking-legal-footer__nav" aria-label="{{ __('booking.legal.footer_aria') }}">
-            <a href="{{ route('legal.terms') }}" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.terms') }}</a>
-            <a href="{{ route('legal.privacy') }}" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.privacy') }}</a>
-            <a href="{{ route('legal.cookies') }}" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.cookies') }}</a>
+            <a href="{{ route('legal.terms', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" {!! $legalLinkTarget !!}>{{ __('booking.legal.terms') }}</a>
+            <a href="{{ route('legal.privacy', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" {!! $legalLinkTarget !!}>{{ __('booking.legal.privacy') }}</a>
+            <a href="{{ route('legal.cookies', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" {!! $legalLinkTarget !!}>{{ __('booking.legal.cookies') }}</a>
             <span class="booking-legal-footer__langs" role="group" aria-label="{{ __('booking.nav.language_menu_aria') }}">
                 @foreach ($footerLocaleCodes as $localeCode => $localeLabel)
                     <a
@@ -40,9 +44,9 @@
 @else
 <footer class="booking-legal-footer text-center py-3 mt-auto border-top">
     <nav class="d-flex flex-wrap justify-content-center gap-3 small text-muted" aria-label="{{ __('booking.legal.footer_aria') }}">
-        <a href="{{ route('legal.terms') }}" class="text-muted text-decoration-none" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.terms') }}</a>
-        <a href="{{ route('legal.privacy') }}" class="text-muted text-decoration-none" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.privacy') }}</a>
-        <a href="{{ route('legal.cookies') }}" class="text-muted text-decoration-none" target="_blank" rel="noopener noreferrer">{{ __('booking.legal.cookies') }}</a>
+        <a href="{{ route('legal.terms', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" class="text-muted text-decoration-none" {!! $legalLinkTarget !!}>{{ __('booking.legal.terms') }}</a>
+        <a href="{{ route('legal.privacy', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" class="text-muted text-decoration-none" {!! $legalLinkTarget !!}>{{ __('booking.legal.privacy') }}</a>
+        <a href="{{ route('legal.cookies', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" class="text-muted text-decoration-none" {!! $legalLinkTarget !!}>{{ __('booking.legal.cookies') }}</a>
     </nav>
     <p class="booking-legal-footer__powered">
         Powered by <a href="https://softrace.pt" target="_blank" rel="noopener">softrace.pt</a>

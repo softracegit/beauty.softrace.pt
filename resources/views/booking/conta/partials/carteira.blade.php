@@ -25,6 +25,14 @@
             <p class="small text-muted mb-0 mx-auto" style="max-width: 28rem;">
                 {{ __('booking.account.wallet_balance_hint', ['business' => $businessName]) }}
             </p>
+            @foreach (($expiringCredits ?? collect()) as $credit)
+                <p class="small text-muted mb-0 mt-2">
+                    {{ __('booking.account.wallet_expires_line', [
+                        'amount' => $fmtMoney((int) $credit->remaining_cents),
+                        'date' => $credit->expires_at?->copy()->timezone($bookingTz)->format('d/m/Y'),
+                    ]) }}
+                </p>
+            @endforeach
         </div>
     </div>
 

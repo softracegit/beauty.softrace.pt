@@ -22,6 +22,12 @@ class ClientWalletService
         ClientWalletTransaction::TYPE_CREDIT_CASHBACK,
         ClientWalletTransaction::TYPE_CREDIT_ADMIN_ADJUSTMENT,
         ClientWalletTransaction::TYPE_DEBIT_ADMIN_ADJUSTMENT,
+        ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED,
+    ];
+
+    /** Créditos com validade: o cancelamento dentro do prazo (Termos, cláusula 4). */
+    public const EXPIRING_CREDIT_TYPES = [
+        ClientWalletTransaction::TYPE_CREDIT_CANCELLATION_IN_POLICY,
     ];
 
     /**
@@ -207,6 +213,10 @@ class ClientWalletService
                     'store_id' => (int) ($locked->store_id ?? $client->store_id),
                     'client_id' => $locked->id,
                     'amount_cents' => $signedAmountCents,
+                    'remaining_cents' => $signedAmountCents > 0 ? $signedAmountCents : null,
+                    'expires_at' => $signedAmountCents > 0 && in_array($type, self::EXPIRING_CREDIT_TYPES, true)
+                        ? now()->addMonths((int) config('booking.wallet_credit_validity_months', 12))
+                        : null,
                     'balance_after_cents' => $newBalance,
                     'type' => $type,
                     'idempotency_key' => $idempotencyKey,
@@ -219,6 +229,10 @@ class ClientWalletService
                     'created_by_type' => (string) ($context['created_by_type'] ?? ClientWalletTransaction::CREATED_BY_SYSTEM),
                     'created_by_user_id' => $context['created_by_user_id'] ?? null,
                 ]);
+
+                if ($signedAmountCents < 0) {
+                    $this->consumeCredits((int) $locked->id, -$signedAmountCents, $context['consume_credit_id'] ?? null);
+                }
 
                 Log::info('wallet.transaction', [
                     'transaction_id' => $transaction->id,
@@ -242,6 +256,86 @@ class ClientWalletService
 
             throw $e;
         }
+    }
+
+    /**
+     * Gasta o valor dos créditos ainda disponíveis: primeiro o que expira mais cedo, depois os sem validade,
+     * do mais antigo para o mais recente. Com $onlyCreditId (expiração), gasta esse crédito.
+     */
+    private function consumeCredits(int $clientId, int $amountCents, ?int $onlyCreditId = null): void
+    {
+        $credits = ClientWalletTransaction::query()
+            ->where('client_id', $clientId)
+            ->where('remaining_cents', '>', 0)
+            ->when($onlyCreditId !== null, fn ($q) => $q->whereKey($onlyCreditId))
+            ->orderByRaw('expires_at IS NULL')
+            ->orderBy('expires_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($credits as $credit) {
+            if ($amountCents <= 0) {
+                break;
+            }
+            $take = min((int) $credit->remaining_cents, $amountCents);
+            $credit->forceFill(['remaining_cents' => (int) $credit->remaining_cents - $take])->save();
+            $amountCents -= $take;
+        }
+    }
+
+    /**
+     * Regista como «Crédito expirado» a parte ainda por gastar dos créditos com validade ultrapassada.
+     * Idempotente: um movimento por crédito (chave `wallet-expire:<id>`).
+     *
+     * @return int Número de créditos expirados.
+     */
+    public function expireDueCredits(?\Carbon\CarbonInterface $now = null): int
+    {
+        $now ??= now();
+        $count = 0;
+
+        ClientWalletTransaction::query()
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<=', $now)
+            ->where('remaining_cents', '>', 0)
+            ->orderBy('expires_at')
+            ->orderBy('id')
+            ->chunkById(200, function ($credits) use (&$count): void {
+                foreach ($credits as $credit) {
+                    $client = Client::query()->find($credit->client_id);
+                    $remaining = (int) ClientWalletTransaction::query()->whereKey($credit->id)->value('remaining_cents');
+                    if (! $client || $remaining <= 0) {
+                        continue;
+                    }
+                    $amount = min($remaining, $this->getBalanceCents($client));
+                    if ($amount <= 0) {
+                        ClientWalletTransaction::query()->whereKey($credit->id)->update(['remaining_cents' => 0]);
+
+                        continue;
+                    }
+                    $this->debit($client, $amount, ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED, 'wallet-expire:'.$credit->id, [
+                        'description' => 'Crédito expirado (válido até '.$credit->expires_at->format('d/m/Y').')',
+                        'consume_credit_id' => (int) $credit->id,
+                        'calendar_event_id' => $credit->calendar_event_id,
+                        'metadata' => ['expired_credit_id' => (int) $credit->id],
+                    ]);
+                    $count++;
+                }
+            });
+
+        return $count;
+    }
+
+    /** Créditos ainda por gastar com validade, do que expira primeiro (para mostrar «X € até dd/mm/aaaa»). */
+    public function expiringCredits(Client $client): Collection
+    {
+        return ClientWalletTransaction::query()
+            ->where('client_id', $client->id)
+            ->where('remaining_cents', '>', 0)
+            ->whereNotNull('expires_at')
+            ->orderBy('expires_at')
+            ->get(['id', 'remaining_cents', 'expires_at']);
     }
 
     private function assertPositiveAmount(int $amountCents): void

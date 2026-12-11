@@ -19,7 +19,7 @@
         <div class="row g-3">
           <div class="col-12 col-md-6">
             <div class="border rounded-3 p-3 h-100">
-              <div class="fw-semibold mb-2">Dia anterior</div>
+              <div class="fw-semibold mb-2">Antes do dia da marcação</div>
               <div class="form-check form-switch mb-2">
                 <input class="form-check-input" type="checkbox" name="sms_day_before_enabled" value="1" id="sms_day_before_enabled" @checked(old('sms_day_before_enabled', $r['sms_day_before_enabled']))>
                 <label class="form-check-label" for="sms_day_before_enabled">SMS</label>
@@ -49,7 +49,7 @@
 
     <div class="card mb-3">
       <div class="card-header">
-        <h5 class="card-title mb-0">Timings — dia anterior</h5>
+        <h5 class="card-title mb-0">Timings — SMS de confirmação e email do dia anterior</h5>
       </div>
       <div class="card-body">
         <p class="text-muted small mb-3">Janela horária local em que o SMS/email do dia anterior pode ser despachado. Se a hora de fim for ≤ início, a janela é ignorada.</p>
@@ -77,6 +77,19 @@
             <input type="number" min="0" max="1440" name="min_minutes_after_created" id="min_minutes_after_created" class="form-control @error('min_minutes_after_created') is-invalid @enderror" value="{{ old('min_minutes_after_created', $r['min_minutes_after_created']) }}">
             <div class="form-text">Evita envio imediato quando a marcação é criada no dia anterior.</div>
             @error('min_minutes_after_created')<div class="invalid-feedback">{{ $message }}</div>@enderror
+          </div>
+          @php
+            $noticeHoursForSms = \App\Models\CrmSetting::bookingCancellationNoticeHours(current_store_id());
+            $confirmHours = (int) old('sms_confirm_hours_before_deadline', $r['sms_confirm_hours_before_deadline']);
+          @endphp
+          <div class="col-12 col-md-6">
+            <label for="sms_confirm_hours_before_deadline" class="form-label fw-semibold">SMS de confirmação: horas antes do fim do prazo de cancelamento</label>
+            <input type="number" min="1" max="168" name="sms_confirm_hours_before_deadline" id="sms_confirm_hours_before_deadline" class="form-control @error('sms_confirm_hours_before_deadline') is-invalid @enderror" value="{{ $confirmHours }}">
+            <div class="form-text">
+              Com o prazo de cancelamento desta loja ({{ $noticeHoursForSms }} h), o SMS sai a partir de {{ $noticeHoursForSms + $confirmHours }} h antes da marcação,
+              dentro da janela acima, para a cliente ainda poder cancelar sem custos. Marcações feitas já dentro do prazo recebem o SMS no dia anterior, como antes.
+            </div>
+            @error('sms_confirm_hours_before_deadline')<div class="invalid-feedback">{{ $message }}</div>@enderror
           </div>
         </div>
       </div>

@@ -254,8 +254,9 @@ class StoreBusinessSettingsService
             'privacy_lock_idle_minutes', 'privacy_lock_pin', 'privacy_lock_pin_confirmation' => 'privacidade',
             'email_use_business_branding' => 'emails',
             'personal_time_limit_store_hours' => $forStore ? 'equipa' : null,
-            'pos_gorjeta_enabled', 'deposit_agenda_enabled', 'deposit_booking_enabled', 'deposit_tiers' => $forStore ? 'pagamentos' : null,
-            'booking_slot_hold_minutes', 'booking_cart_ttl_hours', 'booking_slot_interval_minutes',
+            'pos_gorjeta_enabled', 'deposit_agenda_enabled', 'deposit_booking_enabled', 'deposit_tiers',
+            'deposit_who_pays', 'deposit_rules_deposit_after', 'deposit_rules_full_after', 'deposit_rules_window_months', 'deposit_rules_count_from' => $forStore ? 'pagamentos' : null,
+            'booking_slot_hold_minutes', 'booking_min_lead_minutes', 'booking_cart_ttl_hours', 'booking_slot_interval_minutes',
             'booking_suggested_slots_enabled',
             'booking_cancellation_notice_hours', 'booking_any_staff_rule',
             'booking_any_staff_rule_options', 'booking_theme', 'booking_domain' => $forStore ? 'booking' : null,
@@ -316,6 +317,11 @@ class StoreBusinessSettingsService
             'deposit_tiers.*.up_to' => ['nullable', 'numeric', 'min:0'],
             'deposit_tiers.*.mode' => ['required_with:deposit_tiers', 'string', 'in:percent,fixed'],
             'deposit_tiers.*.value' => ['required_with:deposit_tiers', 'numeric', 'min:0'],
+            'deposit_who_pays' => ['nullable', 'string', 'in:all,none,rules'],
+            'deposit_rules_deposit_after' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'deposit_rules_full_after' => ['nullable', 'integer', 'min:0', 'max:20'],
+            'deposit_rules_window_months' => ['nullable', 'integer', 'min:1', 'max:36'],
+            'deposit_rules_count_from' => ['nullable', 'date_format:Y-m-d'],
             'booking_domain' => ['nullable', 'string', 'max:255', 'regex:/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/'],
         ];
 
@@ -428,6 +434,7 @@ class StoreBusinessSettingsService
         );
 
         if ($request->filled('booking_slot_hold_minutes')
+            || $request->filled('booking_min_lead_minutes')
             || $request->filled('booking_cart_ttl_hours')
             || $request->filled('booking_slot_interval_minutes')
             || $request->exists('booking_suggested_slots_enabled')

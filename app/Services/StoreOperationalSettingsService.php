@@ -116,6 +116,7 @@ class StoreOperationalSettingsService
     {
         return implode('|', [
             CrmSetting::bookingSlotHoldMinutes($storeId),
+            CrmSetting::bookingMinLeadMinutes($storeId),
             CrmSetting::bookingCartTtlHours($storeId),
             CrmSetting::bookingSlotIntervalMinutes($storeId),
             CrmSetting::bookingSuggestedSlotsEnabled($storeId) ? '1' : '0',
@@ -149,6 +150,7 @@ class StoreOperationalSettingsService
     {
         return [
             'bookingSlotHoldMinutes' => CrmSetting::bookingSlotHoldMinutes($storeId),
+            'bookingMinLeadMinutes' => CrmSetting::bookingMinLeadMinutes($storeId),
             'bookingCartTtlHours' => CrmSetting::bookingCartTtlHours($storeId),
             'bookingSlotIntervalMinutes' => CrmSetting::bookingSlotIntervalMinutes($storeId),
             'bookingSlotIntervalOptions' => CrmSetting::BOOKING_SLOT_INTERVAL_MINUTES_OPTIONS,
@@ -170,6 +172,7 @@ class StoreOperationalSettingsService
     /**
      * @return array{
      *   booking_slot_hold_minutes: int,
+     *   booking_min_lead_minutes?: int,
      *   booking_cart_ttl_hours: int,
      *   booking_slot_interval_minutes: int,
      *   booking_cancellation_notice_hours: int,
@@ -190,6 +193,7 @@ class StoreOperationalSettingsService
 
         $validated = $request->validate([
             'booking_slot_hold_minutes' => ['required', 'integer', 'min:1', 'max:240'],
+            'booking_min_lead_minutes' => ['nullable', 'integer', 'min:0', 'max:'.CrmSetting::BOOKING_MIN_LEAD_MINUTES_MAX],
             'booking_cart_ttl_hours' => [
                 'required',
                 'integer',
@@ -219,6 +223,8 @@ class StoreOperationalSettingsService
         ], [
             'booking_slot_hold_minutes.min' => 'O tempo de reserva deve ser pelo menos 1 minuto.',
             'booking_slot_hold_minutes.max' => 'O tempo de reserva não pode exceder 240 minutos.',
+            'booking_min_lead_minutes.min' => 'A antecedência mínima não pode ser negativa.',
+            'booking_min_lead_minutes.max' => 'A antecedência mínima não pode exceder 1440 minutos (24 horas).',
             'booking_cart_ttl_hours.min' => 'O tempo de memória do carrinho deve ser pelo menos 1 hora.',
             'booking_cart_ttl_hours.max' => 'O tempo de memória do carrinho não pode exceder 168 horas (7 dias).',
             'booking_slot_interval_minutes.in' => 'Escolha um intervalo de blocos válido.',
@@ -241,6 +247,9 @@ class StoreOperationalSettingsService
 
         return [
             'booking_slot_hold_minutes' => (int) $validated['booking_slot_hold_minutes'],
+            'booking_min_lead_minutes' => isset($validated['booking_min_lead_minutes'])
+                ? (int) $validated['booking_min_lead_minutes']
+                : CrmSetting::bookingMinLeadMinutes($fallbackStoreIdForRule),
             'booking_cart_ttl_hours' => (int) $validated['booking_cart_ttl_hours'],
             'booking_slot_interval_minutes' => (int) $validated['booking_slot_interval_minutes'],
             'booking_suggested_slots_enabled' => $request->exists('booking_suggested_slots_enabled')
@@ -268,6 +277,7 @@ class StoreOperationalSettingsService
     /**
      * @param  array{
      *   booking_slot_hold_minutes: int,
+     *   booking_min_lead_minutes?: int,
      *   booking_cart_ttl_hours: int,
      *   booking_slot_interval_minutes: int,
      *   booking_cancellation_notice_hours: int,
@@ -278,6 +288,9 @@ class StoreOperationalSettingsService
     public function applyBookingToStore(array $data, int $storeId): void
     {
         CrmSetting::setInt(CrmSetting::KEY_BOOKING_SLOT_HOLD_MINUTES, $data['booking_slot_hold_minutes'], $storeId);
+        if (array_key_exists('booking_min_lead_minutes', $data)) {
+            CrmSetting::setInt(CrmSetting::KEY_BOOKING_MIN_LEAD_MINUTES, (int) $data['booking_min_lead_minutes'], $storeId);
+        }
         CrmSetting::setBookingCartTtlHours($data['booking_cart_ttl_hours'], $storeId);
         CrmSetting::setInt(CrmSetting::KEY_BOOKING_SLOT_INTERVAL_MINUTES, $data['booking_slot_interval_minutes'], $storeId);
         if (array_key_exists('booking_suggested_slots_enabled', $data)) {
@@ -310,6 +323,7 @@ class StoreOperationalSettingsService
     /**
      * @param  array{
      *   booking_slot_hold_minutes: int,
+     *   booking_min_lead_minutes?: int,
      *   booking_cart_ttl_hours: int,
      *   booking_slot_interval_minutes: int,
      *   booking_cancellation_notice_hours: int,
@@ -352,6 +366,7 @@ class StoreOperationalSettingsService
 
         $this->applyBookingToStore([
             'booking_slot_hold_minutes' => CrmSetting::bookingSlotHoldMinutes($repId),
+            'booking_min_lead_minutes' => CrmSetting::bookingMinLeadMinutes($repId),
             'booking_cart_ttl_hours' => CrmSetting::bookingCartTtlHours($repId),
             'booking_slot_interval_minutes' => CrmSetting::bookingSlotIntervalMinutes($repId),
             'booking_suggested_slots_enabled' => CrmSetting::bookingSuggestedSlotsEnabled($repId),
@@ -479,6 +494,11 @@ class StoreOperationalSettingsService
             'agenda_enabled' => $request->boolean('deposit_agenda_enabled'),
             'booking_enabled' => $request->boolean('deposit_booking_enabled'),
             'tiers' => $request->input('deposit_tiers', []),
+            'who_pays' => $request->input('deposit_who_pays'),
+            'rules_deposit_after' => $request->input('deposit_rules_deposit_after'),
+            'rules_full_after' => $request->input('deposit_rules_full_after'),
+            'rules_window_months' => $request->input('deposit_rules_window_months'),
+            'rules_count_from' => $request->input('deposit_rules_count_from'),
         ]);
     }
 
@@ -496,6 +516,11 @@ class StoreOperationalSettingsService
             $p.'deposit_tiers.*.up_to' => ['nullable', 'numeric', 'min:0'],
             $p.'deposit_tiers.*.mode' => ['required_with:'.$p.'deposit_tiers', 'string', 'in:percent,fixed'],
             $p.'deposit_tiers.*.value' => ['required_with:'.$p.'deposit_tiers', 'numeric', 'min:0'],
+            $p.'deposit_who_pays' => ['nullable', 'string', 'in:all,none,rules'],
+            $p.'deposit_rules_deposit_after' => ['nullable', 'integer', 'min:1', 'max:20'],
+            $p.'deposit_rules_full_after' => ['nullable', 'integer', 'min:0', 'max:20'],
+            $p.'deposit_rules_window_months' => ['nullable', 'integer', 'min:1', 'max:36'],
+            $p.'deposit_rules_count_from' => ['nullable', 'date_format:Y-m-d'],
         ];
     }
 

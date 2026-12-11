@@ -746,7 +746,7 @@ class OnlineBookingCheckoutService
 
         $startLocal = Carbon::createFromFormat('Y-m-d H:i', $validated['date'].' '.$validated['time'], $tz);
         $endLocal = $startLocal->copy()->addMinutes($totalDuration);
-        $minLeadMinutes = max(0, (int) config('booking.min_lead_minutes', 30));
+        $minLeadMinutes = CrmSetting::bookingMinLeadMinutes($storeId > 0 ? $storeId : null);
         $leadLimit = now($tz)->addMinutes($minLeadMinutes);
         if ($startLocal->lt($leadLimit)) {
             throw ValidationException::withMessages([
@@ -1036,6 +1036,36 @@ class OnlineBookingCheckoutService
             $validated['phone'],
             (int) ($validated['store_id'] ?? app(\App\Support\CurrentStore::class)->id()),
         );
+    }
+
+    /**
+     * Ficha já existente na organização (sem criar nada), para decidir o pré-pagamento.
+     * Chamar depois de assertPayableBookingState (que já validou telefone e email).
+     */
+    public function existingClientForDepositRule(?User $actor, array $validated, int $storeId): ?Client
+    {
+        if ($actor instanceof User && $actor->isBookingClient()) {
+            return Client::query()->find((int) $actor->client_id);
+        }
+
+        $organizationId = (int) Store::query()->whereKey($storeId)->value('organization_id');
+        $phoneE164 = PhoneDisplay::toE164(trim((string) ($validated['phone'] ?? '')));
+        if ($phoneE164 !== null && $phoneE164 !== '') {
+            $byPhone = $this->findClientByPhoneE164($phoneE164, $organizationId);
+            if ($byPhone) {
+                return $byPhone;
+            }
+        }
+
+        $emailNorm = strtolower(trim((string) ($validated['email'] ?? '')));
+        if ($emailNorm === '') {
+            return null;
+        }
+
+        return Client::query()
+            ->forOrganization($organizationId)
+            ->whereRaw('LOWER(email) = ?', [$emailNorm])
+            ->first();
     }
 
     /**

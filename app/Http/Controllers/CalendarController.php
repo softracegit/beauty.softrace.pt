@@ -1047,6 +1047,7 @@ class CalendarController extends Controller
                 'status' => $calendarEvent->status ?? CalendarEvent::STATUS_AGENDADO,
                 'status_label' => $isTempoPessoal ? 'Tempo pessoal' : (CalendarEvent::statuses()[$calendarEvent->status ?? CalendarEvent::STATUS_AGENDADO] ?? 'Agendado'),
                 'status_icon' => $isTempoPessoal ? null : $calendarEvent->status_icon,
+                'arrived_at' => $calendarEvent->arrived_at?->toIso8601String(),
                 'cancellation_reason' => $calendarEvent->cancellation_reason,
                 'cancellation_notes' => $calendarEvent->cancellation_notes,
                 'user_id' => $calendarEvent->user_id,
@@ -2234,6 +2235,7 @@ class CalendarController extends Controller
             'status' => $newStatus,
             'status_label' => CalendarEvent::statuses()[$newStatus],
             'status_icon' => $calendarEvent->fresh()->status_icon,
+            'arrived_at' => $calendarEvent->fresh()->arrived_at?->toIso8601String(),
         ]);
     }
 

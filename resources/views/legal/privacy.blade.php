@@ -1,6 +1,6 @@
-@extends('legal.layout')
+@extends($legalLayout ?? 'legal.layout')
 
-@section('content')
+@section('legal_content')
     <h1>Política de Privacidade</h1>
     @include('legal.partials.entity')
     <p class="legal-meta mb-0">Versão {{ $privacyVersion }}</p>

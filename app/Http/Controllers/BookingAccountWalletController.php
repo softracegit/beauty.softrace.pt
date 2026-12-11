@@ -38,6 +38,7 @@ class BookingAccountWalletController extends Controller
             'businessName' => $this->bookingBusinessName(),
             'client' => $client,
             'balanceCents' => $this->walletService->getBalanceCents($client),
+            'expiringCredits' => $this->walletService->expiringCredits($client),
             'transactions' => $transactions,
             'bookingStoreSlug' => $this->bookingStoreSlug(),
         ]);

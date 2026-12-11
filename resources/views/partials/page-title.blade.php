@@ -143,6 +143,8 @@
             'definicoes.tempo-pessoal' => 'Tempo pessoal',
             'definicoes.marcacoes' => 'Booking',
             'definicoes.lembretes' => 'Lembretes',
+            'definicoes.textos-legais' => 'Textos legais',
+            'definicoes.textos-legais.versao' => 'Textos legais',
             'definicoes.etiquetas' => 'Etiquetas',
             'definicoes.notificacoes' => 'Notificações',
             'definicoes.pagamentos' => 'Pagamentos',

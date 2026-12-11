@@ -52,7 +52,7 @@ class AppServiceProvider extends ServiceProvider
         $this->registerBookingMailer();
         $this->registerBookingSmsShortLink();
 
-        View::composer(['booking.*', 'booking.partials.*'], BookingStoreComposer::class);
+        View::composer(['booking.*', 'booking.partials.*', 'legal.booking-layout'], BookingStoreComposer::class);
 
         Route::bind('service', function (string $value, \Illuminate\Routing\Route $route): Service {
             $name = $route->getName() ?? '';

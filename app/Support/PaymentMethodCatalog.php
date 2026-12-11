@@ -170,6 +170,32 @@ class PaymentMethodCatalog
         ));
     }
 
+    /** Código do CRM → tipo no Stripe. Só estes podem aparecer no pagamento do booking. */
+    private const BOOKING_STRIPE_TYPES = [
+        Sale::PAYMENT_CARTAO => 'card',
+        Sale::PAYMENT_MBWAY => 'mb_way',
+        Sale::PAYMENT_MULTIBANCO => 'multibanco',
+    ];
+
+    /**
+     * Tipos Stripe para o pré-pagamento do booking, pela ordem das Definições.
+     * O que não estiver aqui fica bloqueado, mesmo que esteja ligado no Dashboard do Stripe.
+     *
+     * @return list<string>
+     */
+    public static function bookingStripeTypes(?int $storeId = null): array
+    {
+        $types = [];
+        foreach (self::forStore($storeId) as $row) {
+            $type = self::BOOKING_STRIPE_TYPES[$row['code']] ?? null;
+            if ($type !== null && $row['booking']) {
+                $types[] = $type;
+            }
+        }
+
+        return $types;
+    }
+
     public static function isEnabled(string $code, string $channel, ?int $storeId = null): bool
     {
         foreach (self::enabledForChannel($channel, $storeId) as $row) {

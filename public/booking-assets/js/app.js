@@ -100,6 +100,8 @@
         ensureIntentScheduled: false,
         /** Intents por combinação wallet:stripe (ex. "0:1200", "800:400") ou wallet_only:800 */
         intentCache: {},
+        /** Resposta do servidor sobre o que esta cliente paga: { level: none|deposit|full, amount, message } */
+        serverRequirement: null,
     };
 
     var CHECKOUT_INTENT_CACHE_STORAGE_KEY = 'booking_checkout_intent_cache:' + BOOKING_STORE_SLUG;
@@ -1381,8 +1383,16 @@
         return parseInt(wrap.getAttribute('data-balance-cents') || '0', 10) || 0;
     }
 
+    function isFullPaymentRequired() {
+        var req = checkoutPaymentState.serverRequirement;
+        return !!(req && req.level === 'full');
+    }
+
     function getDepositCentsForCheckout() {
         var total = getTotalAmount();
+        if (isFullPaymentRequired()) {
+            return Math.round(total * 100);
+        }
         var fromPolicy = amountFromDepositPolicy(total);
         var paid = fromPolicy !== null
             ? fromPolicy
@@ -1487,6 +1497,7 @@
                 JSON.stringify({
                     holdId: slotHoldState.holdPublicId,
                     depositCents: getDepositCentsForCheckout(),
+                    methods: getBookingStripeMethodsSignature(),
                     cache: checkoutPaymentState.intentCache,
                 }),
             );
@@ -1511,10 +1522,20 @@
             if (parsed.depositCents !== getDepositCentsForCheckout()) {
                 return;
             }
+            // Métodos mudaram no CRM: o PaymentIntent guardado ainda tem a lista antiga.
+            if (parsed.methods !== getBookingStripeMethodsSignature()) {
+                clearCheckoutIntentCacheStorage();
+                return;
+            }
             checkoutPaymentState.intentCache = parsed.cache || {};
         } catch (e) {
             /* ignore */
         }
+    }
+
+    function getBookingStripeMethodsSignature() {
+        var app = document.querySelector('.booking-app[data-booking-stripe-methods]');
+        return app ? app.getAttribute('data-booking-stripe-methods') || '' : '';
     }
 
     function clearCheckoutIntentCacheStorage() {
@@ -1716,8 +1737,13 @@
         var deposit = fromPolicy !== null
             ? fromPolicy
             : Math.round(total * (getBookingDepositPercent() / 100) * 100) / 100;
+        var fullPayment = isFullPaymentRequired();
+        if (fullPayment) {
+            deposit = total;
+        }
         var remaining = Math.round((total - deposit) * 100) / 100;
-        var tier = matchDepositTier(total);
+        var tier = fullPayment ? { mode: 'percent', value: 100 } : matchDepositTier(total);
+        syncDepositRequirementMessage();
         var walletCents = getExpectedCheckoutWalletCents();
         if (checkoutPaymentState.clientSecret || checkoutPaymentState.bookingPublicId) {
             if (checkoutIntentMatchesWalletPreference()) {
@@ -1819,6 +1845,7 @@
 
     function invalidateCheckoutPaymentIntent() {
         detachCheckoutPaymentIntent();
+        resetServerDepositRequirement();
         checkoutPaymentState.publishableKey = null;
         checkoutPaymentState.intentCache = {};
         clearCheckoutIntentCacheStorage();
@@ -1858,10 +1885,83 @@
         payload.want_invoice_with_nif = invPayload.want_invoice_with_nif;
         payload.billing_nif = invPayload.billing_nif;
         payload.invoice_email = invPayload.invoice_email;
+        payload.accept_terms = isBookingTermsAccepted();
         if (includeWallet) {
             appendWalletFieldsToCheckoutPayload(payload);
         }
         return { valid: true, payload: payload };
+    }
+
+    /** Caixa «Li e aceito os Termos…» do checkout (sem caixa na página, não bloqueia). */
+    function isBookingTermsAccepted() {
+        var el = document.getElementById('booking-accept-terms');
+        return !el || !!el.checked;
+    }
+
+    /** Aviso junto à caixa dos termos (o erro geral fica no topo, fora da vista de quem está em baixo). */
+    function showBookingTermsRequired() {
+        var termsEl = document.getElementById('booking-accept-terms');
+        var errEl = document.getElementById('booking-accept-terms-error');
+        var wrap = termsEl ? termsEl.closest('.booking-accept-terms') : null;
+        if (!termsEl || !errEl || !wrap) {
+            setCheckoutError(t('accept_terms_required'));
+            return;
+        }
+        hideCheckoutError();
+        errEl.textContent = t('accept_terms_required');
+        errEl.classList.remove('d-none');
+        termsEl.classList.add('is-invalid');
+        wrap.classList.remove('booking-accept-terms--shake');
+        void wrap.offsetWidth;
+        wrap.classList.add('booking-accept-terms--invalid', 'booking-accept-terms--shake');
+        wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        termsEl.focus({ preventScroll: true });
+        if (!termsEl.dataset.termsErrorBound) {
+            termsEl.dataset.termsErrorBound = '1';
+            termsEl.addEventListener('change', function () {
+                if (termsEl.checked) {
+                    termsEl.classList.remove('is-invalid');
+                    wrap.classList.remove('booking-accept-terms--invalid', 'booking-accept-terms--shake');
+                    errEl.classList.add('d-none');
+                    errEl.textContent = '';
+                }
+            });
+        }
+    }
+
+    function getBookingAcceptTermsUrl() {
+        var app = document.querySelector('.booking-app[data-booking-accept-terms-url]');
+        return app ? app.getAttribute('data-booking-accept-terms-url') || '' : '';
+    }
+
+    /**
+     * Regista a aceitação dos Termos no Booking pendente, antes de pagar.
+     * strict = true: rejeita se o registo falhar (o pagamento não avança).
+     */
+    function recordBookingTermsAcceptance(bookingPublicId, strict) {
+        var url = getBookingAcceptTermsUrl();
+        if (!url || !bookingPublicId || !isBookingTermsAccepted()) {
+            return strict && !isBookingTermsAccepted() ? Promise.reject(new Error('terms')) : Promise.resolve();
+        }
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': getCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ booking_public_id: bookingPublicId, accept_terms: true }),
+        }).then(function (r) {
+            if (!r.ok && strict) {
+                throw new Error('terms');
+            }
+        }, function (err) {
+            if (strict) {
+                throw err;
+            }
+        });
     }
 
     function applyStripeIntentResponse(d) {
@@ -1956,6 +2056,13 @@
                     setCheckoutError(msg);
                     syncCheckoutConfirmButtonState();
                     return;
+                }
+                if (res.data.payment_required === false) {
+                    applyNoPaymentRequirement(res.data.requirement);
+                    return;
+                }
+                if (res.data.requirement) {
+                    checkoutPaymentState.serverRequirement = res.data.requirement;
                 }
                 if (res.data.wallet_only && res.data.booking_public_id) {
                     cacheCheckoutIntentResponse(res.data);
@@ -5526,10 +5633,49 @@
 
     function isCheckoutPaymentRequired() {
         var app = document.querySelector('.booking-app[data-booking-payment-required]');
-        if (!app) {
-            return true;
+        if (app && app.getAttribute('data-booking-payment-required') === '0') {
+            return false;
         }
-        return app.getAttribute('data-booking-payment-required') !== '0';
+        var req = checkoutPaymentState.serverRequirement;
+        if (req && req.level === 'none') {
+            return false;
+        }
+        return true;
+    }
+
+    /** Mostra o motivo do pré-pagamento (ou da dispensa) devolvido pelo servidor. */
+    function syncDepositRequirementMessage() {
+        var el = document.getElementById('booking-deposit-requirement-msg');
+        if (!el) {
+            return;
+        }
+        var req = checkoutPaymentState.serverRequirement;
+        var msg = req && req.message ? String(req.message) : '';
+        el.textContent = msg;
+        el.classList.toggle('d-none', msg === '');
+    }
+
+    /** O servidor dispensou esta cliente do pré-pagamento: o checkout confirma sem pagamento. */
+    function applyNoPaymentRequirement(requirement) {
+        checkoutPaymentState.serverRequirement = requirement || { level: 'none', amount: 0, message: null };
+        if (checkoutPaymentState.serverRequirement.level !== 'none') {
+            checkoutPaymentState.serverRequirement.level = 'none';
+        }
+        var panel = document.getElementById('booking-payment-panel');
+        if (panel) {
+            panel.classList.add('d-none');
+        }
+        syncDepositRequirementMessage();
+        if (els.nextBtn && document.body.classList.contains('booking-page--step3')) {
+            setCheckoutNextBtnColor(true);
+            setCheckoutNextBtnLoading(false, t('book'));
+        }
+    }
+
+    /** Volta a perguntar ao servidor o que esta cliente paga (ex.: mudou o contacto). */
+    function resetServerDepositRequirement() {
+        checkoutPaymentState.serverRequirement = null;
+        syncDepositRequirementMessage();
     }
 
     function getBookingConfirmWithoutPaymentUrl() {
@@ -6011,6 +6157,8 @@
                         defaultCollapsed: false,
                         radios: true,
                     },
+                    // Apple Pay / Google Pay vêm com o tipo `card`; os métodos são só os ligados no CRM.
+                    wallets: { applePay: 'never', googlePay: 'never' },
                 });
                 paymentEl.mount(mount);
                 paymentEl.on('ready', function () {
@@ -6057,6 +6205,16 @@
         }
         setCheckoutNextBtnLoading(true, t('confirming_payment'));
         setStripeInlineError('');
+        recordBookingTermsAcceptance(checkoutPaymentState.bookingPublicId, true).then(
+            confirmStripePaymentAfterTerms,
+            function () {
+                showBookingTermsRequired();
+                setCheckoutNextBtnLoading(false, t('confirm'));
+            }
+        );
+    }
+
+    function confirmStripePaymentAfterTerms() {
         var contact = getCheckoutContactPayload() || {};
         var baseUrl = window.location.href.split('#')[0].split('?')[0];
         checkoutPaymentState.stripe
@@ -6094,6 +6252,12 @@
     }
 
     function finalizeBookingAfterPayment(bookingPublicId, paymentIntentId) {
+        recordBookingTermsAcceptance(bookingPublicId, false).then(function () {
+            finalizeBookingAfterPaymentNow(bookingPublicId, paymentIntentId);
+        });
+    }
+
+    function finalizeBookingAfterPaymentNow(bookingPublicId, paymentIntentId) {
         var urls = getBookingPaymentUrls();
         if (!urls || !urls.completeUrl) {
             setCheckoutError(t('booking_unavailable'));
@@ -6259,6 +6423,12 @@
             }
         }
         setCheckoutError(msg);
+        if (res.status === 422 && checkoutPaymentState.serverRequirement) {
+            // A regra mudou (ex.: outro contacto): voltar a preparar o pagamento.
+            resetServerDepositRequirement();
+            resetCheckoutPaymentUi();
+            ensureCheckoutPaymentIntent();
+        }
         var btnFinal = isCheckoutPaymentRequired() ? t('confirm') : t('book');
         setCheckoutNextBtnLoading(false, btnFinal);
         renderSummary();
@@ -6333,6 +6503,11 @@
             setCheckoutNextBtnLoading(false, checkoutDefaultNextLabel());
             return;
         }
+        if (!isBookingTermsAccepted()) {
+            showBookingTermsRequired();
+            setCheckoutNextBtnLoading(false, checkoutDefaultNextLabel());
+            return;
+        }
         var payload = built.payload;
 
         if (!isCheckoutPaymentRequired()) {
@@ -6394,6 +6569,18 @@
                     });
             })
             .then(function (res) {
+                if (res.ok && res.data && res.data.payment_required === false) {
+                    applyNoPaymentRequirement(res.data.requirement);
+                    var noPayUrlNow = getBookingConfirmWithoutPaymentUrl();
+                    if (noPayUrlNow) {
+                        setCheckoutNextBtnLoading(true, t('confirming_booking'));
+                        submitBookingConfirmWithoutPayment(noPayUrlNow, payload);
+                    }
+                    return;
+                }
+                if (res.ok && res.data && res.data.requirement) {
+                    checkoutPaymentState.serverRequirement = res.data.requirement;
+                }
                 if (!res.ok || !res.data || (!res.data.client_secret && !res.data.wallet_only)) {
                     var msg = t('payment_start_failed');
                     if (res.data && res.data.message) {

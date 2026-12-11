@@ -4671,3 +4671,33 @@ body:has(#booking-slot-hold-expired-modal.show) .modal-backdrop:last-of-type {
     border-radius: 0.75rem;
     background: #f0fdf4;
 }
+
+/* Checkout: «Li e aceito os Termos» por marcar ao carregar em Marcar */
+.booking-accept-terms {
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.booking-accept-terms--invalid {
+    background-color: rgba(220, 53, 69, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(220, 53, 69, 0.45);
+    border-radius: 0.5rem;
+    padding: 0.75rem 0.75rem 0.75rem calc(1.5em + 0.75rem);
+}
+.booking-accept-terms--invalid .form-check-input {
+    border-color: #dc3545;
+    box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25);
+}
+.booking-accept-terms__error {
+    color: #dc3545;
+    font-weight: 600;
+}
+.booking-accept-terms--shake {
+    animation: booking-terms-shake 0.45s ease 0.35s 1;
+}
+@keyframes booking-terms-shake {
+    0%, 100% { transform: translateX(0); }
+    20%, 60% { transform: translateX(-6px); }
+    40%, 80% { transform: translateX(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .booking-accept-terms--shake { animation: none; }
+}

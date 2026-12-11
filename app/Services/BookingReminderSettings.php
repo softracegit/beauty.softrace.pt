@@ -11,6 +11,9 @@ class BookingReminderSettings
 {
     public const KEY = CrmSetting::KEY_REMINDERS_SETTINGS;
 
+    /** SMS de confirmação: horas antes do fim do prazo de cancelamento (24 h de prazo → sai 48 h antes). */
+    public const DEFAULT_CONFIRM_HOURS_BEFORE_DEADLINE = 24;
+
     /**
      * @return array{
      *   sms_day_before_enabled: bool,
@@ -20,6 +23,7 @@ class BookingReminderSettings
      *   day_before_send_start_hour: int,
      *   day_before_send_end_hour: int,
      *   min_minutes_after_created: int,
+     *   sms_confirm_hours_before_deadline: int,
      *   same_day_lead_min_minutes: int,
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
@@ -45,6 +49,7 @@ class BookingReminderSettings
             'day_before_send_start_hour' => max(0, min(23, (int) config('booking.sms_reminder_day_before_send_start_hour', 9))),
             'day_before_send_end_hour' => max(1, min(24, (int) config('booking.sms_reminder_day_before_send_end_hour', 20))),
             'min_minutes_after_created' => max(0, (int) config('booking.sms_reminder_min_minutes_after_created', 45)),
+            'sms_confirm_hours_before_deadline' => self::DEFAULT_CONFIRM_HOURS_BEFORE_DEADLINE,
             'same_day_lead_min_minutes' => $leadMin,
             'same_day_lead_max_minutes' => $leadMax,
             'same_day_send_start_minutes' => $windowStart,
@@ -65,6 +70,7 @@ class BookingReminderSettings
      *   day_before_send_start_hour: int,
      *   day_before_send_end_hour: int,
      *   min_minutes_after_created: int,
+     *   sms_confirm_hours_before_deadline: int,
      *   same_day_lead_min_minutes: int,
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
@@ -101,6 +107,7 @@ class BookingReminderSettings
      *   day_before_send_start_hour: int,
      *   day_before_send_end_hour: int,
      *   min_minutes_after_created: int,
+     *   sms_confirm_hours_before_deadline: int,
      *   same_day_lead_min_minutes: int,
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
@@ -150,6 +157,7 @@ class BookingReminderSettings
             'day_before_send_start_hour' => (int) ($input['day_before_send_start_hour'] ?? 9),
             'day_before_send_end_hour' => (int) ($input['day_before_send_end_hour'] ?? 20),
             'min_minutes_after_created' => (int) ($input['min_minutes_after_created'] ?? 45),
+            'sms_confirm_hours_before_deadline' => (int) ($input['sms_confirm_hours_before_deadline'] ?? $existing['sms_confirm_hours_before_deadline']),
             'same_day_lead_min_minutes' => self::hoursToMinutes($leadMinHours),
             'same_day_lead_max_minutes' => self::hoursToMinutes($leadMaxHours),
             'same_day_send_start_minutes' => max(0, min(23, $sameDayStartHour)) * 60,
@@ -169,6 +177,7 @@ class BookingReminderSettings
             'day_before_send_start_hour' => ['integer', 'min:0', 'max:23'],
             'day_before_send_end_hour' => ['integer', 'min:1', 'max:24'],
             'min_minutes_after_created' => ['integer', 'min:0', 'max:1440'],
+            'sms_confirm_hours_before_deadline' => ['integer', 'min:1', 'max:168'],
             'same_day_lead_min_minutes' => ['integer', 'min:1', 'max:1440'],
             'same_day_lead_max_minutes' => ['integer', 'min:1', 'max:1440'],
             'same_day_send_start_minutes' => ['integer', 'min:0', 'max:1439'],
@@ -195,6 +204,7 @@ class BookingReminderSettings
      *   day_before_send_start_hour: int,
      *   day_before_send_end_hour: int,
      *   min_minutes_after_created: int,
+     *   sms_confirm_hours_before_deadline: int,
      *   same_day_lead_min_minutes: int,
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
@@ -217,6 +227,19 @@ class BookingReminderSettings
     /**
      * @param  array{day_before_send_start_hour: int, day_before_send_end_hour: int}  $settings
      */
+    /**
+     * Momento a partir do qual o SMS de confirmação pode sair: fim do prazo de cancelamento menos X horas.
+     * Antes do fim do prazo a cliente ainda cancela sem custos pelo link do SMS.
+     *
+     * @param  array{sms_confirm_hours_before_deadline: int}  $settings
+     */
+    public static function confirmSmsTargetUtc(array $settings, \Carbon\CarbonInterface $startAtUtc, int $noticeHours): \Carbon\CarbonImmutable
+    {
+        return \Carbon\CarbonImmutable::instance($startAtUtc)->utc()
+            ->subHours(max(0, $noticeHours))
+            ->subHours((int) $settings['sms_confirm_hours_before_deadline']);
+    }
+
     public static function isWithinDayBeforeSendWindow(array $settings, int $hourLocal): bool
     {
         $start = (int) $settings['day_before_send_start_hour'];
@@ -307,6 +330,7 @@ class BookingReminderSettings
      *   day_before_send_start_hour: int,
      *   day_before_send_end_hour: int,
      *   min_minutes_after_created: int,
+     *   sms_confirm_hours_before_deadline: int,
      *   same_day_lead_min_minutes: int,
      *   same_day_lead_max_minutes: int,
      *   same_day_send_start_minutes: int,
@@ -347,6 +371,7 @@ class BookingReminderSettings
             'day_before_send_start_hour' => max(0, min(23, (int) ($data['day_before_send_start_hour'] ?? 9))),
             'day_before_send_end_hour' => max(1, min(24, (int) ($data['day_before_send_end_hour'] ?? 20))),
             'min_minutes_after_created' => max(0, (int) ($data['min_minutes_after_created'] ?? 45)),
+            'sms_confirm_hours_before_deadline' => max(1, min(168, (int) ($data['sms_confirm_hours_before_deadline'] ?? self::DEFAULT_CONFIRM_HOURS_BEFORE_DEADLINE))),
             'same_day_lead_min_minutes' => $leadMin,
             'same_day_lead_max_minutes' => $leadMax,
             'same_day_send_start_minutes' => $windowStart,

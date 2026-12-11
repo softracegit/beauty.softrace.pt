@@ -91,9 +91,9 @@
                         >
                         <label class="form-check-label small text-muted" for="booking-auth-register-terms">
                             {{ __('booking.auth.terms_prefix') }}
-                            <a href="{{ route('legal.terms') }}" target="_blank" rel="noopener noreferrer">{{ __('booking.auth.terms_link') }}</a>
+                            <a href="{{ route('legal.terms', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" target="_blank" rel="noopener noreferrer">{{ __('booking.auth.terms_link') }}</a>
                             {{ __('booking.auth.terms_and') }}
-                            <a href="{{ route('legal.privacy') }}" target="_blank" rel="noopener noreferrer">{{ __('booking.auth.privacy_link') }}</a>.
+                            <a href="{{ route('legal.privacy', array_filter(['loja' => $bookingStoreSlug ?? null])) }}" target="_blank" rel="noopener noreferrer">{{ __('booking.auth.privacy_link') }}</a>.
                         </label>
                     </div>
                     <button type="button" id="booking-auth-register-submit" class="btn btn-dark w-100" disabled>{{ __('booking.auth.create_account') }}</button>

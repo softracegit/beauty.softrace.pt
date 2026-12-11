@@ -17,11 +17,14 @@ use App\Models\User;
 use App\Notifications\ClientAppointmentCreatedNotification;
 use App\Services\BookingSlotHoldService;
 use App\Services\ClientWalletService;
+use App\Services\DepositRequirementService;
+use App\Services\LegalDocumentService;
 use App\Services\OnlineBookingCheckoutService;
 use App\Services\VendusInvoiceEmailService;
 use App\Services\VendusInvoiceService;
 use App\Support\BookingLocale;
 use App\Support\CurrentStore;
+use App\Support\PaymentMethodCatalog;
 use App\Support\StoreBusinessTime;
 use App\Support\StripeCredentials;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +37,7 @@ use Illuminate\Validation\ValidationException;
 use Stripe\Customer;
 use Stripe\CustomerSession;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\InvalidRequestException;
 use Stripe\PaymentIntent;
 use Stripe\PaymentMethod;
 
@@ -45,7 +49,41 @@ class BookingPaymentController extends Controller
         private VendusInvoiceService $vendusInvoiceService,
         private VendusInvoiceEmailService $vendusInvoiceEmailService,
         private ClientWalletService $walletService,
+        private LegalDocumentService $legalDocuments,
     ) {}
+
+    /**
+     * Regista a aceitação dos Termos e da Política no Booking pendente, no clique de confirmar e antes de a
+     * cliente pagar (o PaymentIntent é preparado antes, quando o passo abre). A marcação herda-a ao concluir.
+     */
+    public function acceptTerms(Request $request): JsonResponse
+    {
+        $request->validate([
+            'booking_public_id' => ['required', 'string', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/i'],
+            'accept_terms' => ['accepted'],
+        ], [
+            'accept_terms.accepted' => __('booking.validation.accept_terms'),
+        ]);
+
+        $booking = Booking::query()
+            ->where('public_id', $request->string('booking_public_id')->toString())
+            ->where('payment_status', Booking::PAYMENT_PENDING)
+            ->first();
+        if (! $booking) {
+            return response()->json(['message' => __('booking.validation.payment_use_checkout')], 404);
+        }
+
+        $routeStore = $request->route('store');
+        if ($routeStore instanceof Store && (int) $booking->store_id !== (int) $routeStore->id) {
+            return response()->json(['message' => __('booking.validation.appointment_wrong_store')], 403);
+        }
+
+        if ($booking->legal_accepted_at === null) {
+            $booking->update($this->legalDocuments->acceptanceAttributes((int) $booking->store_id, $request->ip()));
+        }
+
+        return response()->json(['ok' => true]);
+    }
 
     /**
      * Validates the wizard payload, stores a pending Booking, creates a Stripe PaymentIntent,
@@ -70,21 +108,32 @@ class BookingPaymentController extends Controller
         $resolved = $this->checkout->resolveValidatedBookingPayload($validated);
         $this->checkout->assertPayableBookingState($request->user(), $validated);
 
+        $total = round((float) $resolved['totalPrice'], 2);
+        $requirement = $this->depositRequirementFor($request, $validated, $storeId, $total);
+        if ($requirement['level'] === DepositRequirementService::LEVEL_NONE) {
+            // Cliente dispensada pelas regras: o checkout passa a confirmar sem pagamento.
+            return response()->json([
+                'payment_required' => false,
+                'requirement' => $this->requirementPayload($requirement, $storeId),
+            ]);
+        }
+
         if (! StripeCredentials::isReady($storeId)) {
             return response()->json([
                 'message' => __('booking.validation.payment_not_configured'),
             ], 503);
         }
+        $stripeTypes = PaymentMethodCatalog::bookingStripeTypes($storeId);
 
         $currency = (string) config('booking.currency');
-        $total = round((float) $resolved['totalPrice'], 2);
-        $depositResolved = \App\Support\DepositPolicy::resolve(
-            $storeId,
-            $total,
-            \App\Support\DepositPolicy::CHANNEL_BOOKING,
-        );
-        $depositPercent = (int) ($depositResolved['percent_equivalent'] ?? 0);
-        $paidAmount = round((float) ($depositResolved['amount'] ?? 0), 2);
+        $paidAmount = round((float) $requirement['amount'], 2);
+        $depositPercent = $requirement['level'] === DepositRequirementService::LEVEL_FULL
+            ? 100
+            : (int) (\App\Support\DepositPolicy::resolve(
+                $storeId,
+                $total,
+                \App\Support\DepositPolicy::CHANNEL_BOOKING,
+            )['percent_equivalent'] ?? 0);
         $remaining = round($total - $paidAmount, 2);
         if ($paidAmount <= 0) {
             throw ValidationException::withMessages([
@@ -154,19 +203,30 @@ class BookingPaymentController extends Controller
                 'wallet_applied_cents' => $walletApplyCents,
                 'remaining_amount' => $remaining,
                 'deposit_percent' => $depositPercent,
+                'payment_required' => true,
+                'requirement' => $this->requirementPayload($requirement, $storeId),
             ]);
         }
 
+        if ($stripeTypes === []) {
+            $booking->delete();
+
+            return response()->json(['message' => __('booking.validation.payment_methods_none')], 422);
+        }
+
         try {
-            $intent = PaymentIntent::create(
-                $this->bookingPaymentIntentCreateParams(
+            $intent = $this->createBookingPaymentIntent(
+                $stripeTypes,
+                fn (array $types): array => $this->bookingPaymentIntentCreateParams(
                     $stripeCents,
                     $currency,
                     $booking->public_id,
                     (string) $booking->id,
                     is_string($validated['email'] ?? null) ? $validated['email'] : null,
                     $stripeCustomerId,
-                )
+                    $types,
+                ),
+                $storeId,
             );
         } catch (ApiErrorException $e) {
             Log::warning('Stripe PaymentIntent::create falhou (ainda sem dados de cartão).', [
@@ -213,6 +273,8 @@ class BookingPaymentController extends Controller
             'stripe_amount_cents' => $stripeCents,
             'remaining_amount' => $remaining,
             'deposit_percent' => $depositPercent,
+            'payment_required' => true,
+            'requirement' => $this->requirementPayload($requirement, $storeId),
         ]);
     }
 
@@ -353,6 +415,14 @@ class BookingPaymentController extends Controller
             $createdBookingUser = $clientBundle['created_booking_user'];
 
             $event = $this->checkout->persistMarcacao($resolved, $client);
+            if ($booking->legal_accepted_at !== null) {
+                $event->update(LegalDocumentService::copyAcceptance($booking->only([
+                    'legal_accepted_at', 'legal_accepted_ip', 'legal_terms_document_id', 'legal_privacy_document_id',
+                ])));
+            } else {
+                // Já pagou: a marcação é criada na mesma, mas fica registado que faltou a aceitação.
+                Log::warning('booking_complete_without_terms_acceptance', ['booking_id' => $booking->id]);
+            }
             $resolvedUserId = $resolved['userId'];
 
             $booking->update([
@@ -442,20 +512,32 @@ class BookingPaymentController extends Controller
      */
     public function confirmWithoutPayment(Request $request): JsonResponse
     {
+        $request->validate(['accept_terms' => ['accepted']], [
+            'accept_terms.accepted' => __('booking.validation.accept_terms'),
+        ]);
         $validated = $this->checkout->validateBookingRequest($request);
         $this->checkout->assertPublicBookingServicesBelongToUrlStore($validated['services'] ?? [], $request);
         $storeId = $this->checkout->storeIdFromBookingServices($validated['services']);
 
-        if (CrmSetting::onlineBookingPaymentRequired($storeId)) {
-            return response()->json([
-                'message' => __('booking.validation.payment_use_checkout'),
-            ], 422);
-        }
         $slotHoldPublicId = trim((string) $request->input('slot_hold_public_id', ''));
         $slotHoldToken = trim((string) $request->input('slot_hold_token', ''));
         $hold = $this->slotHolds->assertCheckoutHold($validated, $slotHoldPublicId, $slotHoldToken, $request->user());
         $resolved = $this->checkout->resolveValidatedBookingPayload($validated);
         $this->checkout->assertPayableBookingState($request->user(), $validated);
+
+        if (CrmSetting::onlineBookingPaymentRequired($storeId)) {
+            $requirement = $this->depositRequirementFor(
+                $request,
+                $validated,
+                $storeId,
+                round((float) $resolved['totalPrice'], 2),
+            );
+            if ($requirement['level'] !== DepositRequirementService::LEVEL_NONE) {
+                return response()->json([
+                    'message' => __('booking.validation.payment_use_checkout'),
+                ], 422);
+            }
+        }
 
         $createdBookingUser = false;
         $confirmParams = [];
@@ -472,6 +554,7 @@ class BookingPaymentController extends Controller
             $createdBookingUser = $clientBundle['created_booking_user'];
 
             $event = $this->checkout->persistMarcacao($resolved, $client);
+            $event->update($this->legalDocuments->acceptanceAttributes($storeId, $request->ip()));
             $resolvedUserId = $resolved['userId'];
             $this->slotHolds->release((string) $hold->public_id, $slotHoldToken, 'booked');
         } catch (ValidationException $e) {
@@ -544,6 +627,37 @@ class BookingPaymentController extends Controller
     }
 
     /**
+     * Um método ligado no CRM mas não activado no Dashboard do Stripe faz falhar o PaymentIntent inteiro:
+     * retira-se esse tipo (com aviso no log) e tenta-se com os restantes.
+     *
+     * @param  list<string>  $types
+     * @param  callable(list<string>): array<string, mixed>  $params
+     *
+     * @throws ApiErrorException
+     */
+    private function createBookingPaymentIntent(array $types, callable $params, int $storeId): PaymentIntent
+    {
+        while (true) {
+            try {
+                return PaymentIntent::create($params($types));
+            } catch (InvalidRequestException $e) {
+                $rejected = preg_match('/payment method type "([a-z_]+)" is invalid/i', $e->getMessage(), $m) === 1
+                    ? strtolower($m[1])
+                    : null;
+                if ($rejected === null || ! in_array($rejected, $types, true) || count($types) <= 1) {
+                    throw $e;
+                }
+                Log::warning('Booking: método de pagamento ligado no CRM mas não activo no Stripe; ignorado.', [
+                    'store_id' => $storeId,
+                    'type' => $rejected,
+                ]);
+                $types = array_values(array_diff($types, [$rejected]));
+            }
+        }
+    }
+
+    /**
+     * @param  list<string>  $types  Tipos Stripe activos no CRM (Definições → Pagamentos, canal Booking).
      * @return array<string, mixed>
      */
     private function bookingPaymentIntentCreateParams(
@@ -553,6 +667,7 @@ class BookingPaymentController extends Controller
         string $bookingId,
         ?string $email,
         ?string $stripeCustomerId,
+        array $types,
     ): array {
         $base = [
             'amount' => $amountCents,
@@ -570,25 +685,7 @@ class BookingPaymentController extends Controller
             $base['customer'] = $stripeCustomerId;
         }
 
-        $configured = trim((string) config('stripe.booking_payment_methods'));
-        $mode = strtolower($configured);
-
-        if ($configured === '' || $mode === 'auto') {
-            $base['automatic_payment_methods'] = ['enabled' => true];
-            // Com `setup_future_usage`, o Payment Element esconde métodos como MB WAY.
-            // Em modo `auto`, não definir — assim voltam MB WAY / Multibanco se o Dashboard permitir.
-
-            return $base;
-        }
-
-        $types = array_values(array_filter(array_map('trim', explode(',', $configured))));
-        foreach ($types as $i => $t) {
-            $types[$i] = $this->normalizeStripePaymentMethodType(strtolower($t));
-        }
-        if ($types === []) {
-            $types = ['card'];
-        }
-
+        // Lista fechada (sem automatic_payment_methods): o Dashboard do Stripe não acrescenta outros métodos.
         $base['payment_method_types'] = $types;
 
         // Só pedir “guardar para futuro” quando o checkout é explicitamente só cartão.
@@ -598,14 +695,6 @@ class BookingPaymentController extends Controller
         }
 
         return $base;
-    }
-
-    private function normalizeStripePaymentMethodType(string $type): string
-    {
-        return match ($type) {
-            'mbway', 'mb-way' => 'mb_way',
-            default => $type,
-        };
     }
 
     private function syncSavedCardFromIntent(PaymentIntent $intent, User $actor): void
@@ -1056,5 +1145,43 @@ class BookingPaymentController extends Controller
     private function configureStripeSdk(?int $storeId = null): void
     {
         StripeCredentials::configureSdk($storeId);
+    }
+
+    /**
+     * @return array{level: string, amount: float, reason: string, incidents: int, is_new: bool}
+     */
+    private function depositRequirementFor(Request $request, array $validated, int $storeId, float $total): array
+    {
+        $actor = $request->user();
+        $client = $this->checkout->existingClientForDepositRule(
+            $actor instanceof User ? $actor : null,
+            $validated,
+            $storeId,
+        );
+
+        return app(DepositRequirementService::class)->forClient(
+            $client,
+            $storeId,
+            \App\Support\DepositPolicy::CHANNEL_BOOKING,
+            $total,
+        );
+    }
+
+    /**
+     * Só o necessário para o checkout (sem contar faltas à cliente: o motivo chega).
+     *
+     * @param  array{level: string, amount: float, reason: string}  $requirement
+     * @return array{level: string, amount: float, message: string|null}
+     */
+    private function requirementPayload(array $requirement, int $storeId): array
+    {
+        $key = 'booking.deposit_requirement.'.$requirement['reason'];
+        $months = (int) \App\Support\DepositPolicy::forStore($storeId)['rules_window_months'];
+
+        return [
+            'level' => $requirement['level'],
+            'amount' => $requirement['amount'],
+            'message' => \Illuminate\Support\Facades\Lang::has($key) ? __($key, ['months' => $months]) : null,
+        ];
     }
 }
