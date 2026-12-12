@@ -150,6 +150,135 @@
   100% { transform: translateY(0) scale(1, 1); }
 }
 
+/* Na imagem de partilha: o modern-screenshot desenha via SVG <foreignObject> e as sombras
+   interiores com blur saem fracas ou desaparecem (sobretudo no Safari/iOS), deixando as bolas
+   "flat". Na captura, o mesmo volume é desenhado com gradientes radiais (que renderizam igual
+   em todos os browsers): cada gradiente imita uma das sombras interiores (mesmo desvio e blur). */
+.yr--bombom.is-capturing .yr__fx-blob,
+.yr--bombom.is-capturing .yr__fx-dot {
+  background:
+    radial-gradient(50% 50% at calc(50% - 10px) calc(50% - 14px),
+      rgba(120, 40, 110, 0) calc(100% - 18.7px), rgba(120, 40, 110, 0.028) calc(100% - 9.4px),
+      rgba(120, 40, 110, 0.14) 100%, rgba(120, 40, 110, 0.252) calc(100% + 9.4px),
+      rgba(120, 40, 110, 0.28) calc(100% + 18.7px)),
+    radial-gradient(50% 50% at calc(50% + 8px) calc(50% + 10px),
+      rgba(255, 255, 255, 0) calc(100% - 14px), rgba(255, 255, 255, 0.075) calc(100% - 7px),
+      rgba(255, 255, 255, 0.375) 100%, rgba(255, 255, 255, 0.675) calc(100% + 7px),
+      rgba(255, 255, 255, 0.75) calc(100% + 14px)),
+    var(--bb-ball, var(--bb-pink-soft));
+  box-shadow: 0 18px 30px rgba(170, 80, 150, 0.28);
+}
+
+/* O Safari (iPhone) não desenha nenhum box-shadow na imagem (nem interior nem exterior).
+   Na captura, as sombras interiores do cartão e das pastilhas passam a gradientes lineares e a
+   sombra do cartão a um gradiente por trás dele (o fundo do cartão passa para o ::after, por cima
+   dessa sombra, porque o cartão pode criar o seu próprio contexto de empilhamento), para a imagem ficar igual em todos os browsers. */
+
+.yr--bombom.is-capturing .yr__card {
+  box-shadow: none;
+  background: transparent;
+}
+
+.yr--bombom.is-capturing .yr__card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(to top, rgba(225, 165, 205, 0.4) 0, rgba(225, 165, 205, 0.2) 10px, rgba(225, 165, 205, 0) 28px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.5) 6px, rgba(255, 255, 255, 0) 16px),
+    var(--bb-card);
+  pointer-events: none;
+}
+
+.yr--bombom.is-capturing .yr__kicker {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(90, 60, 170, 0.35) 0, rgba(90, 60, 170, 0.175) 4px, rgba(90, 60, 170, 0) 10px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.5) 0, rgba(255, 255, 255, 0.25) 2px, rgba(255, 255, 255, 0) 5px);
+}
+
+.yr--bombom.is-capturing .yr__footnote {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(30, 120, 90, 0.3) 0, rgba(30, 120, 90, 0.15) 4px, rgba(30, 120, 90, 0) 10px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.55) 0, rgba(255, 255, 255, 0.275) 2px, rgba(255, 255, 255, 0) 5px);
+}
+
+.yr--bombom.is-capturing .yr__secondary {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(190, 140, 20, 0.28) 0, rgba(190, 140, 20, 0.14) 5px, rgba(190, 140, 20, 0) 13px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.6) 0, rgba(255, 255, 255, 0.3) 3px, rgba(255, 255, 255, 0) 7px);
+}
+
+.yr--bombom.is-capturing .yr__list li {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(225, 165, 205, 0.35) 0, rgba(225, 165, 205, 0.175) 3px, rgba(225, 165, 205, 0) 9px);
+}
+
+.yr--bombom.is-capturing .yr__split-bar {
+  box-shadow: none;
+  background-image: linear-gradient(to bottom, rgba(170, 90, 150, 0.18) 0, rgba(170, 90, 150, 0.09) 3px, rgba(170, 90, 150, 0) 8px);
+}
+
+.yr--bombom.is-capturing .yr__split-bar > span {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(150, 20, 80, 0.28) 0, rgba(150, 20, 80, 0.14) 4px, rgba(150, 20, 80, 0) 9px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.45) 0, rgba(255, 255, 255, 0.225) 3px, rgba(255, 255, 255, 0) 6px);
+}
+
+.yr--bombom.is-capturing .yr__split-row:nth-child(2) .yr__split-bar > span {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(90, 60, 170, 0.3) 0, rgba(90, 60, 170, 0.15) 4px, rgba(90, 60, 170, 0) 9px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.45) 0, rgba(255, 255, 255, 0.225) 3px, rgba(255, 255, 255, 0) 6px);
+}
+
+.yr--bombom.is-capturing .yr__highlight {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(225, 120, 165, 0.28) 0, rgba(225, 120, 165, 0.14) 5px, rgba(225, 120, 165, 0) 13px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.7) 0, rgba(255, 255, 255, 0.35) 3px, rgba(255, 255, 255, 0) 7px);
+}
+
+.yr--bombom.is-capturing .yr__highlight:nth-child(2) {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(120, 90, 200, 0.25) 0, rgba(120, 90, 200, 0.125) 5px, rgba(120, 90, 200, 0) 13px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.5) 3px, rgba(255, 255, 255, 0) 7px);
+}
+
+.yr--bombom.is-capturing .yr__highlight:nth-child(3) {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(40, 150, 110, 0.22) 0, rgba(40, 150, 110, 0.11) 5px, rgba(40, 150, 110, 0) 13px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.5) 3px, rgba(255, 255, 255, 0) 7px);
+}
+
+.yr--bombom.is-capturing .yr__highlight:nth-child(4) {
+  box-shadow: none;
+  background-image:
+    linear-gradient(to top, rgba(200, 150, 30, 0.25) 0, rgba(200, 150, 30, 0.125) 5px, rgba(200, 150, 30, 0) 13px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.5) 3px, rgba(255, 255, 255, 0) 7px);
+}
+
+.yr--bombom.is-capturing .yr__card::before {
+  content: '';
+  position: absolute;
+  left: -7%;
+  right: -7%;
+  top: 14%;
+  bottom: -46px;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(170, 90, 150, 0.26) 0, rgba(170, 90, 150, 0.2) 62%, rgba(170, 90, 150, 0) 100%);
+  pointer-events: none;
+}
+
 /* ---- Slides e cartão almofadado ---- */
 
 .yr--bombom .yr__stage { z-index: 1; }

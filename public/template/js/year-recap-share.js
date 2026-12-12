@@ -91,6 +91,39 @@
   var currentFile = null;
   var shownAt = Date.now();
   var job = 0;
+  var busy = false;
+  var pending = null;
+  var pendingTimer = null;
+
+  /** Indicador "A preparar a imagem…": fica no <body>, fora do recap, para não sair na fotografia. */
+  function showPending() {
+    if (!pending) {
+      pending = document.createElement('div');
+      pending.className = 'yr-share-pending';
+      pending.setAttribute('role', 'status');
+      pending.setAttribute('aria-live', 'polite');
+      pending.innerHTML = '<span class="yr__share-spinner" aria-hidden="true"></span><span>A preparar a imagem…</span>';
+      document.body.appendChild(pending);
+    }
+    clearTimeout(pendingTimer);
+    pending.hidden = false;
+    void pending.offsetWidth;
+    pending.classList.add('is-visible');
+  }
+
+  function hidePending() {
+    if (!pending) return;
+    pending.classList.remove('is-visible');
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(function () { if (pending) pending.hidden = true; }, 220);
+  }
+
+  function setBusy(on) {
+    busy = on;
+    btn.classList.toggle('is-busy', on);
+    if (on) btn.setAttribute('aria-busy', 'true');
+    else btn.removeAttribute('aria-busy');
+  }
 
   root.addEventListener('yr:shown', function () { shownAt = Date.now(); });
 
@@ -174,6 +207,8 @@
 
   function closeSheet() {
     job++;
+    setBusy(false);
+    hidePending();
     sheet.classList.remove('is-open');
     document.removeEventListener('keydown', onKey, true);
     setTimeout(function () {
@@ -221,12 +256,14 @@
 
   btn.addEventListener('click', function (e) {
     e.stopPropagation();
+    if (busy) return;
     if (root.yrRecap && root.yrRecap.isBusy()) return;
     if (root.yrRecap) root.yrRecap.pause();
 
     var myJob = ++job;
     var index = root.yrRecap ? root.yrRecap.index() : 0;
     resetSheet();
+    setBusy(true);
 
     var capture;
     if (useIframe()) {
@@ -234,7 +271,10 @@
       capture = captureViaIframe(index);
     } else {
       // No telemóvel fotografa primeiro (a folha ficaria na fotografia) e só depois abre.
+      // Entretanto mostra o indicador, para se perceber que algo está a acontecer.
+      showPending();
       capture = captureHere().then(function (blob) {
+        hidePending();
         openSheet();
         return blob;
       });
@@ -250,6 +290,10 @@
         if (window.console) console.warn('Year recap: partilha falhou', err);
         openSheet();
         showError();
+      })
+      .finally(function () {
+        hidePending();
+        if (myJob === job) setBusy(false);
       });
   });
 
