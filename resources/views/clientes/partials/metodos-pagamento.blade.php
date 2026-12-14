@@ -36,6 +36,9 @@
                             · validade {{ str_pad((string) $card->exp_month, 2, '0', STR_PAD_LEFT) }}/{{ substr((string) $card->exp_year, -2) }}
                         @endif
                     </small>
+                    @if ($card->created_at)
+                        <small class="text-muted d-block">Adicionado a {{ \App\Support\DateTimeDisplay::formatInstant($card->created_at, $cliente->store_id ? (int) $cliente->store_id : null, 'd/m/Y') }}</small>
+                    @endif
                 </div>
                 @if ($expired)
                     <span class="badge bg-danger-subtle text-danger">Expirado</span>

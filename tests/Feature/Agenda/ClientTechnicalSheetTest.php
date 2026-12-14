@@ -234,6 +234,7 @@ class ClientTechnicalSheetTest extends TestCase
         $this->assertStringContainsString('payment-icons/mastercard.svg', $html);
         $this->assertStringContainsString('Expirado', $html);
         $this->assertStringContainsString('payment-icons/unionpay.svg', $html);
+        $this->assertStringContainsString('Adicionado a '.now()->format('d/m/Y'), $html);
         $this->assertStringNotContainsString('Abrir no Stripe', $html);
 
         $empty = view('clientes.partials.metodos-pagamento', ['cards' => collect(), 'cliente' => $fx['client']])->render();
