@@ -225,15 +225,16 @@ class ClientTechnicalSheetTest extends TestCase
 
         $this->actingAs($fx['staff']);
         $html = view('clientes.partials.metodos-pagamento', ['cards' => $cards, 'cliente' => $fx['client']])->render();
-        $this->assertStringContainsString('Visa •••• 4242', $html);
-        $this->assertStringContainsString('fa-cc-visa', $html);
+        $this->assertStringContainsString('•••• 4242', $html);
+        $this->assertStringNotContainsString('Visa ••••', $html);
+        $this->assertStringContainsString('payment-icons/visa.svg', $html);
         $this->assertStringContainsString('validade 08/30', $html);
         $this->assertStringContainsString('Predefinido', $html);
-        $this->assertStringContainsString('Mastercard •••• 8855', $html);
-        $this->assertStringContainsString('fa-cc-mastercard', $html);
+        $this->assertStringContainsString('•••• 8855', $html);
+        $this->assertStringContainsString('payment-icons/mastercard.svg', $html);
         $this->assertStringContainsString('Expirado', $html);
-        $this->assertStringContainsString('Unionpay •••• 1111', $html);
-        $this->assertStringContainsString('customers/cus_ficha123', $html);
+        $this->assertStringContainsString('payment-icons/unionpay.svg', $html);
+        $this->assertStringNotContainsString('Abrir no Stripe', $html);
 
         $empty = view('clientes.partials.metodos-pagamento', ['cards' => collect(), 'cliente' => $fx['client']])->render();
         $this->assertStringContainsString('Sem cartões guardados', $empty);
