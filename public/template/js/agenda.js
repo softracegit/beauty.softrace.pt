@@ -13783,18 +13783,22 @@ document.addEventListener('DOMContentLoaded', function() {
         return '<span class="agenda-resource-marcacao-count" title="' + title.replace(/"/g, '&quot;') + '" aria-label="' + title.replace(/"/g, '&quot;') + '">' + count + '</span>';
     }
 
-    function agendaBuildResourceLabelHtml(title, avatarUrl, count) {
+    function agendaBuildResourceLabelHtml(title, avatarUrl, count, agentUrl) {
         var badge = agendaResourceMarcacaoCountBadgeHtml(count);
         var safeTitle = String(title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        // Com acesso à ficha da técnica, o nome é uma ligação para ela.
+        var name = agentUrl
+            ? '<a class="fc-resource-consultant-name fc-resource-consultant-link" href="' + String(agentUrl).replace(/"/g, '&quot;') + '" title="Abrir a ficha de ' + safeTitle + '">' + safeTitle + '</a>'
+            : '<span class="fc-resource-consultant-name">' + safeTitle + '</span>';
         if (avatarUrl) {
             return '<span class="fc-resource-consultant-label">' +
                 '<img class="fc-resource-consultant-avatar" src="' + String(avatarUrl).replace(/"/g, '&quot;') + '" alt="" />' +
-                '<span class="fc-resource-consultant-name">' + safeTitle + '</span>' +
+                name +
                 badge + '</span>';
         }
 
         return '<span class="fc-resource-consultant-label fc-resource-consultant-label--text-only">' +
-            '<span class="fc-resource-consultant-name">' + safeTitle + '</span>' +
+            name +
             badge + '</span>';
     }
 
@@ -14577,7 +14581,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const avatarUrl = ext.avatarUrl || '';
             const counts = agendaMarcacaoCountMapForView();
 
-            return { html: agendaBuildResourceLabelHtml(title, avatarUrl, counts[String(res.id)] || 0) };
+            return { html: agendaBuildResourceLabelHtml(title, avatarUrl, counts[String(res.id)] || 0, ext.agentUrl || '') };
         },
         events: function(info, successCallback, failureCallback) {
             const params = new URLSearchParams({

@@ -529,9 +529,20 @@ class ClientController extends Controller
         // Faltas face às regras de pré-pagamento da loja (aviso no cabeçalho da ficha).
         $depositStanding = app(\App\Services\DepositRequirementService::class)->standingForClient($cliente, (int) current_store_id());
 
+        // Cartões guardados no Stripe pela cliente (no booking): só receção e admin os veem na ficha.
+        $savedCards = (auth()->user()->isAdmin() || auth()->user()->isRececao())
+            ? \App\Models\BookingSavedCard::query()
+                ->where('client_id', $cliente->id)
+                ->whereNull('detached_at')
+                ->orderByDesc('is_default')
+                ->orderByDesc('updated_at')
+                ->get()
+            : null;
+
         return view('clientes.show', compact(
             'cliente',
             'depositStanding',
+            'savedCards',
             'activities',
             'marcacoes',
             'marcacoesTotais',

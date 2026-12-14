@@ -787,6 +787,9 @@
         @php
             $s = $stats ?? null;
         @endphp
+        @if (isset($savedCards) && $savedCards !== null)
+            @include('clientes.partials.metodos-pagamento', ['cards' => $savedCards, 'cliente' => $cliente])
+        @endif
         {{-- Resumo / KPIs --}}
         <div class="card mb-3">
             <div class="card-header">

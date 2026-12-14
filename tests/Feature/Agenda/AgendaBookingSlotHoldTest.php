@@ -217,6 +217,25 @@ class AgendaBookingSlotHoldTest extends TestCase
         $this->assertSame((string) $fx['outra']->id, $mine[0]['resourceId']);
     }
 
+    public function test_nome_da_tecnica_liga_a_ficha_so_para_quem_a_pode_ver(): void
+    {
+        $fx = $this->fixture();
+        $admin = User::query()->create([
+            'name' => 'Admin', 'email' => 'admin-hold-agenda@test.test', 'password' => Hash::make('password'),
+            'role' => User::ROLE_ADMIN, 'organization_id' => $fx['store']->organization_id,
+        ]);
+        $admin->stores()->sync([$fx['store']->id]);
+        $agent = Agent::query()->where('user_id', $fx['tecnica']->id)->first();
+
+        $res = collect($this->actingAs($admin)->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
+            ->getJson(route('agenda.resources'))->assertOk()->json())->keyBy('id');
+        $this->assertSame(route('equipa.show', ['agente' => $agent->id]), $res[(string) $fx['tecnica']->id]['extendedProps']['agentUrl']);
+
+        // A receção não tem acesso às fichas da equipa.
+        $res = $this->asRececao($fx)->getJson(route('agenda.resources'))->assertOk()->json();
+        $this->assertNull($res[0]['extendedProps']['agentUrl']);
+    }
+
     public function test_reserva_mostra_nome_da_cliente_e_ficha_so_para_rececao(): void
     {
         $fx = $this->fixture();

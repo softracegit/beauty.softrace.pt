@@ -209,4 +209,33 @@ class ClientTechnicalSheetTest extends TestCase
         $this->assertSame('Não usar henna', $fx['client']->contraindications);
         $this->assertSame('Prefere manhã', $fx['client']->preferences_notes);
     }
+
+    public function test_ficha_mostra_cartoes_guardados(): void
+    {
+        // A página completa da ficha usa DAYOFWEEK (MySQL), por isso aqui renderiza-se só o cartão.
+        $fx = $this->fixture();
+        $fx['client']->forceFill(['stripe_customer_id' => 'cus_ficha123'])->save();
+        $mk = fn (array $a) => \App\Models\BookingSavedCard::query()->create($a + [
+            'client_id' => $fx['client']->id, 'stripe_customer_id' => 'cus_ficha123',
+        ]);
+        $mk(['stripe_payment_method_id' => 'pm_visa', 'brand' => 'visa', 'last4' => '4242', 'exp_month' => 8, 'exp_year' => 2030, 'is_default' => true]);
+        $mk(['stripe_payment_method_id' => 'pm_mc_old', 'brand' => 'mastercard', 'last4' => '8855', 'exp_month' => 1, 'exp_year' => 2020]);
+        $mk(['stripe_payment_method_id' => 'pm_out', 'brand' => 'unionpay', 'last4' => '1111']);
+        $cards = \App\Models\BookingSavedCard::query()->where('client_id', $fx['client']->id)->get();
+
+        $this->actingAs($fx['staff']);
+        $html = view('clientes.partials.metodos-pagamento', ['cards' => $cards, 'cliente' => $fx['client']])->render();
+        $this->assertStringContainsString('Visa •••• 4242', $html);
+        $this->assertStringContainsString('fa-cc-visa', $html);
+        $this->assertStringContainsString('validade 08/30', $html);
+        $this->assertStringContainsString('Predefinido', $html);
+        $this->assertStringContainsString('Mastercard •••• 8855', $html);
+        $this->assertStringContainsString('fa-cc-mastercard', $html);
+        $this->assertStringContainsString('Expirado', $html);
+        $this->assertStringContainsString('Unionpay •••• 1111', $html);
+        $this->assertStringContainsString('customers/cus_ficha123', $html);
+
+        $empty = view('clientes.partials.metodos-pagamento', ['cards' => collect(), 'cliente' => $fx['client']])->render();
+        $this->assertStringContainsString('Sem cartões guardados', $empty);
+    }
 }

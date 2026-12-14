@@ -3789,6 +3789,16 @@ body.page-agenda .app-wrapper .container-fluid {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
 }
+.fc-resource-consultant-link,
+.fc-resource-consultant-link:visited {
+    color: inherit !important;
+    text-decoration: none !important;
+}
+.fc-resource-consultant-link:hover,
+.fc-resource-consultant-link:focus-visible {
+    text-decoration: underline !important;
+    text-underline-offset: 2px;
+}
 .fc-resource-consultant-label--text-only {
     gap: 0.35rem !important;
 }

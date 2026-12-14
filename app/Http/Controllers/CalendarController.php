@@ -229,7 +229,8 @@ class CalendarController extends Controller
             $agents = $agents->filter(fn (Agent $agent): bool => (int) $agent->user_id === (int) auth()->id())->values();
         }
 
-        $result = $agents->map(function ($agent) {
+        $viewer = auth()->user();
+        $result = $agents->map(function ($agent) use ($viewer) {
             $avatarNum = ($agent->id % 9) + 1;
             $avatarUrl = $agent->avatar
                 ? asset('storage/'.$agent->avatar)
@@ -242,6 +243,8 @@ class CalendarController extends Controller
                 'extendedProps' => [
                     'avatarUrl' => $avatarUrl,
                     'color' => $agent->color ?? '#6c757d',
+                    // Nome da técnica no cabeçalho da coluna abre a ficha (só para quem a pode ver).
+                    'agentUrl' => $viewer->can('view', $agent) ? route('equipa.show', ['agente' => $agent->id]) : null,
                 ],
             ];
         })->values();
