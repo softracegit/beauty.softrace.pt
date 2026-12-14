@@ -223,8 +223,14 @@
           </div>
           <div class="csheet-field-card">
             <div class="csheet-field-card__label">Avisou dentro do prazo</div>
-            <div class="csheet-field-card__value">{{ $ev->avisou_dentro_prazo === null ? '—' : ($ev->avisou_dentro_prazo ? 'Sim' : 'Não') }}</div>
+            <div class="csheet-field-card__value">{{ $ev->avisou_dentro_prazo === null ? '—' : ($ev->avisou_dentro_prazo ? 'Sim' : 'Não') }}{{ $ev->notice_overridden ? ' (corrigido pela receção)' : '' }}</div>
           </div>
+          @if($ev->cancelled_by)
+            <div class="csheet-field-card">
+              <div class="csheet-field-card__label">Cancelado por</div>
+              <div class="csheet-field-card__value">{{ $ev->cancelled_by === \App\Models\CalendarEvent::CANCELLED_BY_STORE ? 'Loja' : 'Cliente' }}</div>
+            </div>
+          @endif
         @endif
       </div>
       @if($ev->status === CalendarEvent::STATUS_FALTOU && !$ev->cancellation_type && !$ev->cancellation_reason)

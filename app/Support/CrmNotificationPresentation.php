@@ -21,6 +21,10 @@ final class CrmNotificationPresentation
                 'class' => 'warning',
                 'icon' => 'bi-calendar-event',
             ],
+            'online_booking_conflict' => [
+                'class' => 'danger',
+                'icon' => 'bi-exclamation-triangle',
+            ],
             'reassigned' => [
                 'class' => 'warning',
                 'icon' => 'bi-arrow-left-right',

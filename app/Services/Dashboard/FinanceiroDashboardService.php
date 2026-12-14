@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\DB;
  * Dashboard → Financeiro: tudo o que tem a ver com vendas, num período.
  *
  * Regras (iguais ao Resumo e ao relatório de vendas):
- * - Faturado = vendas pagas de marcações concluídas, pela DATA DA MARCAÇÃO.
+ * - Faturado = vendas pagas de marcações concluídas + pré-pagamentos das marcações ainda não concluídas,
+ *   pela DATA DA MARCAÇÃO (no gráfico: verde = concluídas, azul = pré-pagamentos, amarelo = por faturar).
  * - Previsto = valor das marcações ativas do período (serviços, extras e taxas),
  *   sem canceladas, anuladas nem faltas; "por faturar" = o que falta pagar delas.
  * - Variações: num período a decorrer, compara até ao mesmo ponto do período anterior.
@@ -49,17 +50,21 @@ final class FinanceiroDashboardService
             $variation = $prev > 0 ? round(($cur - $prev) / $prev * 100, 1) : null;
         }
 
-        $faturado = round((float) $rows->sum('total'), 2);
-        $numFaturas = $rows->count();
+        $prePagamento = round((float) $pipeline['events']->sum('pre_pagamento'), 2);
+        $faturado = round((float) $rows->sum('total') + $prePagamento, 2);
+        // Os créditos usados no booking contam no valor, mas não são faturas.
+        $numFaturas = $rows->filter(fn ($r) => empty($r->is_credit))->count();
 
         return [
             'resumo' => $this->summaryStrip($storeIds, $now),
             'kpis' => [
                 'faturado' => $faturado,
+                'pre_pagamento' => $prePagamento,
                 'previsto' => $pipeline['previsto'],
                 'por_faturar' => $pipeline['por_faturar'],
                 'num_faturas' => $numFaturas,
-                'ticket_medio' => $numFaturas > 0 ? round($faturado / $numFaturas, 2) : null,
+                // Ticket médio só das marcações concluídas (as faturas de pré-pagamento são parciais).
+                'ticket_medio' => $numFaturas > 0 ? round((float) $rows->sum('total') / $numFaturas, 2) : null,
                 'clientes' => $rows->pluck('client_id')->filter()->unique()->count(),
                 'descontos' => round((float) $rows->sum('desconto'), 2),
             ],
@@ -115,6 +120,26 @@ final class FinanceiroDashboardService
                     'start' => Carbon::parse($events[$r->calendar_event_id]->start_at, 'UTC')->setTimezone($tz),
                 ]);
             }
+
+            // Créditos usados no booking: dinheiro já pago antes (num pré-pagamento de uma marcação cancelada a tempo)
+            // que não está em nenhuma fatura desta marcação. Conta como recebido dela, para Faturado + Por faturar = Previsto.
+            $walletBookings = DB::table('bookings')
+                ->whereIn('calendar_event_id', $chunk->all())
+                ->where('payment_status', \App\Models\Booking::PAYMENT_PAID)
+                ->where('wallet_applied_cents', '>', 0)
+                ->get(['id', 'calendar_event_id', 'client_id', 'store_id', 'wallet_applied_cents']);
+            foreach ($walletBookings as $b) {
+                $out->push((object) [
+                    'id' => 0,
+                    'total' => round(((int) $b->wallet_applied_cents) / 100, 2),
+                    'desconto' => 0.0,
+                    'client_id' => $b->client_id !== null ? (int) $b->client_id : null,
+                    'payment_method' => Sale::PAYMENT_CREDITOS_CARTEIRA,
+                    'store_id' => (int) $b->store_id,
+                    'start' => Carbon::parse($events[$b->calendar_event_id]->start_at, 'UTC')->setTimezone($tz),
+                    'is_credit' => true,
+                ]);
+            }
         }
 
         return $out;
@@ -158,6 +183,10 @@ final class FinanceiroDashboardService
                     'start' => $startLocal,
                     'previsto' => $subtotal,
                     'por_faturar' => $due,
+                    // Já pago de marcações ainda não concluídas (as concluídas contam nas vendas pagas).
+                    'pre_pagamento' => $event->status !== CalendarEvent::STATUS_COMPLETO
+                        ? max(0.0, $batch->moneyToward((int) $event->id))
+                        : 0.0,
                     'sinal' => $startLocal->gte($now) ? $batch->bookingPaidAmount((int) $event->id) : 0.0,
                 ]);
             }
@@ -206,7 +235,7 @@ final class FinanceiroDashboardService
         $out = [];
         foreach ($ranges as $key => [$label, $start, $end, $prevStart, $cmpLabel]) {
             $inRange = fn ($r) => $r->start->gte($start) && $r->start->lte($end);
-            $faturado = (float) $rows->filter($inRange)->sum('total');
+            $faturado = (float) $rows->filter($inRange)->sum('total') + (float) $pipeline->filter($inRange)->sum('pre_pagamento');
             // Comparação justa: até agora vs o mesmo tempo decorrido no período anterior.
             $prevEnd = $prevStart->copy()->addSeconds((int) $start->diffInSeconds($now));
             $anterior = (float) $prevRows->filter(fn ($r) => $r->start->gte($prevStart) && $r->start->lt($prevEnd))->sum('total');
@@ -251,6 +280,7 @@ final class FinanceiroDashboardService
             'categories' => array_map(fn ($b) => $b['label'], $buckets),
             'ranges' => $this->periods->bucketRanges($period['start'], $period['end'], $grouping),
             'faturado' => $sumInto($rows, $buckets, 'total'),
+            'pre_pagamento' => $sumInto($events, $buckets, 'pre_pagamento'),
             'por_faturar' => $sumInto($events, $buckets, 'por_faturar'),
             'anterior' => $sumInto($prevRows, $prevBuckets, 'total'),
         ];

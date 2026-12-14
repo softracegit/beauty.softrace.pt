@@ -106,6 +106,104 @@ class AppointmentCancellationServiceTest extends TestCase
         $this->assertSame(0, $this->client->wallet_balance_cents);
     }
 
+    public function test_cancelado_pela_loja_fora_do_prazo_devolve_creditos_e_nao_conta_falta(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+
+        $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
+        $this->createPaidBooking($event, 25.0);
+
+        $result = app(AppointmentCancellationService::class)->cancel($event, ['cancelled_by' => CalendarEvent::CANCELLED_BY_STORE]);
+
+        $event->refresh();
+        $this->assertTrue($result->walletCredited);
+        $this->assertSame(2500, $this->client->fresh()->wallet_balance_cents);
+        $this->assertTrue($event->avisou_dentro_prazo);   // não conta como falta
+        $this->assertSame(CalendarEvent::CANCELLED_BY_STORE, $event->cancelled_by);
+        $this->assertFalse($event->notice_overridden);
+    }
+
+    public function test_rececao_corrige_o_prazo_quando_a_cliente_avisou_a_tempo(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+
+        $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
+        $this->createPaidBooking($event, 20.0);
+
+        $result = app(AppointmentCancellationService::class)->cancel($event, [
+            'cancelled_by' => CalendarEvent::CANCELLED_BY_CLIENT,
+            'notice_override' => true,
+        ]);
+
+        $event->refresh();
+        $this->assertTrue($result->walletCredited);
+        $this->assertSame(2000, $this->client->fresh()->wallet_balance_cents);
+        $this->assertTrue($event->avisou_dentro_prazo);
+        $this->assertTrue($event->notice_overridden);
+        $this->assertSame(CalendarEvent::CANCELLED_BY_CLIENT, $event->cancelled_by);
+    }
+
+    public function test_correcao_do_prazo_nao_se_aplica_dentro_do_prazo(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+
+        $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
+        app(AppointmentCancellationService::class)->cancel($event, ['cancelled_by' => 'cliente', 'notice_override' => true]);
+
+        $event->refresh();
+        $this->assertTrue($event->avisou_dentro_prazo);
+        $this->assertFalse($event->notice_overridden); // já estava dentro do prazo: nada a corrigir
+    }
+
+    public function test_pre_pagamento_feito_na_rececao_tambem_volta_em_creditos(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+
+        $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
+        // Sinal pago na Agenda (MB WAY na receção): fatura de reserva, sem booking online.
+        \App\Models\Sale::query()->create([
+            'store_id' => $this->store->id, 'calendar_event_id' => $event->id, 'client_id' => $this->client->id,
+            'numero_fatura' => 'FR AG/1', 'data_emissao' => '2026-06-14', 'total' => 12, 'valor_pago' => 12,
+            'payment_method' => \App\Models\Sale::PAYMENT_MBWAY, 'scope' => \App\Models\Sale::SCOPE_BOOKING_RESERVA,
+            'status' => \App\Models\Sale::STATUS_PAGO,
+        ]);
+
+        $result = app(AppointmentCancellationService::class)->cancel($event, ['cancelled_by' => CalendarEvent::CANCELLED_BY_STORE]);
+
+        $this->assertTrue($result->walletCredited);
+        $this->assertSame(1200, $result->walletCreditAmountCents);
+        $this->assertSame(1200, $this->client->fresh()->wallet_balance_cents);
+        $this->assertTrue($event->fresh()->refund_reserva);
+    }
+
+    public function test_historico_regista_quem_cancelou_e_os_creditos(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+
+        $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
+        $this->createPaidBooking($event, 25.0);
+        app(AppointmentCancellationService::class)->cancel($event, [
+            'cancelled_by' => CalendarEvent::CANCELLED_BY_STORE,
+            'cancellation_reason' => 'Técnica doente',
+        ]);
+
+        $log = \App\Models\Activity::query()->where('event', 'cancelamento')->where('subject_id', $event->id)->first();
+        $this->assertNotNull($log);
+        $lines = $log->properties['alteracoes'];
+        $this->assertContains('Cancelado por: Loja', $lines);
+        $this->assertContains('Motivo: Técnica doente', $lines);
+        $this->assertContains('Conta como falta: Não', $lines);
+        $this->assertContains('Créditos devolvidos à cliente: 25,00 €', $lines);
+
+        // Fora do prazo pela cliente: fica retido.
+        $other = $this->createMarcacaoAtLocal('2026-06-15 14:30:00');
+        $this->createPaidBooking($other, 10.0);
+        app(AppointmentCancellationService::class)->cancel($other, ['cancelled_by' => CalendarEvent::CANCELLED_BY_CLIENT]);
+        $lines = \App\Models\Activity::query()->where('event', 'cancelamento')->where('subject_id', $other->id)->first()->properties['alteracoes'];
+        $this->assertContains('Pré-pagamento retido pela loja: 10,00 €', $lines);
+        $this->assertContains('Conta como falta: Sim', $lines);
+    }
+
     public function test_cancel_credit_is_idempotent(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-06-15 09:00:00', 'Europe/Lisbon'));

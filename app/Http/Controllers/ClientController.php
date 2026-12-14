@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Rules\ClientFullName;
 use App\Rules\UniqueClientPhone;
 use App\Services\ClinicalSheetService;
+use App\Services\FaltasHistoricoService;
 use App\Services\VendasReportService;
 use App\Support\ActivityLogQuery;
 use App\Support\DateTimeDisplay;
@@ -329,6 +330,20 @@ class ClientController extends Controller
     /**
      * Display the specified client.
      */
+    /**
+     * Situação da cliente no booking (faltas e pré-pagamento) e histórico: conteúdo do modal aberto no dashboard
+     * de clientes e na ficha. Para a receção responder a «porque é que agora tenho de pagar?».
+     */
+    public function faltasHistorico(Client $client, FaltasHistoricoService $faltas)
+    {
+        abort_if(auth()->user()?->isPrestador(), 403);
+        abort_unless((int) $client->organization_id === (int) current_organization_id(), 404);
+
+        return view('clientes.partials.faltas-historico', [
+            'h' => $faltas->forClient($client, (int) current_store_id()),
+        ]);
+    }
+
     public function show(Request $request, Client $cliente)
     {
         $cliente->load(['tags']);
@@ -511,8 +526,12 @@ class ClientController extends Controller
         $clinicalPreferenceSchema = $this->clinicalSheetService->schemaPayload($clinicalPreferenceCategoryIds);
         $clinicalPreferenceValues = $this->clinicalSheetService->preferencesPayload($cliente, $clinicalPreferenceCategoryIds);
 
+        // Faltas face às regras de pré-pagamento da loja (aviso no cabeçalho da ficha).
+        $depositStanding = app(\App\Services\DepositRequirementService::class)->standingForClient($cliente, (int) current_store_id());
+
         return view('clientes.show', compact(
             'cliente',
+            'depositStanding',
             'activities',
             'marcacoes',
             'marcacoesTotais',

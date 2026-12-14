@@ -35,6 +35,10 @@ class Booking extends Model
         'payment_status',
         'request_payload',
         'authenticated_booking_user_id',
+        'finalize_attempts',
+        'finalize_failed_at',
+        'finalize_error',
+        'finalize_resolved_at',
     ];
 
     protected $casts = [
@@ -44,6 +48,9 @@ class Booking extends Model
         'paid_amount' => 'decimal:2',
         'wallet_applied_cents' => 'integer',
         'remaining_amount' => 'decimal:2',
+        'finalize_attempts' => 'integer',
+        'finalize_failed_at' => 'datetime',
+        'finalize_resolved_at' => 'datetime',
     ];
 
     public function store(): BelongsTo

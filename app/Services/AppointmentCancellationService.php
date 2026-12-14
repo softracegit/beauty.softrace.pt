@@ -86,13 +86,26 @@ class AppointmentCancellationService
         $createdByType = (string) ($options['created_by_type'] ?? ClientWalletTransaction::CREATED_BY_SYSTEM);
         $createdByUserId = isset($options['created_by_user_id']) ? (int) $options['created_by_user_id'] : null;
 
+        // Agenda: quem cancelou e correção do prazo pela receção (a cliente avisou a tempo, registo feito depois).
+        $cancelledBy = in_array($options['cancelled_by'] ?? null, [CalendarEvent::CANCELLED_BY_CLIENT, CalendarEvent::CANCELLED_BY_STORE], true)
+            ? (string) $options['cancelled_by']
+            : null;
+        $noticeOverridden = $cancelledBy === CalendarEvent::CANCELLED_BY_CLIENT
+            && (bool) ($options['notice_override'] ?? false)
+            && ! $policy->isWithinNoticePeriod;
+        // A loja cancelou ou a cliente avisou a tempo: conta como «dentro do prazo» (créditos e sem falta).
+        $withinNotice = $cancelledBy === CalendarEvent::CANCELLED_BY_STORE || $noticeOverridden || $policy->isWithinNoticePeriod;
+
         $walletTransaction = null;
         $walletCreditCents = 0;
         $refundReserva = false;
 
-        return DB::transaction(function () use (
+        $result = DB::transaction(function () use (
             $event,
             $policy,
+            $cancelledBy,
+            $noticeOverridden,
+            $withinNotice,
             $reason,
             $cancellationType,
             $createdByType,
@@ -126,7 +139,7 @@ class AppointmentCancellationService
                 );
             }
 
-            if ($policy->isWithinNoticePeriod && $policy->hasPaidDeposit && $policy->eligibleDepositCreditCents > 0) {
+            if ($withinNotice && $policy->hasPaidDeposit && $policy->eligibleDepositCreditCents > 0) {
                 $client = $locked->client;
                 if ($client instanceof Client) {
                     $booking = $locked->onlineBooking;
@@ -161,7 +174,9 @@ class AppointmentCancellationService
                 'cancellation_type' => $cancellationType,
                 'cancellation_reason' => $reason !== '' ? $reason : null,
                 'cancellation_notes' => trim((string) ($options['cancellation_notes'] ?? '')) ?: null,
-                'avisou_dentro_prazo' => $policy->isWithinNoticePeriod,
+                'avisou_dentro_prazo' => $withinNotice,
+                'cancelled_by' => $cancelledBy,
+                'notice_overridden' => $noticeOverridden,
                 'refund_reserva' => $refundReserva,
                 'cancellation_evaluated_at' => $policy->evaluatedAtLocal->copy()->utc(),
                 'cancellation_notice_hours_applied' => $policy->noticeHoursApplied,
@@ -188,6 +203,23 @@ class AppointmentCancellationService
                 walletTransaction: $walletTransaction,
             );
         });
+
+        // Histórico da marcação: quem cancelou, motivo, prazo e o que aconteceu ao pré-pagamento.
+        if (! $result->alreadyCancelled) {
+            try {
+                app(MarcacaoPaymentActivityLogger::class)->logCancelamento(
+                    $result->event,
+                    $policy->hasPaidDeposit,
+                    $policy->eligibleDepositCreditCents,
+                    $result->walletCreditAmountCents,
+                    $policy->deadlineFormatted(),
+                );
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $result;
     }
 
     public function shouldSendCancellationNotifications(CalendarEvent $event): bool

@@ -133,6 +133,7 @@
     min-width: 0;
     padding: 0 0.5rem;
 }
+.dash-resumo-vendas-metric:first-child { padding-left: 0; }
 .dash-resumo-vendas-metric:not(:first-child) {
     border-left: 1px solid var(--border-color);
     padding-left: 1rem;
@@ -150,21 +151,55 @@
     margin-top: 0.2rem;
     line-height: 1.3;
 }
+.dash-resumo-vendas-metric-label .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 0.3rem;
+    vertical-align: 0.05em;
+}
+/* Barra recebido (concluídas + pré-pagamentos) / por receber — mesmas cores do Financeiro */
+.dash-resumo-vendas-bar {
+    display: flex;
+    height: 6px;
+    margin-top: 0.85rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--default-color), transparent 92%);
+}
+.dash-resumo-vendas-bar span { display: block; height: 100%; }
+.dash-resumo-vendas-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.9rem;
+    margin-top: 0.45rem;
+    font-size: 0.6875rem;
+    color: var(--muted-color, var(--default-color));
+    line-height: 1.3;
+}
+.dash-resumo-vendas-legend strong { color: var(--heading-color); font-weight: 600; }
+.dash-resumo-vendas-legend .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 0.3rem;
+}
+.dash-resumo-c-done { background: #10b981; }
+.dash-resumo-c-prepay { background: #3b82f6; }
+.dash-resumo-c-due { background: #f59e0b; }
+.dash-resumo-vendas-bar .dash-resumo-c-due { opacity: 0.45; }
 .dash-kpi-icon.muted {
     background: color-mix(in srgb, var(--default-color), transparent 92%);
     color: var(--default-color);
 }
+/* Telemóvel: os três valores lado a lado, mais pequenos (a barra explica o resto). */
 @media (max-width: 575.98px) {
-    .dash-resumo-vendas-agregado {
-        grid-template-columns: 1fr;
-        gap: 0.65rem;
-    }
-    .dash-resumo-vendas-metric:not(:first-child) {
-        border-left: none;
-        border-top: 1px solid var(--border-color);
-        padding-left: 0.5rem;
-        padding-top: 0.65rem;
-    }
+    .dash-resumo-vendas-agregado { gap: 0.5rem; }
+    .dash-resumo-vendas-metric { padding: 0; }
+    .dash-resumo-vendas-metric:not(:first-child) { padding-left: 0.6rem; }
+    .dash-resumo-vendas-metric-value { font-size: 1.05rem; }
 }
 .dash-resumo-clocks {
     display: flex;
@@ -247,7 +282,7 @@
     @foreach($periodTabs as $periodKey => $periodLabel)
         @php
             $isActive = $periodKey === $activePeriod;
-            $kpi = $kpiPorPeriodo[$periodKey] ?? ['vendas_previsto' => 0, 'vendas_feitas' => 0, 'vendas_por_fazer' => 0, 'clientes_atendidos' => 0, 'taxa_ocupacao' => 0, 'ocupacao_label' => 'Ocupação'];
+            $kpi = $kpiPorPeriodo[$periodKey] ?? ['vendas_previsto' => 0, 'vendas_feitas' => 0, 'vendas_pre_pagamento' => 0, 'vendas_por_fazer' => 0, 'clientes_atendidos' => 0, 'taxa_ocupacao' => 0, 'ocupacao_label' => 'Ocupação'];
             $ops = $opsPorPeriodo[$periodKey] ?? ['total' => 0, 'concluidas' => 0, 'faltas' => 0, 'canceladas' => 0, 'desde' => now()->toDateString(), 'ate' => now()->toDateString()];
             $opsDesde = $ops['desde'] ?? now()->toDateString();
             $opsAte = $ops['ate'] ?? $opsDesde;
@@ -261,9 +296,6 @@
             <div class="row g-3 dash-resumo-kpi-row">
                 <div class="col-lg-6">
                     <div class="dash-kpi dash-resumo-vendas-card h-100">
-                        <div class="dash-kpi-icon primary">
-                            <span class="dash-kpi-euro" aria-hidden="true">€</span>
-                        </div>
                         <div class="dash-kpi-body">
                             <div class="dash-resumo-vendas-agregado">
                                 <div class="dash-resumo-vendas-metric">
@@ -272,13 +304,34 @@
                                 </div>
                                 <div class="dash-resumo-vendas-metric">
                                     <div class="dash-resumo-vendas-metric-value">{{ number_format($kpi['vendas_feitas'], 0, ',', '.') }} €</div>
-                                    <div class="dash-resumo-vendas-metric-label">Vendas feitas</div>
+                                    <div class="dash-resumo-vendas-metric-label"><span class="dot dash-resumo-c-done" aria-hidden="true"></span>Recebido</div>
                                 </div>
                                 <div class="dash-resumo-vendas-metric">
                                     <div class="dash-resumo-vendas-metric-value">{{ number_format($kpi['vendas_por_fazer'], 0, ',', '.') }} €</div>
-                                    <div class="dash-resumo-vendas-metric-label">Por fazer</div>
+                                    <div class="dash-resumo-vendas-metric-label"><span class="dot dash-resumo-c-due" aria-hidden="true"></span>Por receber</div>
                                 </div>
                             </div>
+                            @php
+                                $vPre = max(0.0, (float) ($kpi['vendas_pre_pagamento'] ?? 0));
+                                $vDone = max(0.0, (float) $kpi['vendas_feitas'] - $vPre);
+                                $vDue = max(0.0, (float) $kpi['vendas_por_fazer']);
+                                $vBase = max((float) $kpi['vendas_previsto'], $vDone + $vPre + $vDue);
+                                $vPct = fn (float $v) => $vBase > 0 ? round($v / $vBase * 100, 2) : 0;
+                            @endphp
+                            @if ($vBase > 0)
+                                <div class="dash-resumo-vendas-bar" role="img" aria-label="Recebido {{ number_format($kpi['vendas_feitas'], 0, ',', '.') }} € de {{ number_format($kpi['vendas_previsto'], 0, ',', '.') }} € previstos">
+                                    <span class="dash-resumo-c-done" style="width: {{ $vPct($vDone) }}%"></span>
+                                    <span class="dash-resumo-c-prepay" style="width: {{ $vPct($vPre) }}%"></span>
+                                    <span class="dash-resumo-c-due" style="width: {{ $vPct($vDue) }}%"></span>
+                                </div>
+                                @if ($vPre > 0.009)
+                                    {{-- O recebido divide-se em marcações feitas e pré-pagamentos das que ainda não aconteceram. --}}
+                                    <div class="dash-resumo-vendas-legend">
+                                        <span><span class="dot dash-resumo-c-done" aria-hidden="true"></span>Marcações feitas <strong>{{ number_format($vDone, 0, ',', '.') }} €</strong></span>
+                                        <span><span class="dot dash-resumo-c-prepay" aria-hidden="true"></span>Pré-pagamentos <strong>{{ number_format($vPre, 0, ',', '.') }} €</strong></span>
+                                    </div>
+                                @endif
+                            @endif
                         </div>
                     </div>
                 </div>

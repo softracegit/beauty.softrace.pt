@@ -54,6 +54,8 @@
     var STRIPE_CHECKOUT_PUBLIC_ID_KEY = 'booking_checkout_public_id:' + BOOKING_STORE_SLUG;
     var BOOKING_CHECKOUT_INVOICE_OPTS_KEY = 'booking_checkout_invoice_opts_v1:' + BOOKING_STORE_SLUG;
     var SLOT_HOLD_STORAGE_KEY = 'booking_slot_hold_v1:' + BOOKING_STORE_SLUG;
+    /** Aviso a mostrar no passo Data/Hora depois de o horário ter sido ocupado (ex.: na agenda durante o checkout). */
+    var SLOTS_NOTICE_STORAGE_KEY = 'booking_slots_notice_v1:' + BOOKING_STORE_SLUG;
 
     (function migrateLegacyBookingStorageKeys() {
         if (BOOKING_STORE_SLUG !== 'default') {
@@ -1784,6 +1786,7 @@
         if (remEl) {
             remEl.textContent = formatMoneyEUR(remaining);
         }
+        syncBookingPayTodayNote(deposit, remaining);
         if (cardSectionAmtEl) {
             cardSectionAmtEl.textContent =
                 stripePart > 0 ? formatMoneyEUR(stripePart) : formatMoneyEUR(deposit);
@@ -2048,6 +2051,11 @@
                     return;
                 }
                 checkoutPaymentState.intentPrepareInFlight = false;
+                var prepareSlotTakenMsg = !res.ok ? slotTakenMessageFromErrorData(res.data) : '';
+                if (prepareSlotTakenMsg) {
+                    returnToDateTimeAfterSlotTaken(prepareSlotTakenMsg);
+                    return;
+                }
                 if (!res.ok || !res.data) {
                     var msg = t('payment_start_failed');
                     if (res.data && res.data.message) {
@@ -2459,6 +2467,15 @@
         ) {
             return;
         }
+        try {
+            var storedSlotsNotice = bookingStorage.getItem(SLOTS_NOTICE_STORAGE_KEY);
+            if (storedSlotsNotice) {
+                pendingDateTimeSlotsErrorNotice = storedSlotsNotice;
+                bookingStorage.removeItem(SLOTS_NOTICE_STORAGE_KEY);
+            }
+        } catch (e) {
+            /* ignore */
+        }
         if (typeof flatpickr === 'undefined') {
             if (dateTimeInitAttempts < 20) {
                 dateTimeInitAttempts += 1;
@@ -2661,6 +2678,9 @@
             slotsStatus.textContent = message;
             var extra = kind === 'error' ? ' text-danger' : ' text-muted';
             slotsStatus.className = 'booking-slots__status small mb-3' + extra;
+            if (message && kind === 'error' && String(message).indexOf(t('slot_taken_by_other')) !== -1) {
+                appendSlotTakenHelp(slotsStatus);
+            }
         }
 
         function setSlotsPeriodsWrapperVisible(show) {
@@ -5629,6 +5649,120 @@
         el.textContent = message || '';
         var extra = kind === 'error' ? ' text-danger' : ' text-muted';
         el.className = 'booking-slots__status small mb-3' + (message ? extra : '');
+        if (message && kind === 'error' && message.indexOf(t('slot_taken_by_other')) !== -1) {
+            appendSlotTakenHelp(el);
+        }
+    }
+
+    /** Ícone «i» junto ao aviso de horário ocupado: mostra/esconde a explicação por baixo. */
+    function appendSlotTakenHelp(el) {
+        var helpId = 'booking-slots-status-help';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-link btn-sm p-0 ms-1 lh-1 align-baseline text-reset booking-slots__status-info';
+        btn.setAttribute('aria-expanded', 'false');
+        btn.setAttribute('aria-controls', helpId);
+        btn.setAttribute('aria-label', t('slot_taken_help_aria'));
+        btn.setAttribute('title', t('slot_taken_help_aria'));
+        btn.innerHTML = '<i class="bi bi-info-circle" aria-hidden="true"></i>';
+
+        var help = document.createElement('p');
+        help.id = helpId;
+        help.className = 'booking-slots__status-help small text-muted mt-1 mb-0 d-none';
+        help.textContent = t('slot_taken_help');
+
+        btn.addEventListener('click', function () {
+            var open = help.classList.contains('d-none');
+            help.classList.toggle('d-none', !open);
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+
+        el.appendChild(btn);
+        el.appendChild(help);
+    }
+
+    /**
+     * Erro 422 com `errors.time` (horário ocupado entretanto, p. ex. na agenda da loja) → mensagem; senão ''.
+     * A reserva expirada tem fluxo próprio (modal), por isso fica de fora.
+     */
+    function slotTakenMessageFromErrorData(data) {
+        if (!data || !data.errors || !Array.isArray(data.errors.time) || !data.errors.time.length) {
+            return '';
+        }
+        var msg = data.errors.time.join(' ');
+        if (msg === t('slot_hold_expired_checkout')) {
+            return '';
+        }
+        return msg;
+    }
+
+    /**
+     * O horário escolhido deixou de estar disponível: limpa a reserva e volta ao passo Data/Hora com o aviso.
+     */
+    function returnToDateTimeAfterSlotTaken(msg) {
+        var savedDate = slotHoldState.date || '';
+        slotHoldShowZeroDuringExpiredModal = false;
+        clearSlotHoldState();
+        stopSlotHoldTimer();
+        renderSlotHoldBanner();
+        if (els.slotHoldExpiredModal && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(els.slotHoldExpiredModal).hide();
+        }
+        setCheckoutError('');
+        saveDateTimeSelection({ date: savedDate, time: '' });
+        if (bookingRefreshDateTimeSlotsFn) {
+            setDateTimeSlotsNotice('error', msg);
+            pendingDateTimeSlotsErrorNotice = msg;
+            if (syncBookingDateTimeSlotFromStorage) {
+                syncBookingDateTimeSlotFromStorage();
+            }
+            renderSummary();
+            bookingRefreshDateTimeSlotsFn();
+            return;
+        }
+        var datetimeUrl = document.body.getAttribute('data-booking-datetime-url') || '';
+        if (!datetimeUrl) {
+            setCheckoutError(msg);
+            return;
+        }
+        try {
+            bookingStorage.setItem(SLOTS_NOTICE_STORAGE_KEY, msg);
+        } catch (e) {
+            /* ignore */
+        }
+        window.location.href = datetimeUrl;
+    }
+
+    /**
+     * Imediatamente antes de cobrar: prolonga a reserva (tempo completo para o MB WAY) e confirma que o horário
+     * não foi ocupado entretanto. Resolve true para avançar; false se o horário já não está disponível.
+     * Outras falhas (rede, etc.) não impedem o pagamento: o servidor cria a marcação na mesma e avisa a receção.
+     */
+    function recheckSlotHoldBeforeCharge() {
+        var urls = getSlotHoldUrls();
+        var holdId = slotHoldState.holdPublicId;
+        if (!urls || !urls.extendUrl || !holdId) {
+            return Promise.resolve(true);
+        }
+        return postJsonWithCsrf(urls.extendUrl, {
+            hold_public_id: holdId,
+            hold_session_token: ensureSlotHoldSessionToken(),
+            for_payment: true,
+        }).then(function (res) {
+            if (res && res.expires_at) {
+                slotHoldState.expiresAt = res.expires_at;
+                persistSlotHoldState();
+                startSlotHoldTimer();
+            }
+            return true;
+        }, function (err) {
+            var msg = slotTakenMessageFromErrorData(err && err.data);
+            if (msg) {
+                returnToDateTimeAfterSlotTaken(msg);
+                return false;
+            }
+            return true;
+        });
     }
 
     function isCheckoutPaymentRequired() {
@@ -5643,19 +5777,59 @@
         return true;
     }
 
-    /** Mostra o motivo do pré-pagamento (ou da dispensa) devolvido pelo servidor. */
+    /** Motivo do pré-pagamento (ou da dispensa) devolvido pelo servidor: fica no modal de ajuda («No seu caso»). */
     function syncDepositRequirementMessage() {
-        var el = document.getElementById('booking-deposit-requirement-msg');
-        if (!el) {
+        var box = document.getElementById('booking-deposit-help-case');
+        var textEl = document.getElementById('booking-deposit-help-case-text');
+        if (!box || !textEl) {
             return;
         }
         var req = checkoutPaymentState.serverRequirement;
-        var msg = req && req.message ? String(req.message) : '';
-        el.textContent = msg;
-        el.classList.toggle('d-none', msg === '');
+        var msg = req && req.message ? String(req.message) : (box.getAttribute('data-default-text') || '');
+        textEl.textContent = msg;
+        box.classList.toggle('d-none', msg === '');
     }
 
     /** O servidor dispensou esta cliente do pré-pagamento: o checkout confirma sem pagamento. */
+    /**
+     * Nota junto ao botão (e no conteúdo, em mobile): «Hoje não paga nada» ou «Hoje paga X €»,
+     * para não se confundir com o total da marcação que aparece por cima do botão.
+     */
+    function syncBookingPayTodayNote(deposit, remaining) {
+        var notes = document.querySelectorAll('[data-booking-pay-note]');
+        if (!notes.length) {
+            return;
+        }
+        var free = !isCheckoutPaymentRequired();
+        var title;
+        var body;
+        if (free) {
+            title = t('pay_at_store_title');
+            body = t('pay_at_store_body');
+        } else {
+            title = t('pay_today_title', { amount: formatMoneyEUR(deposit) });
+            body = !isFullPaymentRequired() && remaining > 0.004
+                ? t('pay_today_deposit_body', { remaining: formatMoneyEUR(remaining) })
+                : t('pay_today_full_body');
+        }
+        notes.forEach(function (note) {
+            var titleEl = note.querySelector('[data-booking-pay-note-title]');
+            var bodyEl = note.querySelector('[data-booking-pay-note-body]');
+            var iconEl = note.querySelector('[data-booking-pay-note-icon]');
+            if (titleEl) {
+                titleEl.textContent = title;
+            }
+            if (bodyEl) {
+                bodyEl.textContent = body;
+            }
+            if (iconEl) {
+                iconEl.classList.toggle('bi-check-circle', free);
+                iconEl.classList.toggle('bi-credit-card', !free);
+            }
+            note.classList.remove('booking-summary-pay-note--pending');
+        });
+    }
+
     function applyNoPaymentRequirement(requirement) {
         checkoutPaymentState.serverRequirement = requirement || { level: 'none', amount: 0, message: null };
         if (checkoutPaymentState.serverRequirement.level !== 'none') {
@@ -5666,6 +5840,7 @@
             panel.classList.add('d-none');
         }
         syncDepositRequirementMessage();
+        syncBookingPayTodayNote(0, 0);
         if (els.nextBtn && document.body.classList.contains('booking-page--step3')) {
             setCheckoutNextBtnColor(true);
             setCheckoutNextBtnLoading(false, t('book'));
@@ -5706,7 +5881,27 @@
             acquireUrl: body.getAttribute('data-booking-slot-hold-acquire-url') || '',
             extendUrl: body.getAttribute('data-booking-slot-hold-extend-url') || '',
             releaseUrl: body.getAttribute('data-booking-slot-hold-release-url') || '',
+            claimUrl: body.getAttribute('data-booking-slot-hold-claim-url') || '',
         };
+    }
+
+    /** Com sessão iniciada: a reserva de horário passa a mostrar o nome da cliente na Agenda da loja. */
+    function claimSlotHoldForClient() {
+        var body = document.body;
+        var urls = getSlotHoldUrls();
+        if (!body || !urls || !urls.claimUrl || !slotHoldState.holdPublicId) {
+            return;
+        }
+        if (body.getAttribute('data-booking-authenticated-client') !== '1') {
+            return;
+        }
+        if (new Date(slotHoldState.expiresAt).getTime() <= Date.now()) {
+            return;
+        }
+        postJsonWithCsrf(urls.claimUrl, {
+            hold_public_id: slotHoldState.holdPublicId,
+            hold_session_token: ensureSlotHoldSessionToken(),
+        }).then(function () {}, function () {});
     }
 
     function bookingFetchJson(url, payload, csrfRetried, fetchOptions) {
@@ -5746,6 +5941,7 @@
                         }
                         var apiErr = new Error(errMsg);
                         apiErr.status = r.status;
+                        apiErr.data = data || {};
                         if (data && data.retry_after_seconds != null && !isNaN(Number(data.retry_after_seconds))) {
                             apiErr.retry_after_seconds = Number(data.retry_after_seconds);
                         }
@@ -6090,26 +6286,12 @@
                     modal.hide();
                 }).catch(function (err) {
                     var msg = resolveSlotHoldExtendError(err, t('slot_extend_failed'));
-                    var slotTakenByOther =
-                        msg.indexOf(t('slot_taken_by_other')) !== -1;
+                    var slotTakenMsg = slotTakenMessageFromErrorData(err && err.data);
+                    var slotTakenByOther = slotTakenMsg !== ''
+                        || msg.indexOf(t('slot_taken_by_other')) !== -1;
                     if (slotTakenByOther) {
-                        var savedDate = slotHoldState.date || '';
-                        slotHoldShowZeroDuringExpiredModal = false;
-                        clearSlotHoldState();
-                        stopSlotHoldTimer();
-                        renderSlotHoldBanner();
                         modal.hide();
-                        setCheckoutError('');
-                        setDateTimeSlotsNotice('error', msg);
-                        pendingDateTimeSlotsErrorNotice = msg;
-                        saveDateTimeSelection({ date: savedDate, time: '' });
-                        if (syncBookingDateTimeSlotFromStorage) {
-                            syncBookingDateTimeSlotFromStorage();
-                        }
-                        renderSummary();
-                        if (bookingRefreshDateTimeSlotsFn) {
-                            bookingRefreshDateTimeSlotsFn();
-                        }
+                        returnToDateTimeAfterSlotTaken(slotTakenMsg || msg);
                     } else {
                         setSlotHoldModalFeedback(msg);
                     }
@@ -6206,7 +6388,13 @@
         setCheckoutNextBtnLoading(true, t('confirming_payment'));
         setStripeInlineError('');
         recordBookingTermsAcceptance(checkoutPaymentState.bookingPublicId, true).then(
-            confirmStripePaymentAfterTerms,
+            function () {
+                return recheckSlotHoldBeforeCharge().then(function (slotStillFree) {
+                    if (slotStillFree) {
+                        confirmStripePaymentAfterTerms();
+                    }
+                });
+            },
             function () {
                 showBookingTermsRequired();
                 setCheckoutNextBtnLoading(false, t('confirm'));
@@ -6329,6 +6517,12 @@
                     window.location.href = res.data.redirect;
                     return;
                 }
+                var completeSlotTakenMsg = !res.ok ? slotTakenMessageFromErrorData(res.data) : '';
+                if (completeSlotTakenMsg) {
+                    setCheckoutNextBtnLoading(false, t('confirm'));
+                    returnToDateTimeAfterSlotTaken(completeSlotTakenMsg);
+                    return;
+                }
                 var msg = t('checkout_complete_failed');
                 if (res.data && res.data.message) {
                     msg = res.data.message;
@@ -6386,6 +6580,12 @@
     }
 
     function handleConfirmWithoutPaymentResponse(res) {
+        var noPaySlotTakenMsg = res && !res.ok ? slotTakenMessageFromErrorData(res.data) : '';
+        if (noPaySlotTakenMsg) {
+            setCheckoutNextBtnLoading(false, t('book'));
+            returnToDateTimeAfterSlotTaken(noPaySlotTakenMsg);
+            return;
+        }
         if (res.ok && res.data && res.data.redirect) {
             try {
                 bookingStorage.removeItem(STORAGE_KEY);
@@ -6580,6 +6780,12 @@
                 }
                 if (res.ok && res.data && res.data.requirement) {
                     checkoutPaymentState.serverRequirement = res.data.requirement;
+                }
+                var submitSlotTakenMsg = !res.ok ? slotTakenMessageFromErrorData(res.data) : '';
+                if (submitSlotTakenMsg) {
+                    setCheckoutNextBtnLoading(false, t('payment'));
+                    returnToDateTimeAfterSlotTaken(submitSlotTakenMsg);
+                    return;
                 }
                 if (!res.ok || !res.data || (!res.data.client_secret && !res.data.wallet_only)) {
                     var msg = t('payment_start_failed');
@@ -7632,6 +7838,7 @@
         tryOpenBookingAuthFromUrl(getBookingAuthModal());
         bindSlotHoldExpiredModal();
         startSlotHoldTimer();
+        claimSlotHoldForClient();
         ensureSlotHoldForCurrentSelection();
         applyPresetAgentNavLinks();
         bindNext();
@@ -7641,6 +7848,94 @@
         if (document.body && document.body.classList.contains('booking-page--step3')) {
             tryResumeStripeRedirectOnCheckout();
         }
+        checkPreviousCheckoutStatus();
+    }
+
+    /**
+     * A cliente pagou e fechou a página antes do passo final: a marcação é criada no servidor (tarefa agendada)
+     * e este browser nunca soube. Ao voltar ao booking, pergunta pelo pagamento guardado:
+     * confirmed → limpa o resumo e mostra a confirmação; processing → aviso e volta a perguntar; pending → nada.
+     */
+    var previousCheckoutStatusChecks = 0;
+
+    function checkPreviousCheckoutStatus() {
+        var url = document.body ? document.body.getAttribute('data-booking-payment-status-url') : '';
+        if (!url) {
+            return;
+        }
+        // Regresso do Stripe (MB WAY/3D Secure com redirect): o passo final normal trata disso.
+        if (new URLSearchParams(window.location.search).get('payment_intent')) {
+            return;
+        }
+        var storedId = null;
+        try {
+            storedId = bookingStorage.getItem(STRIPE_CHECKOUT_PUBLIC_ID_KEY);
+        } catch (e) {
+            /* ignore */
+        }
+        if (!storedId) {
+            return;
+        }
+        previousCheckoutStatusChecks++;
+        fetch(url + '?booking_public_id=' + encodeURIComponent(storedId), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data) {
+                    return;
+                }
+                if (data.state === 'confirmed' && data.redirect) {
+                    clearPersistedBookingSelection();
+                    stopSlotHoldTimer();
+                    clearSlotHoldState();
+                    window.location.href = data.redirect;
+                    return;
+                }
+                if (data.state === 'closed') {
+                    try {
+                        bookingStorage.removeItem(STRIPE_CHECKOUT_PUBLIC_ID_KEY);
+                    } catch (e) {
+                        /* ignore */
+                    }
+                    return;
+                }
+                if (data.state === 'needs_attention') {
+                    // Pagamento recebido mas a marcação não foi criada: não deixar pagar outra vez; a loja contacta a cliente.
+                    clearPersistedBookingSelection();
+                    stopSlotHoldTimer();
+                    clearSlotHoldState();
+                    showPaymentProcessingNotice(true);
+                    return;
+                }
+                if (data.state === 'processing') {
+                    showPaymentProcessingNotice();
+                    // A marcação é criada uns minutos depois do pagamento: volta a perguntar (até ~6 min).
+                    if (previousCheckoutStatusChecks < 18) {
+                        window.setTimeout(checkPreviousCheckoutStatus, 20000);
+                    }
+                }
+            })
+            .catch(function () { /* ignore */ });
+    }
+
+    function showPaymentProcessingNotice(needsAttention) {
+        var existing = document.getElementById('booking-payment-processing-notice');
+        if (existing) {
+            existing.remove();
+        }
+        var notice = document.createElement('div');
+        notice.id = 'booking-payment-processing-notice';
+        notice.className = 'booking-payment-processing-notice';
+        notice.setAttribute('role', 'status');
+        notice.innerHTML = (needsAttention
+            ? '<i class="bi bi-info-circle" aria-hidden="true"></i>'
+            : '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>')
+            + '<div><strong></strong><span></span></div>';
+        notice.querySelector('strong').textContent = t(needsAttention ? 'payment_attention_title' : 'payment_processing_title');
+        notice.querySelector('div span').textContent = t(needsAttention ? 'payment_attention_body' : 'payment_processing_body');
+        document.body.appendChild(notice);
     }
 
     if (document.readyState === 'loading') {

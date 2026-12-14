@@ -299,6 +299,7 @@ class BookingPaymentController extends Controller
         $event = null;
         $resolvedUserId = null;
         $partialSale = null;
+        $calendarConflict = false;
 
         DB::beginTransaction();
         try {
@@ -391,71 +392,12 @@ class BookingPaymentController extends Controller
                 }
             }
 
-            $rawPayload = $booking->request_payload ?? [];
-            $priceSnapshot = is_array($rawPayload['price_snapshot'] ?? null)
-                ? $rawPayload['price_snapshot']
-                : null;
-            $validated = $this->checkout->validateStoredPayload($rawPayload);
-            $this->checkout->assertPublicBookingServicesBelongToUrlStore($validated['services'] ?? [], $request);
-            // Preços do intent (price_snapshot); fallback vivo só para bookings antigos sem snapshot.
-            $resolved = $this->checkout->resolveValidatedBookingPayload($validated, $priceSnapshot);
-            if ($priceSnapshot === null) {
-                // Alinhar total ao Booking.total_price já cobrado (depósito Stripe).
-                $resolved['totalPrice'] = round((float) $booking->total_price, 2);
-            }
-            $holdPublicId = trim((string) ($rawPayload['slot_hold_public_id'] ?? ''));
-            $holdToken = trim((string) ($rawPayload['slot_hold_token'] ?? ''));
-
-            $actor = $request->user();
-            $clientBundle = $this->checkout->resolveClientForBooking(
-                $validated,
-                $actor instanceof User ? $actor : null,
-            );
-            $client = $clientBundle['client'];
-            $createdBookingUser = $clientBundle['created_booking_user'];
-
-            $event = $this->checkout->persistMarcacao($resolved, $client);
-            if ($booking->legal_accepted_at !== null) {
-                $event->update(LegalDocumentService::copyAcceptance($booking->only([
-                    'legal_accepted_at', 'legal_accepted_ip', 'legal_terms_document_id', 'legal_privacy_document_id',
-                ])));
-            } else {
-                // Já pagou: a marcação é criada na mesma, mas fica registado que faltou a aceitação.
-                Log::warning('booking_complete_without_terms_acceptance', ['booking_id' => $booking->id]);
-            }
-            $resolvedUserId = $resolved['userId'];
-
-            $booking->update([
-                'payment_status' => Booking::PAYMENT_PAID,
-                'calendar_event_id' => $event->id,
-                'client_id' => $client->id,
-            ]);
-
-            if ($walletAppliedCents > 0) {
-                $this->walletService->debit(
-                    $client,
-                    $walletAppliedCents,
-                    ClientWalletTransaction::TYPE_DEBIT_BOOKING_CHECKOUT,
-                    ClientWalletService::idempotencyKeyForBookingDebit((int) $booking->id),
-                    [
-                        'booking_id' => $booking->id,
-                        'calendar_event_id' => $event->id,
-                        'description' => __('booking.messages.wallet_used_prepayment'),
-                        'created_by_type' => ClientWalletTransaction::CREATED_BY_CLIENT,
-                        'created_by_user_id' => $actor instanceof User ? $actor->id : null,
-                    ],
-                );
-            }
-
-            $booking->payments()->first()?->update([
-                'status' => Payment::STATUS_SUCCEEDED,
-                'failure_message' => null,
-            ]);
-            $partialSale = $this->createPartialSaleForBooking($booking, $resolved, $client, $intent);
-            if ($intent instanceof PaymentIntent && $actor instanceof User && $actor->isBookingClient()) {
-                $this->syncSavedCardFromIntent($intent, $actor);
-            }
-            $this->slotHolds->release($holdPublicId, $holdToken, 'booked');
+            $done = $this->finalizeChargedBookingLocked($booking, $intent, $walletAppliedCents, $request->user(), $request);
+            $event = $done['event'];
+            $resolvedUserId = $done['resolvedUserId'];
+            $partialSale = $done['partialSale'];
+            $calendarConflict = $done['calendarConflict'];
+            $createdBookingUser = $done['createdBookingUser'];
 
             DB::commit();
         } catch (InsufficientWalletBalanceException $e) {
@@ -476,22 +418,7 @@ class BookingPaymentController extends Controller
             return response()->json(['message' => __('booking.validation.appointment_save_after_payment_failed')], 500);
         }
 
-        if ($event !== null && $resolvedUserId !== null) {
-            $this->checkout->notifyTechnician($event, $resolvedUserId);
-        }
-        if ($event !== null && $event->client) {
-            $this->notifyClientAppointmentCreated($event->id, $event->client);
-        }
-        if ($partialSale instanceof Sale) {
-            $this->applyBookingCompleteInvoiceOptionsToSale($request, $partialSale);
-            $partialSale->refresh();
-            $this->syncSaleWithVendus($partialSale);
-            $partialSale->refresh();
-            $sendInvoice = $this->bookingCompleteSendInvoiceEmailDesired($request, $booking);
-            if ($sendInvoice) {
-                $this->vendusInvoiceEmailService->trySendToClient($partialSale);
-            }
-        }
+        $this->afterBookingFinalized($event, $resolvedUserId, $calendarConflict, $partialSale, $booking, $request);
 
         if ($createdBookingUser) {
             $confirmParams['primeira_marcacao'] = '1';
@@ -505,6 +432,275 @@ class BookingPaymentController extends Controller
                 $confirmParams,
             ),
         ]);
+    }
+
+    /**
+     * Cria a marcação de um booking já cobrado (ou só com carteira) — o mesmo para o passo final do browser
+     * (complete) e para a tarefa agendada que conclui pagamentos sem passo final (booking fechado a meio).
+     * Chamar dentro de uma transação, com o Booking bloqueado (lockForUpdate) e ainda sem calendar_event_id.
+     *
+     * @return array{event: CalendarEvent, resolvedUserId: int, partialSale: ?Sale, calendarConflict: bool, createdBookingUser: bool}
+     */
+    private function finalizeChargedBookingLocked(
+        Booking $booking,
+        ?PaymentIntent $intent,
+        int $walletAppliedCents,
+        mixed $actor,
+        ?Request $request,
+    ): array {
+        $rawPayload = $booking->request_payload ?? [];
+        $priceSnapshot = is_array($rawPayload['price_snapshot'] ?? null)
+            ? $rawPayload['price_snapshot']
+            : null;
+        $validated = $this->checkout->validateStoredPayload($rawPayload);
+        if ($request !== null) {
+            $this->checkout->assertPublicBookingServicesBelongToUrlStore($validated['services'] ?? [], $request);
+        }
+        $holdPublicId = trim((string) ($rawPayload['slot_hold_public_id'] ?? ''));
+        $holdToken = trim((string) ($rawPayload['slot_hold_token'] ?? ''));
+        // Stripe já cobrou: o horário não pode ser recusado agora (ex.: ocupado na agenda durante o pagamento).
+        // Só com carteira ainda nada foi debitado, por isso mantém a validação normal.
+        $alreadyCharged = $intent !== null;
+        // Preços do intent (price_snapshot); fallback vivo só para bookings antigos sem snapshot.
+        $resolved = $alreadyCharged
+            ? $this->checkout->resolveValidatedBookingPayloadAfterPayment(
+                $validated,
+                $priceSnapshot,
+                $this->slotHolds->selectedUserIdForHold($holdPublicId, $holdToken),
+            )
+            : $this->checkout->resolveValidatedBookingPayload($validated, $priceSnapshot);
+        if ($priceSnapshot === null) {
+            // Alinhar total ao Booking.total_price já cobrado (depósito Stripe).
+            $resolved['totalPrice'] = round((float) $booking->total_price, 2);
+        }
+
+        $clientBundle = $this->checkout->resolveClientForBooking(
+            $validated,
+            $actor instanceof User ? $actor : null,
+            afterPayment: $alreadyCharged,
+        );
+        $client = $clientBundle['client'];
+        $createdBookingUser = $clientBundle['created_booking_user'];
+
+        $calendarConflict = $alreadyCharged && $this->checkout->resolvedSlotHasCalendarConflict($resolved);
+        if ($calendarConflict) {
+            Log::warning('booking_paid_slot_conflict_created_anyway', [
+                'booking_id' => $booking->id,
+                'user_id' => $resolved['userId'],
+                'start_at' => (string) $resolved['startForDb'],
+            ]);
+        }
+        $event = $this->checkout->persistMarcacao($resolved, $client, allowCalendarConflict: $alreadyCharged);
+        if ($booking->legal_accepted_at !== null) {
+            $event->update(LegalDocumentService::copyAcceptance($booking->only([
+                'legal_accepted_at', 'legal_accepted_ip', 'legal_terms_document_id', 'legal_privacy_document_id',
+            ])));
+        } else {
+            // Já pagou: a marcação é criada na mesma, mas fica registado que faltou a aceitação.
+            Log::warning('booking_complete_without_terms_acceptance', ['booking_id' => $booking->id]);
+        }
+        $resolvedUserId = $resolved['userId'];
+
+        $booking->update([
+            'payment_status' => Booking::PAYMENT_PAID,
+            'calendar_event_id' => $event->id,
+            'client_id' => $client->id,
+        ]);
+
+        if ($walletAppliedCents > 0) {
+            $this->walletService->debit(
+                $client,
+                $walletAppliedCents,
+                ClientWalletTransaction::TYPE_DEBIT_BOOKING_CHECKOUT,
+                ClientWalletService::idempotencyKeyForBookingDebit((int) $booking->id),
+                [
+                    'booking_id' => $booking->id,
+                    'calendar_event_id' => $event->id,
+                    'description' => __('booking.messages.wallet_used_prepayment'),
+                    'created_by_type' => ClientWalletTransaction::CREATED_BY_CLIENT,
+                    'created_by_user_id' => $actor instanceof User ? $actor->id : null,
+                ],
+            );
+        }
+
+        $booking->payments()->first()?->update([
+            'status' => Payment::STATUS_SUCCEEDED,
+            'failure_message' => null,
+        ]);
+        $partialSale = $this->createPartialSaleForBooking($booking, $resolved, $client, $intent);
+        if ($intent instanceof PaymentIntent && $actor instanceof User && $actor->isBookingClient()) {
+            $this->syncSavedCardFromIntent($intent, $actor);
+        }
+        $this->slotHolds->release($holdPublicId, $holdToken, 'booked');
+
+        return [
+            'event' => $event,
+            'resolvedUserId' => (int) $resolvedUserId,
+            'partialSale' => $partialSale,
+            'calendarConflict' => $calendarConflict,
+            'createdBookingUser' => (bool) $createdBookingUser,
+        ];
+    }
+
+    /**
+     * Depois do commit: avisos (técnica/receção, cliente) e fatura do pré-pagamento na Vendus.
+     */
+    private function afterBookingFinalized(
+        ?CalendarEvent $event,
+        ?int $resolvedUserId,
+        bool $calendarConflict,
+        ?Sale $partialSale,
+        Booking $booking,
+        Request $request,
+    ): void {
+        if ($event !== null && $resolvedUserId !== null) {
+            $this->checkout->notifyTechnician($event, $resolvedUserId, $calendarConflict);
+        }
+        if ($event !== null && $event->client) {
+            $this->notifyClientAppointmentCreated($event->id, $event->client);
+        }
+        if ($partialSale instanceof Sale) {
+            $this->applyBookingCompleteInvoiceOptionsToSale($request, $partialSale);
+            $partialSale->refresh();
+            $this->syncSaleWithVendus($partialSale);
+            $partialSale->refresh();
+        }
+        // Histórico da marcação: quanto pagou, como, créditos usados e o que falta pagar na loja.
+        if ($event !== null && $booking->payment_status === Booking::PAYMENT_PAID && (float) $booking->paid_amount > 0) {
+            try {
+                app(\App\Services\MarcacaoPaymentActivityLogger::class)->logBookingPrePagamento($event, $booking, $partialSale);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+        if ($partialSale instanceof Sale) {
+            $sendInvoice = $this->bookingCompleteSendInvoiceEmailDesired($request, $booking);
+            if ($sendInvoice) {
+                $this->vendusInvoiceEmailService->trySendToClient($partialSale);
+            }
+        }
+    }
+
+    /**
+     * Pagamento confirmado no Stripe mas o browser nunca fez o passo final (cliente fechou a página, rede caiu):
+     * cria a marcação como o complete() faria. Usado pela tarefa agendada booking:finalize-paid-without-appointment.
+     * Idempotente: se o browser (ou outra execução) já criou a marcação, não faz nada.
+     */
+    public function finalizePaidBookingInBackground(int $bookingId, PaymentIntent $intent): ?CalendarEvent
+    {
+        $event = null;
+        $resolvedUserId = null;
+        $partialSale = null;
+        $calendarConflict = false;
+
+        DB::beginTransaction();
+        try {
+            /** @var Booking|null $booking */
+            $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->first();
+            if (! $booking instanceof Booking || $booking->calendar_event_id !== null) {
+                DB::commit();
+
+                return null;
+            }
+            if ((string) $intent->id !== (string) $booking->stripe_payment_intent_id || $intent->status !== 'succeeded') {
+                DB::commit();
+
+                return null;
+            }
+            $depositCents = (int) round(((float) $booking->paid_amount) * 100);
+            $walletAppliedCents = max(0, (int) ($booking->wallet_applied_cents ?? 0));
+            $expectedStripeCents = max(0, $depositCents - $walletAppliedCents);
+            if ((int) $intent->amount !== $expectedStripeCents) {
+                DB::commit();
+                report(new \RuntimeException('Stripe amount mismatch for booking '.$booking->id.' (background)'));
+
+                return null;
+            }
+
+            // Sem pedido HTTP: o checkout resolve serviços/horários pela loja «atual», que aqui é a do booking.
+            $store = Store::query()->find((int) $booking->store_id);
+            if (! $store instanceof Store) {
+                DB::commit();
+
+                return null;
+            }
+            app(CurrentStore::class)->set($store);
+
+            $actor = $booking->authenticated_booking_user_id !== null
+                ? User::query()->find((int) $booking->authenticated_booking_user_id)
+                : null;
+
+            $done = $this->finalizeChargedBookingLocked($booking, $intent, $walletAppliedCents, $actor, null);
+            $event = $done['event'];
+            $resolvedUserId = $done['resolvedUserId'];
+            $partialSale = $done['partialSale'];
+            $calendarConflict = $done['calendarConflict'];
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+
+        Log::info('booking_finalized_in_background', ['booking_id' => $bookingId, 'calendar_event_id' => $event->id]);
+        $this->afterBookingFinalized($event, $resolvedUserId, $calendarConflict, $partialSale, $booking, new Request);
+
+        return $event;
+    }
+
+    /**
+     * Estado de um pagamento iniciado neste browser (a cliente voltou ao booking depois de fechar a página):
+     * confirmed (a marcação já existe — o booking limpa o resumo e mostra a confirmação), processing (pago,
+     * a marcação está a ser criada) ou pending (por pagar / desconhecido — o booking continua como está).
+     * Não inicia sessão nem devolve dados da marcação.
+     */
+    public function status(Request $request): JsonResponse
+    {
+        $request->validate([
+            'booking_public_id' => ['required', 'string', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/i'],
+        ]);
+
+        $pending = ['state' => 'pending'];
+        $booking = Booking::query()
+            ->where('public_id', $request->string('booking_public_id')->toString())
+            ->first(['id', 'store_id', 'payment_status', 'calendar_event_id', 'authenticated_booking_user_id', 'finalize_failed_at', 'finalize_resolved_at']);
+        if (! $booking instanceof Booking) {
+            return response()->json($pending);
+        }
+        $routeStore = $request->route('store');
+        if ($routeStore instanceof Store && (int) $booking->store_id !== (int) $routeStore->id) {
+            return response()->json($pending);
+        }
+        if ($booking->authenticated_booking_user_id !== null
+            && (int) $booking->authenticated_booking_user_id !== (int) ($request->user()?->id ?? 0)) {
+            return response()->json($pending);
+        }
+
+        if ($booking->calendar_event_id !== null) {
+            $actor = $request->user();
+
+            return response()->json([
+                'state' => 'confirmed',
+                'redirect' => $actor instanceof User && $actor->isBookingClient()
+                    ? $this->bookingMarcacoesConfirmedUrl([])
+                    : route('booking.confirm', ['store' => $this->bookingStoreSlug()]),
+            ]);
+        }
+
+        if ($booking->payment_status === Booking::PAYMENT_PAID) {
+            // Tratado à mão pela loja (marcação criada na agenda ou valor devolvido): o booking esquece este pagamento.
+            if ($booking->finalize_resolved_at !== null) {
+                return response()->json(['state' => 'closed']);
+            }
+            // A tarefa desistiu de criar a marcação: a loja tem de tratar (relatório Pagamentos Booking → Requer atenção).
+            if ($booking->finalize_failed_at !== null) {
+                return response()->json(['state' => 'needs_attention']);
+            }
+
+            return response()->json(['state' => 'processing']);
+        }
+
+        return response()->json($pending);
     }
 
     /**

@@ -187,4 +187,130 @@ class FinanceiroDashboardTest extends TestCase
         $fin = $this->dashboard($fx, 'dashboard.financeiro', ['periodo' => 'intervalo', 'desde' => '2026-10-08', 'ate' => '2026-11-07'])->viewData('fin');
         $this->assertSame(120.0, $fin['kpis']['faturado']);
     }
+
+    /** Pré-pagamento de 6 € no booking para a marcação futura de 12/11. */
+    private function prePagamentoNaFutura(array $fx): CalendarEvent
+    {
+        $event = CalendarEvent::query()->where('status', CalendarEvent::STATUS_AGENDADO)->firstOrFail();
+        \App\Models\Booking::query()->create([
+            'store_id' => $fx['store']->id, 'public_id' => (string) \Illuminate\Support\Str::ulid(), 'total_price' => 30, 'paid_amount' => 6,
+            'remaining_amount' => 24, 'deposit_percent_used' => 20, 'payment_status' => \App\Models\Booking::PAYMENT_PAID,
+            'calendar_event_id' => $event->id, 'client_id' => $fx['client']->id, 'request_payload' => [],
+        ]);
+        $sale = Sale::query()->create([
+            'store_id' => $fx['store']->id, 'calendar_event_id' => $event->id, 'client_id' => $fx['client']->id,
+            'numero_fatura' => 'FR PRE/1', 'data_emissao' => '2026-11-09', 'total' => 6, 'valor_pago' => 6,
+            'payment_method' => Sale::PAYMENT_MBWAY, 'scope' => Sale::SCOPE_BOOKING_RESERVA, 'status' => Sale::STATUS_PAGO,
+            'invoice_status' => Sale::INVOICE_STATUS_FATURADO,
+        ]);
+        // Como no booking: uma linha de serviço com o valor do pré-pagamento.
+        SaleItem::query()->create([
+            'sale_id' => $sale->id, 'tipo' => SaleItem::TIPO_SERVICO,
+            'calendar_event_service_id' => CalendarEventService::query()->where('calendar_event_id', $event->id)->value('id'),
+            'service_id' => $fx['service']->id, 'descricao' => 'Pré-pagamento', 'quantidade' => 1,
+            'preco_unitario' => 6, 'subtotal' => 6, 'sort_order' => 0,
+        ]);
+
+        return $event;
+    }
+
+    public function test_pre_pagamentos_contam_no_faturado_e_no_grafico(): void
+    {
+        $fx = $this->fixture();
+        $this->prePagamentoNaFutura($fx);
+
+        $response = $this->dashboard($fx, 'dashboard.financeiro')
+            ->assertSee('inclui 6 € de pré-pagamentos')
+            ->assertDontSee('Sinais já recebidos');
+        $fin = $response->viewData('fin');
+
+        $this->assertSame(96.0, $fin['kpis']['faturado']);        // 90 das concluídas + 6 de pré-pagamento
+        $this->assertSame(6.0, $fin['kpis']['pre_pagamento']);
+        $this->assertSame(54.0, $fin['kpis']['por_faturar']);     // 30 da de 8/11 + 24 da futura
+        $this->assertSame(150.0, $fin['kpis']['previsto']);       // faturado + por faturar = previsto
+        $this->assertSame(30.0, $fin['kpis']['ticket_medio']);    // só as concluídas
+        $this->assertSame(96.0, $fin['resumo']['mes']['faturado']);
+        $this->assertSame(6.0, $fin['resumo']['semana']['faturado']);
+
+        // Barra de 12/11: verde 0, azul 6, amarelo 24.
+        $i = array_search('12', array_map(fn ($c) => (string) (int) $c, $fin['series']['categories']), true);
+        $this->assertSame(90.0, array_sum($fin['series']['faturado']));
+        $this->assertSame(6.0, array_sum($fin['series']['pre_pagamento']));
+        $this->assertSame(6.0, $fin['series']['pre_pagamento'][$i]);
+        $this->assertSame(24.0, $fin['series']['por_faturar'][$i]);
+    }
+
+    public function test_resumo_recebido_inclui_pre_pagamentos(): void
+    {
+        $fx = $this->fixture();
+        $this->prePagamentoNaFutura($fx);
+
+        $kpi = $this->dashboard($fx, 'dashboard', ['periodo' => 'semana'])
+            ->assertSee('Recebido')
+            ->assertSee('Por receber')
+            ->assertSee('Pré-pagamentos <strong>6 €</strong>', false)
+            ->viewData('kpiPorPeriodo');
+
+        $semana = $kpi['semana'];
+        $this->assertSame(30.0, $semana['vendas_previsto']);      // só a de 12/11
+        $this->assertSame(6.0, $semana['vendas_feitas']);         // recebido = pré-pagamento
+        $this->assertSame(6.0, $semana['vendas_pre_pagamento']);
+        $this->assertSame(24.0, $semana['vendas_por_fazer']);     // previsto = recebido + por receber
+    }
+
+    public function test_relatorio_de_vendas_mostra_pre_pagamentos_e_marcacoes_canceladas(): void
+    {
+        $fx = $this->fixture();
+        $event = $this->prePagamentoNaFutura($fx);
+
+        $url = route('relatorios.vendas', ['vendas_desde' => '2026-11-01', 'vendas_ate' => '2026-11-30']);
+        $this->dashboard($fx, 'relatorios.vendas', ['vendas_desde' => '2026-11-01', 'vendas_ate' => '2026-11-30'])
+            ->assertSee('FR PRE/1')
+            ->assertSee('Pré-pagamento · marcação futura');
+
+        // A cliente cancela com aviso e o valor passa a créditos: a fatura continua no relatório.
+        $event->update(['status' => CalendarEvent::STATUS_CANCELADO, 'wallet_credit_amount_cents' => 600]);
+        $this->dashboard($fx, 'relatorios.vendas', ['vendas_desde' => '2026-11-01', 'vendas_ate' => '2026-11-30'])
+            ->assertSee('FR PRE/1')
+            ->assertSee('Pré-pagamento · marcação cancelada, passou a créditos');
+    }
+
+    public function test_creditos_usados_no_booking_contam_como_recebido(): void
+    {
+        $fx = $this->fixture();
+        // A de 8/11 (feita, por pagar): pré-pagamento de 6 € pago com 5 € em créditos + 1 € no Stripe, e o resto na caixa.
+        $event = CalendarEvent::query()->where('status', CalendarEvent::STATUS_CONFIRMADO)->firstOrFail();
+        \App\Models\Booking::query()->create([
+            'store_id' => $fx['store']->id, 'public_id' => (string) \Illuminate\Support\Str::ulid(), 'total_price' => 30, 'paid_amount' => 6,
+            'wallet_applied_cents' => 500, 'remaining_amount' => 24, 'deposit_percent_used' => 20,
+            'payment_status' => \App\Models\Booking::PAYMENT_PAID, 'calendar_event_id' => $event->id,
+            'client_id' => $fx['client']->id, 'request_payload' => [],
+        ]);
+        foreach ([[1, Sale::SCOPE_BOOKING_RESERVA, Sale::PAYMENT_MBWAY], [24, Sale::SCOPE_CAIXA_LIQUIDACAO, Sale::PAYMENT_DINHEIRO]] as $i => [$v, $scope, $method]) {
+            Sale::query()->create([
+                'store_id' => $fx['store']->id, 'calendar_event_id' => $event->id, 'client_id' => $fx['client']->id,
+                'numero_fatura' => 'FR CR/'.$i, 'data_emissao' => '2026-11-08', 'total' => $v, 'valor_pago' => $v,
+                'payment_method' => $method, 'scope' => $scope, 'status' => Sale::STATUS_PAGO,
+                'invoice_status' => Sale::INVOICE_STATUS_FATURADO,
+            ]);
+        }
+        $event->update(['status' => CalendarEvent::STATUS_COMPLETO]);
+
+        $fin = $this->dashboard($fx, 'dashboard.financeiro')->viewData('fin');
+
+        $this->assertSame(120.0, $fin['kpis']['faturado']);      // 90 + 1 + 24 + 5 em créditos
+        $this->assertSame(30.0, $fin['kpis']['por_faturar']);    // só a futura
+        $this->assertSame(150.0, $fin['kpis']['previsto']);      // faturado + por faturar = previsto
+        $this->assertSame(5, $fin['kpis']['num_faturas']);       // os créditos não são uma fatura
+        $this->assertContains('creditos_carteira', array_column($fin['metodos'], 'metodo'));
+    }
+
+    public function test_vendas_mostram_a_parte_paga_com_creditos(): void
+    {
+        $fx = $this->fixture();
+        $this->marcacao($fx, $fx['ana'], '2026-11-03 10:00', CalendarEvent::STATUS_COMPLETO, Sale::PAYMENT_CREDITOS_CARTEIRA);
+
+        $this->dashboard($fx, 'relatorios.vendas', ['vendas_desde' => '2026-11-01', 'vendas_ate' => '2026-11-30'])
+            ->assertSee('inclui 30,00€ pagos com créditos');
+    }
 }

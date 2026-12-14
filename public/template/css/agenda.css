@@ -2616,6 +2616,22 @@ body.page-agenda .app-wrapper .container-fluid {
     background: rgba(214, 51, 132, 0.12);
     color: #c2255c;
 }
+/* Faltas: paga tudo (vermelho), pre-pagamento (laranja), so aviso (cinzento) */
+.agenda-oc-client-badge--penalty-full {
+    background: rgba(220, 53, 69, 0.12);
+    color: #b02a37;
+    cursor: help;
+}
+.agenda-oc-client-badge--penalty-deposit {
+    background: rgba(253, 126, 20, 0.14);
+    color: #b35309;
+    cursor: help;
+}
+.agenda-oc-client-badge--penalty-warning {
+    background: rgba(108, 117, 125, 0.12);
+    color: #495057;
+    cursor: help;
+}
 .agenda-client-tech-alert {
     display: flex;
     align-items: center;
@@ -3122,6 +3138,11 @@ body.page-agenda .app-wrapper .container-fluid {
     top: -0.12em;
     font-weight: inherit;
     color: inherit;
+}
+/* Marcacao com pre-pagamento feito: euro a amarelo num circulo (como o aniversario), logo a seguir ao nome (e ao @) */
+.agenda-event-birthday-badge.agenda-prepaid-badge {
+    background: #fef9c3;
+    color: #ca8a04;
 }
 .fc-event-client-alert {
     display: inline-block;
@@ -5676,4 +5697,55 @@ body.modal-open .agenda-mobile-controls {
         text-overflow: clip !important;
         white-space: nowrap;
     }
+}
+
+/* Reservas online em curso (booking) — não são marcações: tracejado, sem arrastar */
+.fc .fc-event.agenda-booking-hold {
+    background-color: #fff8e1 !important;
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 193, 7, 0.22) 0,
+        rgba(255, 193, 7, 0.22) 6px,
+        transparent 6px,
+        transparent 12px
+    ) !important;
+    border: 1px dashed #e0a800 !important;
+    color: #6d4c00 !important;
+    cursor: help;
+    box-shadow: none !important;
+}
+
+.fc .fc-event.agenda-booking-hold--paying {
+    background-color: #fdecea !important;
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(220, 53, 69, 0.18) 0,
+        rgba(220, 53, 69, 0.18) 6px,
+        transparent 6px,
+        transparent 12px
+    ) !important;
+    border-color: #dc3545 !important;
+    color: #842029 !important;
+}
+
+.agenda-booking-hold__content {
+    font-size: 0.75rem;
+    line-height: 1.2;
+    overflow: hidden;
+}
+
+.agenda-hold-confirm {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.agenda-hold-confirm__box {
+    max-width: 420px;
+    width: 100%;
 }

@@ -20,7 +20,8 @@
       'class' => 'relatorio-store-context__select',
       'style' => 'min-width: 11rem; max-width: 16rem;',
   ])
-  @if (! ($canChooseStoreContext ?? false) || ($selectableStores ?? collect())->count() <= 1)
+  {{-- O nome em texto só quando não há seletor (o seletor aparece com «Todas as lojas» mesmo com uma só loja). --}}
+  @if (! ($canChooseStoreContext ?? false))
     @php
       $relatorioLojaNome = null;
       if (($filter['store_id'] ?? null) !== null) {

@@ -499,6 +499,10 @@ class StoreOperationalSettingsService
             'rules_full_after' => $request->input('deposit_rules_full_after'),
             'rules_window_months' => $request->input('deposit_rules_window_months'),
             'rules_count_from' => $request->input('deposit_rules_count_from'),
+            // Ausente no formulário = mantém o valor por defeito (ligado).
+            'rules_reset_after_full_paid' => $request->has('deposit_rules_reset_after_full_paid')
+                ? $request->boolean('deposit_rules_reset_after_full_paid')
+                : null,
         ]);
     }
 
@@ -521,6 +525,7 @@ class StoreOperationalSettingsService
             $p.'deposit_rules_full_after' => ['nullable', 'integer', 'min:0', 'max:20'],
             $p.'deposit_rules_window_months' => ['nullable', 'integer', 'min:1', 'max:36'],
             $p.'deposit_rules_count_from' => ['nullable', 'date_format:Y-m-d'],
+            $p.'deposit_rules_reset_after_full_paid' => ['sometimes', 'boolean'],
         ];
     }
 

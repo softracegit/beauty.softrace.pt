@@ -134,15 +134,7 @@
                                             </p>
                                         @endif
 
-                                        <div class="booking-step3-block booking-step3-invoice"@if(!($onlineBookingPaymentRequired ?? true)) hidden @endif aria-label="{{ __('booking.flow.invoice_section_aria') }}">
-                                            <h2 class="h6 fw-semibold text-dark mb-2">{{ __('booking.flow.invoice_heading') }}</h2>
-                                            @include('booking.partials.checkout-invoice-options', ['bookingClient' => $bookingClient ?? null])
-                                        </div>
-
-                                        @if (filled($depositExemptMessage ?? null))
-                                            <p class="booking-step3-block small text-muted mb-3" role="status">{{ $depositExemptMessage }}</p>
-                                        @endif
-                                        <p id="booking-deposit-requirement-msg" class="booking-step3-block small text-muted mb-3 d-none" role="status"></p>
+                                        {{-- O motivo do pré-pagamento (ou da dispensa) está no modal de ajuda junto a «Hoje paga…» --}}
 
                                         <div id="booking-payment-panel" class="booking-step3-block booking-step3-payment d-none"@if(!($onlineBookingPaymentRequired ?? true)) hidden @endif>
                                             <header class="mb-3">
@@ -211,22 +203,57 @@
                                                 <div id="booking-stripe-mount" class="mb-2"></div>
                                                 <p id="booking-stripe-error" class="small text-danger mb-0 d-none" role="alert"></p>
                                             </div>
+                                            {{-- Sem cartão nem MB WAY: contacto da loja (a receção marca e decide como cobrar) --}}
+                                            @php
+                                                $cantPayWhatsapp = preg_replace('/\D+/', '', (string) config('booking.booking_whatsapp', ''));
+                                                $cantPayPhone = (string) ($bookingStoreProfile['phone'] ?? '');
+                                                $cantPayPhoneHref = (string) ($bookingStoreProfile['phone_tel_href'] ?? '');
+                                            @endphp
+                                            @if ($cantPayWhatsapp !== '' || ($cantPayPhone !== '' && $cantPayPhoneHref !== ''))
+                                                <div class="booking-cant-pay-online mt-3" role="note">
+                                                    <p class="fw-semibold text-dark small mb-1">{{ __('booking.flow.cant_pay_online_title') }}</p>
+                                                    <p class="small text-muted mb-2">{{ __('booking.flow.cant_pay_online_body') }}</p>
+                                                    <div class="d-flex flex-wrap gap-2">
+                                                        @if ($cantPayWhatsapp !== '')
+                                                            <a href="https://wa.me/{{ $cantPayWhatsapp }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer">
+                                                                <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>{{ __('booking.flow.cant_pay_online_whatsapp') }}
+                                                            </a>
+                                                        @endif
+                                                        @if ($cantPayPhone !== '' && $cantPayPhoneHref !== '')
+                                                            <a href="{{ $cantPayPhoneHref }}" class="btn btn-sm btn-outline-secondary">
+                                                                <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ $cantPayPhone }}
+                                                            </a>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            @endif
+                                        </div>
+
+                                        {{-- Fatura depois do pagamento (e do «Não consegue pagar online?»), antes da política de cancelamento --}}
+                                        <div class="booking-step3-block booking-step3-invoice"@if(!($onlineBookingPaymentRequired ?? true)) hidden @endif aria-label="{{ __('booking.flow.invoice_section_aria') }}">
+                                            <h2 class="h6 fw-semibold text-dark mb-2">{{ __('booking.flow.invoice_heading') }}</h2>
+                                            @include('booking.partials.checkout-invoice-options', ['bookingClient' => $bookingClient ?? null])
                                         </div>
 
                                     </div>
                                 </div>
                             </section>
 
-                            @if (! ($onlineBookingPaymentRequired ?? true))
-                                {{-- Mobile: a nota "Hoje não paga nada" fica no conteúdo (em desktop está no resumo, junto ao botão) --}}
-                                <div class="booking-summary-pay-note booking-summary-pay-note--content d-lg-none" role="note">
-                                    <i class="bi bi-check-circle booking-summary-pay-note__icon" aria-hidden="true"></i>
-                                    <div class="booking-summary-pay-note__text">
-                                        <span class="booking-summary-pay-note__title">{{ __('booking.partials.pay_at_store_title') }}</span>
-                                        <span class="booking-summary-pay-note__body">{{ __('booking.partials.pay_at_store_body') }}</span>
-                                    </div>
+                            {{-- Mobile: a nota do que paga hoje fica no conteúdo (em desktop está no resumo, junto ao botão); o JS atualiza --}}
+                            <div class="booking-summary-pay-note booking-summary-pay-note--content d-lg-none{{ ! ($onlineBookingPaymentRequired ?? true) ? '' : ' booking-summary-pay-note--pending' }}" role="note" data-booking-pay-note>
+                                <i class="bi {{ ! ($onlineBookingPaymentRequired ?? true) ? 'bi-check-circle' : 'bi-credit-card' }} booking-summary-pay-note__icon" aria-hidden="true" data-booking-pay-note-icon></i>
+                                <div class="booking-summary-pay-note__text">
+                                    <span class="booking-summary-pay-note__title-row">
+                                        <span class="booking-summary-pay-note__title" data-booking-pay-note-title>{{ __('booking.partials.pay_at_store_title') }}</span>
+                                        @if (! empty($depositHelp))
+                                            <button type="button" class="booking-summary-pay-note__help" data-bs-toggle="modal" data-bs-target="#booking-deposit-help-modal" aria-label="{{ __('booking.deposit_help.help_aria') }}" title="{{ __('booking.deposit_help.help_aria') }}">
+                                                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                            </button>
+                                        @endif
+                                    </span>
+                                    <span class="booking-summary-pay-note__body" data-booking-pay-note-body>{{ __('booking.partials.pay_at_store_body') }}</span>
                                 </div>
-                            @endif
+                            </div>
 
                             <section class="booking-category-section booking-step3-section" aria-label="{{ __('booking.flow.cancellation_heading') }}">
                                 <div class="card border shadow-sm rounded-3 booking-category-card">
@@ -268,6 +295,7 @@
                             'nextLabel' => ($onlineBookingPaymentRequired ?? true) ? __('booking.flow.confirm_button') : __('booking.flow.book_button'),
                             'nextClass' => ($onlineBookingPaymentRequired ?? true) ? 'btn-dark' : 'btn-success',
                             'showPayAtStoreNote' => ! ($onlineBookingPaymentRequired ?? true),
+                            'showPayNote' => true,
                         ])
                     </div>
                 </div>
@@ -276,6 +304,9 @@
     </div>
 
     @include('booking.partials.store-offcanvas')
+    @if (! empty($depositHelp))
+        @include('booking.partials.deposit-help-modal', ['depositHelp' => $depositHelp, 'depositExemptMessage' => $depositExemptMessage ?? null])
+    @endif
 @endsection
 
 @push('scripts')

@@ -117,6 +117,9 @@ Route::prefix('booking/{store:slug}')->middleware(['booking', 'booking.locale'])
     Route::post('/pagamento/finalizar', [BookingPaymentController::class, 'complete'])
         ->middleware('throttle:30,1')
         ->name('payment.complete');
+    Route::get('/pagamento/estado', [BookingPaymentController::class, 'status'])
+        ->middleware('throttle:30,1')
+        ->name('payment.status');
     Route::get('/confirmacao', [BookingController::class, 'confirm'])->name('confirm');
     Route::get('/servico/{service}', [BookingController::class, 'showService'])->name('service');
 
@@ -126,6 +129,9 @@ Route::prefix('booking/{store:slug}')->middleware(['booking', 'booking.locale'])
     Route::post('/slot-hold/extend', [BookingSlotHoldController::class, 'extend'])
         ->middleware('throttle:30,1')
         ->name('slot_hold.extend');
+    Route::post('/slot-hold/claim', [BookingSlotHoldController::class, 'claim'])
+        ->middleware('throttle:30,1')
+        ->name('slot_hold.claim');
     Route::post('/slot-hold/release', [BookingSlotHoldController::class, 'release'])
         ->middleware('throttle:30,1')
         ->name('slot_hold.release');
@@ -245,6 +251,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     Route::get('/dashboard/clientes', [DashboardController::class, 'clientes'])->name('dashboard.clientes');
     Route::get('/dashboard/clientes/recuperar', [DashboardController::class, 'clientesRecuperar'])->name('dashboard.clientes.recuperar');
     Route::post('/dashboard/clientes/{client}/contacto', [DashboardController::class, 'clientesContacto'])->name('dashboard.clientes.contacto');
+    Route::post('/dashboard/clientes/{client}/creditos/reembolso', [DashboardController::class, 'clientesCreditosReembolso'])->name('dashboard.clientes.creditos.reembolso');
     Route::get('/dashboard/equipa', [DashboardController::class, 'equipa'])->name('dashboard.equipa');
     Route::get('/dashboard/imoveis', [DashboardController::class, 'imoveis'])->name('dashboard.imoveis');
     Route::get('/dashboard/negocios', [DashboardController::class, 'negocios'])->name('dashboard.negocios');
@@ -313,6 +320,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     Route::delete('client-tags/{clientTag}', [ClientTagController::class, 'destroy'])->name('client-tags.destroy');
     Route::put('clientes/{client}/tags', [ClientTagController::class, 'syncForClient'])->name('clientes.tags.sync');
 
+    Route::get('clientes/{client}/faltas-historico', [ClientController::class, 'faltasHistorico'])->name('clientes.faltas-historico');
     Route::get('clientes/export', [ClientController::class, 'indexExport'])->name('clientes.export');
     Route::get('clientes/pdf', [ClientController::class, 'indexPdf'])->name('clientes.pdf');
     Route::resource('clientes', ClientController::class);
@@ -387,6 +395,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     Route::get('agenda/clients/{client}/saved-cards', [CalendarController::class, 'clientSavedCards'])->name('agenda.clients.saved_cards');
     Route::get('agenda/events', [CalendarController::class, 'events'])->name('agenda.events');
     Route::get('agenda/version', [CalendarController::class, 'version'])->name('agenda.version');
+    Route::get('agenda/holds', [CalendarController::class, 'holds'])->name('agenda.holds');
     Route::get('agenda/clinical-schema', [CalendarController::class, 'clinicalSchema'])->name('agenda.clinical_schema');
     Route::get('agenda/events/{calendarEvent}', [CalendarController::class, 'show'])->name('agenda.events.show');
     Route::get('agenda/events/{calendarEvent}/activity-log', [CalendarController::class, 'activityLog'])->name('agenda.events.activity_log');
@@ -524,6 +533,17 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
         Route::get('sms/pdf', [RelatoriosController::class, 'smsPdf'])->name('sms.pdf');
         Route::get('sms', [RelatoriosController::class, 'sms'])->name('sms');
         Route::get('booking-funil', [RelatoriosController::class, 'bookingFunnel'])->name('booking-funnel');
+        Route::get('booking-pagamentos/export', [RelatoriosController::class, 'bookingPagamentosExport'])->name('booking-pagamentos.export');
+        Route::get('booking-pagamentos', [RelatoriosController::class, 'bookingPagamentos'])->name('booking-pagamentos');
+        Route::get('booking-pagamentos/{booking}/detalhe', [RelatoriosController::class, 'bookingPagamentosDetalhe'])
+            ->whereNumber('booking')
+            ->name('booking-pagamentos.detalhe');
+        Route::get('booking-pagamentos/agenda/{payment}/detalhe', [RelatoriosController::class, 'bookingPagamentosDetalheAgenda'])
+            ->whereNumber('payment')
+            ->name('booking-pagamentos.detalhe-agenda');
+        Route::post('booking-pagamentos/{booking}/resolvido', [RelatoriosController::class, 'bookingPagamentosResolver'])
+            ->whereNumber('booking')
+            ->name('booking-pagamentos.resolver');
         Route::get('caixa', [CashRegisterController::class, 'index'])->name('caixa');
     });
 

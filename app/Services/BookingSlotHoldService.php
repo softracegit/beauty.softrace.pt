@@ -70,14 +70,29 @@ class BookingSlotHoldService
         });
     }
 
-    public function extend(string $publicId, string $sessionToken, ?User $actor): BookingSlotHold
+    /** Tempo mínimo da reserva depois de a cliente carregar em pagar (o MB WAY pode demorar alguns minutos). */
+    public const PAYMENT_HOLD_MIN_SECONDS = 600;
+
+    /** Motivos de libertação que significam «o horário foi ocupado». */
+    public const SLOT_TAKEN_RELEASE_REASONS = ['conflict', 'agenda_conflict', 'agenda_override'];
+
+    /**
+     * @param  bool  $forPayment  Chamado mesmo antes de cobrar: marca a reserva como «em pagamento» (a agenda deixa de poder marcar por cima).
+     */
+    public function extend(string $publicId, string $sessionToken, ?User $actor, bool $forPayment = false): BookingSlotHold
     {
-        return DB::transaction(function () use ($publicId, $sessionToken, $actor) {
+        // Em conflito a reserva é libertada e só depois se lança o erro (fora da transação, senão o rollback desfazia a libertação).
+        $result = DB::transaction(function () use ($publicId, $sessionToken, $actor, $forPayment) {
             $hold = BookingSlotHold::query()
                 ->where('public_id', $publicId)
                 ->where('session_token', $sessionToken)
                 ->lockForUpdate()
                 ->first();
+
+            if ($hold && $hold->released_at !== null && in_array((string) $hold->release_reason, self::SLOT_TAKEN_RELEASE_REASONS, true)) {
+                // Libertada porque o horário foi ocupado (agenda ou outra reserva): a cliente tem de escolher outro.
+                return null;
+            }
 
             if (! $hold || $hold->released_at !== null) {
                 throw ValidationException::withMessages([
@@ -91,34 +106,54 @@ class BookingSlotHoldService
                         'hold' => [__('booking.validation.hold_wrong_session')],
                     ]);
                 }
+                $this->fillClientIfMissing($hold, $actor);
             }
 
             $now = now();
-            $conflict = $this->hasOverlapWithActiveHolds(
+            $slotStart = Carbon::parse((string) $hold->slot_start_at);
+            $slotEnd = Carbon::parse((string) $hold->slot_end_at);
+            $releaseReason = null;
+            if ($this->hasOverlapWithActiveHolds(
                 (int) $hold->selected_user_id,
-                Carbon::parse((string) $hold->slot_start_at),
-                Carbon::parse((string) $hold->slot_end_at),
+                $slotStart,
+                $slotEnd,
                 $sessionToken,
                 $publicId,
                 (int) $hold->store_id
-            );
-            if ($conflict) {
+            )) {
+                $releaseReason = 'conflict';
+            } elseif (app(OnlineBookingCheckoutService::class)->userHasCalendarConflict((int) $hold->selected_user_id, $slotStart, $slotEnd)) {
+                // Horário ocupado entretanto na agenda (receção) para a mesma técnica.
+                $releaseReason = 'agenda_conflict';
+            }
+            if ($releaseReason !== null) {
                 $hold->released_at = $now;
-                $hold->release_reason = 'conflict';
+                $hold->release_reason = $releaseReason;
                 $hold->save();
 
-                throw ValidationException::withMessages([
-                    'time' => [__('booking.validation.slot_taken')],
-                ]);
+                return null;
             }
 
             $services = is_array($hold->meta['services'] ?? null) ? $hold->meta['services'] : [];
             $storeId = app(OnlineBookingCheckoutService::class)->storeIdFromBookingServices($services);
-            $hold->expires_at = $now->copy()->addSeconds($this->holdSeconds($storeId));
+            $seconds = $this->holdSeconds($storeId);
+            if ($forPayment) {
+                $seconds = max($seconds, self::PAYMENT_HOLD_MIN_SECONDS);
+                $hold->payment_started_at = $now;
+            }
+            $hold->expires_at = $now->copy()->addSeconds($seconds);
             $hold->save();
 
             return $hold;
         });
+
+        if (! $result instanceof BookingSlotHold) {
+            throw ValidationException::withMessages([
+                'time' => [__('booking.validation.slot_taken')],
+            ]);
+        }
+
+        return $result;
     }
 
     public function release(?string $publicId, string $sessionToken, string $reason = 'manual'): void
@@ -136,6 +171,22 @@ class BookingSlotHoldService
             ]);
     }
 
+    /**
+     * Técnica da reserva temporária (mesmo que já expirada ou libertada), para manter a escolha depois do pagamento.
+     */
+    public function selectedUserIdForHold(string $publicId, string $sessionToken): ?int
+    {
+        if ($publicId === '' || $sessionToken === '') {
+            return null;
+        }
+        $userId = BookingSlotHold::query()
+            ->where('public_id', $publicId)
+            ->where('session_token', $sessionToken)
+            ->value('selected_user_id');
+
+        return $userId !== null ? (int) $userId : null;
+    }
+
     public function assertCheckoutHold(array $validatedBookingPayload, string $publicId, string $sessionToken, ?User $actor): BookingSlotHold
     {
         if ($publicId === '' || $sessionToken === '') {
@@ -149,6 +200,12 @@ class BookingSlotHoldService
             ->where('session_token', $sessionToken)
             ->lockForUpdate()
             ->first();
+
+        if ($hold && $hold->released_at !== null && in_array((string) $hold->release_reason, self::SLOT_TAKEN_RELEASE_REASONS, true)) {
+            throw ValidationException::withMessages([
+                'time' => [__('booking.validation.slot_taken')],
+            ]);
+        }
 
         if (! $hold || $hold->released_at !== null || $hold->expires_at === null || $hold->expires_at->lte(now())) {
             throw ValidationException::withMessages([
@@ -169,9 +226,22 @@ class BookingSlotHoldService
                     'time' => [__('booking.validation.hold_wrong_user')],
                 ]);
             }
+            $this->fillClientIfMissing($hold, $actor);
         }
 
         $checkout = app(OnlineBookingCheckoutService::class);
+        if ($hold->slot_start_at && $hold->slot_end_at
+            && $checkout->userHasCalendarConflict((int) $hold->selected_user_id, $hold->slot_start_at->copy(), $hold->slot_end_at->copy())) {
+            // Ocupado entretanto na agenda: liberta já a reserva e não deixa avançar para o pagamento.
+            $hold->released_at = now();
+            $hold->release_reason = 'agenda_conflict';
+            $hold->save();
+
+            throw ValidationException::withMessages([
+                'time' => [__('booking.validation.slot_taken')],
+            ]);
+        }
+
         $candidate = $checkout->resolveSlotCandidateForHold($validatedBookingPayload);
         $candidateStart = Carbon::parse((string) $candidate['startForDb']);
         $candidateEnd = Carbon::parse((string) $candidate['endForDb']);
@@ -232,6 +302,46 @@ class BookingSlotHoldService
         return $out;
     }
 
+    /**
+     * Reservas online ativas que se sobrepõem ao horário da técnica (qualquer loja: a técnica é a mesma pessoa).
+     *
+     * @return \Illuminate\Support\Collection<int, BookingSlotHold>
+     */
+    public function activeHoldsOverlapping(int $userId, CarbonInterface $start, CarbonInterface $end)
+    {
+        return BookingSlotHold::query()
+            ->active()
+            ->where('selected_user_id', $userId)
+            ->where('slot_start_at', '<', $end)
+            ->where('slot_end_at', '>', $start)
+            ->orderBy('slot_start_at')
+            ->get();
+    }
+
+    /**
+     * A receção marcou por cima (depois de confirmar o aviso): liberta as reservas para a cliente online ser avisada antes de pagar.
+     *
+     * @param  iterable<BookingSlotHold>  $holds
+     */
+    public function releaseForAgendaOverride(iterable $holds): void
+    {
+        $ids = [];
+        foreach ($holds as $hold) {
+            $ids[] = (int) $hold->id;
+        }
+        if ($ids === []) {
+            return;
+        }
+        BookingSlotHold::query()
+            ->whereIn('id', $ids)
+            ->whereNull('released_at')
+            ->whereNull('payment_started_at')
+            ->update([
+                'released_at' => now(),
+                'release_reason' => 'agenda_override',
+            ]);
+    }
+
     private function hasOverlapWithActiveHolds(
         int $selectedUserId,
         CarbonInterface $slotStart,
@@ -281,6 +391,33 @@ class BookingSlotHoldService
         });
 
         return hash('sha256', json_encode($normalized));
+    }
+
+    /**
+     * A cliente escolheu a hora sem sessão e iniciou sessão depois: a reserva passa a ser dela, para a receção
+     * ver o nome na Agenda. Só preenche quando ainda está vazia e a reserva continua ativa; não mexe no tempo.
+     */
+    public function claimForClient(string $publicId, string $sessionToken, ?User $actor): bool
+    {
+        if (! $actor instanceof User || ! $actor->isBookingClient() || $publicId === '' || $sessionToken === '') {
+            return false;
+        }
+
+        return BookingSlotHold::query()
+            ->where('public_id', $publicId)
+            ->where('session_token', $sessionToken)
+            ->whereNull('booking_user_id')
+            ->whereNull('released_at')
+            ->where('expires_at', '>', now())
+            ->update(['booking_user_id' => $actor->id]) > 0;
+    }
+
+    private function fillClientIfMissing(BookingSlotHold $hold, User $actor): void
+    {
+        if ($hold->booking_user_id === null) {
+            $hold->booking_user_id = $actor->id;
+            $hold->save();
+        }
     }
 
     private function holdSeconds(?int $storeId = null): int

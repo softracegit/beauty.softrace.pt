@@ -20,6 +20,11 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class CalendarEvent extends Model
 {
+    /** Quem cancelou (cancelamento na Agenda). A loja nunca conta como falta e devolve sempre o valor em créditos. */
+    public const CANCELLED_BY_CLIENT = 'cliente';
+
+    public const CANCELLED_BY_STORE = 'loja';
+
     use BelongsToStore, LogsActivity;
 
     public function getActivitylogOptions(): LogOptions
@@ -44,6 +49,8 @@ class CalendarEvent extends Model
                 'cancellation_type',
                 'refund_reserva',
                 'avisou_dentro_prazo',
+                'cancelled_by',
+                'notice_overridden',
                 'cancellation_evaluated_at',
                 'cancellation_notice_hours_applied',
                 'incident_waived_at',
@@ -109,7 +116,7 @@ class CalendarEvent extends Model
         }
         sort($changed);
 
-        $cancelFields = ['cancellation_reason', 'cancellation_notes', 'cancellation_type', 'refund_reserva', 'avisou_dentro_prazo'];
+        $cancelFields = ['cancellation_reason', 'cancellation_notes', 'cancellation_type', 'refund_reserva', 'avisou_dentro_prazo', 'cancelled_by', 'notice_overridden'];
         $hasCancel = count(array_intersect($changed, $cancelFields)) > 0;
         $hasStatus = in_array('status', $changed, true);
         $oldStatus = (string) ($this->getOriginal('status') ?? '');
@@ -343,6 +350,8 @@ class CalendarEvent extends Model
         'cancellation_type',
         'refund_reserva',
         'avisou_dentro_prazo',
+        'cancelled_by',
+        'notice_overridden',
         'cancellation_evaluated_at',
         'cancellation_notice_hours_applied',
         'incident_waived_at',
@@ -373,6 +382,7 @@ class CalendarEvent extends Model
         'arrived_at' => 'datetime',
         'refund_reserva' => 'boolean',
         'avisou_dentro_prazo' => 'boolean',
+        'notice_overridden' => 'boolean',
         'cancellation_notice_hours_applied' => 'integer',
         'wallet_credit_amount_cents' => 'integer',
         'clinical_sheet' => 'array',

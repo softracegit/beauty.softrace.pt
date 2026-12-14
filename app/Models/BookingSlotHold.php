@@ -23,6 +23,7 @@ class BookingSlotHold extends Model
         'expires_at',
         'released_at',
         'release_reason',
+        'payment_started_at',
         'meta',
     ];
 
@@ -32,6 +33,7 @@ class BookingSlotHold extends Model
         'slot_end_at' => 'datetime',
         'expires_at' => 'datetime',
         'released_at' => 'datetime',
+        'payment_started_at' => 'datetime',
         'meta' => 'array',
     ];
 
@@ -40,6 +42,11 @@ class BookingSlotHold extends Model
         return $query
             ->whereNull('released_at')
             ->where('expires_at', '>', now());
+    }
+
+    public function isInPayment(): bool
+    {
+        return $this->payment_started_at !== null;
     }
 
     public function bookingUser(): BelongsTo

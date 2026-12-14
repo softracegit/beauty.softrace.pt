@@ -24,9 +24,10 @@ class VendasReportService
     /** Filtro "sem método de pagamento" (vendas antigas / importadas). */
     public const METODO_SEM = 'sem';
 
+    /** Por defeito, data de emissão: cada venda aparece no dia em que foi paga (pré-pagamentos incluídos). */
     public static function defaultDateCriterion(): string
     {
-        return self::DATE_CRITERION_MARCACAO;
+        return self::DATE_CRITERION_EMISSAO;
     }
 
     public static function resolveDateCriterion(?string $value): string
@@ -72,10 +73,10 @@ class VendasReportService
         $q = Sale::query()
             ->whereIn('store_id', $storeIds)
             ->where('status', Sale::STATUS_PAGO)
+            // Todas as vendas pagas, também de marcações canceladas ou com falta (a fatura existe; a linha diz o estado).
             ->whereHas('calendarEvent', function (Builder $cq) use ($dateCriterion, $desde, $ate, $storeIds) {
                 $cq->whereIn('store_id', $storeIds)
-                    ->where('event_type', CalendarEvent::TYPE_MARCACAO)
-                    ->where('status', '!=', CalendarEvent::STATUS_CANCELADO);
+                    ->where('event_type', CalendarEvent::TYPE_MARCACAO);
 
                 if ($dateCriterion === self::DATE_CRITERION_MARCACAO) {
                     $cq->where('status', CalendarEvent::STATUS_COMPLETO)
@@ -208,6 +209,13 @@ class VendasReportService
             $totais['num_vendas'] = $sales->filter(fn (Sale $sale) => ! $sale->isAnulado())->count();
         }
 
+        // Pagos com créditos: dinheiro que já entrou antes (num pré-pagamento de uma marcação cancelada a tempo,
+        // também nesta lista). Mostrado à parte para não se ler como dinheiro novo.
+        $salesForCredits = $sales ?? $lines->pluck('sale')->filter()->unique('id')->values();
+        $totais['total_creditos'] = round((float) $salesForCredits
+            ->filter(fn (Sale $sale) => ! $sale->isAnulado() && $sale->payment_method === Sale::PAYMENT_CREDITOS_CARTEIRA)
+            ->sum('total'), 2);
+
         return $totais;
     }
 
@@ -291,9 +299,9 @@ class VendasReportService
                     ->filter(fn (?string $label) => $label !== null && trim($label) !== '')
                     ->values();
 
-                $faturaSubtitulo = $this->faturaSubtituloForSale($sale, (bool) $slice['is_consolidated']);
-
                 $event = $this->calendarEventForSlice($sale, (int) $slice['calendar_event_id']);
+
+                $faturaSubtitulo = $this->faturaSubtituloForSale($sale, (bool) $slice['is_consolidated'], $event);
 
                 return (object) [
                     'sale' => $sale,
@@ -405,6 +413,10 @@ class VendasReportService
             if (! $event) {
                 return 0.0;
             }
+            // Cancelada, anulada ou falta: já não há nada a cobrar na caixa.
+            if (in_array($event->status, [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO, CalendarEvent::STATUS_FALTOU], true)) {
+                return 0.0;
+            }
 
             if (! $event->relationLoaded('eventServiceItems')) {
                 $event->load(['eventServiceItems.extras.extra']);
@@ -507,11 +519,11 @@ class VendasReportService
         return (string) ($item->calendarEventService?->service?->name ?? '—');
     }
 
-    private function faturaSubtituloForSale(Sale $sale, bool $isConsolidated): ?string
+    private function faturaSubtituloForSale(Sale $sale, bool $isConsolidated, ?CalendarEvent $event = null): ?string
     {
         $subtitulo = match ($sale->scope) {
             Sale::SCOPE_CAIXA_LIQUIDACAO => 'Pagamento em loja',
-            Sale::SCOPE_BOOKING_RESERVA => 'Pré-pagamento',
+            Sale::SCOPE_BOOKING_RESERVA => 'Pré-pagamento'.$this->marcacaoEstadoSuffix($event ?? $sale->calendarEvent),
             default => null,
         };
 
@@ -522,6 +534,26 @@ class VendasReportService
         return $subtitulo !== null
             ? $subtitulo.' · venda consolidada'
             : 'Venda consolidada';
+    }
+
+    /**
+     * Estado da marcação de um pré-pagamento (para se perceber porque não há «Pagamento em loja» a seguir).
+     */
+    private function marcacaoEstadoSuffix(?CalendarEvent $event): string
+    {
+        if (! $event) {
+            return '';
+        }
+
+        return match ($event->status) {
+            CalendarEvent::STATUS_COMPLETO => ' · marcação concluída',
+            CalendarEvent::STATUS_FALTOU => ' · a cliente faltou',
+            CalendarEvent::STATUS_CANCELADO => ((int) ($event->wallet_credit_amount_cents ?? 0)) > 0
+                ? ' · marcação cancelada, passou a créditos'
+                : ' · marcação cancelada',
+            CalendarEvent::STATUS_ANULADO => ' · marcação anulada',
+            default => $event->start_at && $event->start_at->isFuture() ? ' · marcação futura' : '',
+        };
     }
 
     /**

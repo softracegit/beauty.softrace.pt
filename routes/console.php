@@ -199,6 +199,7 @@ Artisan::command('booking:dispatch-sms-reminders', function () {
                     Log::warning('booking_sms_reminder_dispatch_failed', [
                         'calendar_event_id' => (int) $event->id,
                         'message' => $e->getMessage(),
+                'exception' => get_class($e),
                     ]);
                 }
             }
@@ -339,6 +340,7 @@ Artisan::command('booking:dispatch-same-day-sms-reminders', function () {
                     Log::warning('booking_sms_same_day_dispatch_failed', [
                         'calendar_event_id' => (int) $event->id,
                         'message' => $e->getMessage(),
+                'exception' => get_class($e),
                     ]);
                 }
             }
@@ -455,6 +457,7 @@ Artisan::command('booking:dispatch-same-day-email-reminders', function () {
                     Log::warning('booking_email_same_day_dispatch_failed', [
                         'calendar_event_id' => (int) $event->id,
                         'message' => $e->getMessage(),
+                'exception' => get_class($e),
                     ]);
                 }
             }
@@ -560,6 +563,7 @@ Artisan::command('booking:dispatch-email-reminders', function () {
                     Log::warning('booking_email_reminder_dispatch_failed', [
                         'calendar_event_id' => (int) $event->id,
                         'message' => $e->getMessage(),
+                'exception' => get_class($e),
                     ]);
                 }
             }
@@ -911,6 +915,165 @@ Artisan::command('wallet:expire-credits', function (ClientWalletService $wallet)
 
     return self::SUCCESS;
 })->purpose('Regista como «Crédito expirado» os créditos da carteira com validade ultrapassada (ex.: 12 meses após um cancelamento)');
+
+Artisan::command('booking:finalize-paid-without-appointment', function () {
+    // Pagamentos do booking confirmados no Stripe sem passo final no browser (página fechada, rede caiu):
+    // espera 3 min para o browser concluir com as escolhas finais (NIF, email da fatura) e depois cria a marcação.
+    $graceCutoff = now()->subMinutes(3);
+    $maxAttempts = 5;
+    $candidates = \App\Models\Booking::query()
+        ->whereNull('calendar_event_id')
+        ->whereNotNull('stripe_payment_intent_id')
+        // Ao fim de 5 erros deixa de tentar: fica «requer atenção» no relatório Pagamentos Booking.
+        ->whereNull('finalize_failed_at')
+        ->where('updated_at', '<=', $graceCutoff)
+        ->where(function ($q): void {
+            // Confirmado pelo webhook: até 7 dias. Ainda pendente (webhook pode não ter chegado): só a última hora.
+            $q->where(fn ($q2) => $q2->where('payment_status', \App\Models\Booking::PAYMENT_PAID)->where('created_at', '>=', now()->subDays(7)))
+                ->orWhere(fn ($q2) => $q2->where('payment_status', \App\Models\Booking::PAYMENT_PENDING)->where('created_at', '>=', now()->subHour()));
+        })
+        ->orderBy('id')
+        ->limit(25)
+        ->get(['id', 'store_id', 'stripe_payment_intent_id']);
+
+    $created = 0;
+    foreach ($candidates as $booking) {
+        // No máximo uma consulta ao Stripe por booking a cada 5 min.
+        if (! \Illuminate\Support\Facades\Cache::add('booking-finalize-check:'.$booking->id, 1, now()->addMinutes(5))) {
+            continue;
+        }
+        if (! \App\Support\StripeCredentials::isReady((int) $booking->store_id)) {
+            continue;
+        }
+        try {
+            $intent = app(\App\Services\StripePaymentIntentFetcher::class)
+                ->retrieve((int) $booking->store_id, (string) $booking->stripe_payment_intent_id);
+            if ($intent->status !== 'succeeded') {
+                continue;
+            }
+            $event = app(\App\Http\Controllers\BookingPaymentController::class)
+                ->finalizePaidBookingInBackground((int) $booking->id, $intent);
+            if ($event !== null) {
+                $created++;
+            }
+        } catch (\Throwable $e) {
+            $attempts = (int) \App\Models\Booking::query()->whereKey($booking->id)->value('finalize_attempts') + 1;
+            $gaveUp = $attempts >= $maxAttempts;
+            \App\Models\Booking::query()->whereKey($booking->id)->update([
+                'finalize_attempts' => $attempts,
+                'finalize_error' => mb_substr(get_class($e).': '.$e->getMessage(), 0, 255),
+                'finalize_failed_at' => $gaveUp ? now() : null,
+            ]);
+            \Illuminate\Support\Facades\Log::error($gaveUp ? 'booking_finalize_background_gave_up' : 'booking_finalize_background_failed', [
+                'booking_id' => $booking->id,
+                'attempt' => $attempts,
+                'message' => $e->getMessage(),
+                'exception' => get_class($e),
+            ]);
+            if ($gaveUp) {
+                report($e);
+            }
+        }
+    }
+    $this->info(sprintf('Marcações criadas a partir de pagamentos sem passo final: %d', $created));
+
+    return self::SUCCESS;
+})->purpose('Cria a marcação de pagamentos do booking confirmados no Stripe quando o browser não concluiu (página fechada)');
+
+Schedule::command('booking:finalize-paid-without-appointment')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Artisan::command('booking:sync-stripe-fees {--all : Também pagamentos com mais de 30 dias (preencher o histórico)} {--limit=100}', function () {
+    // Comissão do Stripe e valor líquido dos pagamentos do booking e da Agenda (Relatórios → Pagamentos Stripe).
+    // A balance transaction pode demorar uns minutos a existir: o que ainda não tem fica para a próxima vez.
+    $maxAttempts = 10;
+    $limit = max(1, (int) $this->option('limit'));
+    $pendingFees = function (\Illuminate\Database\Eloquent\Builder $q) {
+        return $q->whereNull('stripe_fee_synced_at')
+            // Ao fim de 10 tentativas (≈ 5 h) deixa de tentar: a comissão fica «não obtida» no relatório.
+            ->whereNull('stripe_fee_failed_at')
+            ->whereNotNull('stripe_payment_intent_id')
+            ->where('updated_at', '<=', now()->subMinutes(2))
+            ->when(! $this->option('all'), fn ($w) => $w->where('created_at', '>=', now()->subDays(30)))
+            ->orderBy('id');
+    };
+
+    $items = collect();
+    foreach ($pendingFees(\App\Models\Payment::query()->where('status', \App\Models\Payment::STATUS_SUCCEEDED)->with('booking:id,store_id'))->limit($limit)->get() as $p) {
+        $items->push([$p, (int) ($p->booking?->store_id ?? 0), 'stripe-fee-check:']);
+    }
+    foreach ($pendingFees(\App\Models\AgendaStripePayment::query())->limit($limit)->get() as $p) {
+        $items->push([$p, (int) $p->store_id, 'stripe-fee-check-agenda:']);
+    }
+
+    $synced = 0;
+    $pending = 0;
+    $fetcher = app(\App\Services\StripePaymentIntentFetcher::class);
+    foreach ($items as [$payment, $storeId, $cachePrefix]) {
+        if ($storeId <= 0 || ! \App\Support\StripeCredentials::isReady($storeId)) {
+            continue;
+        }
+        // Sem balance transaction ainda: volta a tentar no máximo de 30 em 30 min.
+        if (! \Illuminate\Support\Facades\Cache::add($cachePrefix.$payment->id, 1, now()->addMinutes(30))) {
+            continue;
+        }
+        $giveUpIfLast = function () use ($payment, $maxAttempts): bool {
+            $attempts = (int) $payment->stripe_fee_attempts + 1;
+            $gaveUp = $attempts >= $maxAttempts;
+            $payment->forceFill(['stripe_fee_attempts' => $attempts, 'stripe_fee_failed_at' => $gaveUp ? now() : null])->save();
+
+            return $gaveUp;
+        };
+        try {
+            $fee = $fetcher->feeFor($storeId, (string) $payment->stripe_payment_intent_id);
+            if ($fee === null) {
+                $pending++;
+                if ($giveUpIfLast()) {
+                    Log::warning('stripe_fee_sync_gave_up', ['payment' => class_basename($payment), 'payment_id' => $payment->id, 'reason' => 'no_balance_transaction']);
+                }
+
+                continue;
+            }
+            $payment->forceFill([
+                'stripe_fee' => $fee['fee'],
+                'stripe_net' => $fee['net'],
+                'stripe_fee_synced_at' => now(),
+            ])->save();
+            $synced++;
+        } catch (\Throwable $e) {
+            $gaveUp = $giveUpIfLast();
+            Log::warning($gaveUp ? 'stripe_fee_sync_gave_up' : 'stripe_fee_sync_failed', [
+                'payment' => class_basename($payment),
+                'payment_id' => $payment->id,
+                'attempt' => (int) $payment->stripe_fee_attempts,
+                'message' => $e->getMessage(),
+            ]);
+        }
+    }
+    $this->info(sprintf('Comissões do Stripe obtidas: %d (ainda sem valor no Stripe: %d)', $synced, $pending));
+
+    return self::SUCCESS;
+})->purpose('Obtém no Stripe a comissão e o valor líquido dos pagamentos do booking e da Agenda (relatório Pagamentos Stripe)');
+
+Artisan::command('stripe:import-agenda-payments {--desde=2026-09-01 : Pagamentos a partir desta data} {--loja= : Só esta loja (id)}', function () {
+    // Uma vez, ao ativar: traz do Stripe os pagamentos feitos na Agenda antes de serem registados
+    // (pré-pagamentos da receção por MB WAY ou cartão guardado e MB WAY na caixa). Pode repetir-se sem duplicar.
+    $desde = \Illuminate\Support\Carbon::parse((string) $this->option('desde'))->startOfDay();
+    $stores = \App\Models\Store::query()
+        ->when($this->option('loja'), fn ($q, $id) => $q->whereKey((int) $id))
+        ->get();
+    $result = app(\App\Services\AgendaStripePaymentImporter::class)->import($stores, $desde, function (string $line) {
+        $this->line($line);
+    });
+    $this->info(sprintf('Importados: %d · já existiam: %d · sem correspondência: %d', $result['importados'], $result['existentes'], $result['ignorados']));
+
+    return self::SUCCESS;
+})->purpose('Importa do Stripe os pagamentos feitos na Agenda (para o relatório Pagamentos Stripe)');
+
+Schedule::command('booking:sync-stripe-fees')
+    ->everyTenMinutes()
+    ->withoutOverlapping(10);
 
 Schedule::command('wallet:expire-credits')
     ->dailyAt('03:17')

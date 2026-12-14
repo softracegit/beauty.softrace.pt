@@ -56,6 +56,7 @@
     .df-pend-link { margin: -.5rem; padding: .5rem; }
     .rp-row--link { margin: 0 -.6rem; padding: .45rem .6rem; border-radius: 10px; cursor: pointer; transition: background .15s ease; }
     .rp-row--link:hover, .rp-row--link:focus-visible { background: var(--background-color, #f5f6f8); outline: none; }
+    .df-prepay-sub { color: #2563eb; }
     .rp-row--link .top > span .muted { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
 </style>
 @endsection
@@ -107,6 +108,9 @@
             </div>
             <div class="dash-kpi-label">Faturado</div>
             <div class="dm-kpi-sub">{{ $num($k['num_faturas']) }} faturas pagas · {{ $period['label'] }}</div>
+            @if (($k['pre_pagamento'] ?? 0) > 0.009)
+                <div class="dm-kpi-sub df-prepay-sub" title="Pré-pagamentos de marcações que ainda não foram concluídas">inclui {{ $eur($k['pre_pagamento']) }} de pré-pagamentos</div>
+            @endif
         </div>
     </div>
     <div class="dash-kpi">
@@ -218,7 +222,7 @@
     </div>
     <div class="card-body">
         <div id="dfReceitaChart" class="dd-chart" style="min-height: 320px;"></div>
-        <div class="dm-kpi-sub mt-1">Barras: faturado (pago) e o que está por faturar das marcações do período. Linha: faturado no período anterior.</div>
+        <div class="dm-kpi-sub mt-1">Barras: faturado das marcações concluídas (verde), pré-pagamentos das que ainda não aconteceram (azul) e o que falta faturar (amarelo). Linha: faturado no período anterior.</div>
     </div>
 </div>
 
@@ -272,10 +276,6 @@
                 <div @if ($pend['passadas_qtd'] > 0) class="dd-clickable df-pend-link" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('por_receber', $period['start'], $period['end'], 'Por receber · '.$period['label']) !!} @endif>
                     <div class="value">{{ $eur($pend['passadas_valor'], 2) }}</div>
                     <div class="label">Por receber de {{ $num($pend['passadas_qtd']) }} {{ $pend['passadas_qtd'] === 1 ? 'marcação já feita' : 'marcações já feitas' }}</div>
-                </div>
-                <div>
-                    <div class="value">{{ $eur($pend['sinais_valor'], 2) }}</div>
-                    <div class="label">Sinais já recebidos de {{ $num($pend['sinais_qtd']) }} {{ $pend['sinais_qtd'] === 1 ? 'marcação futura' : 'marcações futuras' }}</div>
                 </div>
             </div>
         </div>
@@ -386,7 +386,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!r) return;
             if (s === 0 && series.faturado[i] > 0) {
                 abrirVendas({ vendas_desde: r[0], vendas_ate: r[1] });
-            } else if (s === 1 && series.por_faturar[i] > 0) {
+            } else if (s === 2 && series.por_faturar[i] > 0) {
                 window.dashDrillOpen({ metrica: 'por_faturar', desde: r[0], ate: r[1] },
                     'Por faturar · ' + (r[0] === r[1] ? fmtDay(r[0]) : fmtDay(r[0]) + ' – ' + fmtDay(r[1])));
             }
@@ -394,15 +394,18 @@ document.addEventListener('DOMContentLoaded', function () {
         new ApexCharts(el, {
             series: [
                 { name: 'Faturado', type: 'column', data: series.faturado },
+                { name: 'Pré-pagamento', type: 'column', data: series.pre_pagamento },
                 { name: 'Por faturar', type: 'column', data: series.por_faturar },
                 { name: @json($period['prev_short']), type: 'line', data: series.anterior }
             ],
             chart: { height: 320, stacked: true, fontFamily: 'inherit', toolbar: { show: false }, events: receitaEvents },
             states: { active: { filter: { type: 'none' } } },
-            plotOptions: { bar: { borderRadius: 4, columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
-            colors: [accent, color('--warning-color', '#f59e0b'), muted],
-            fill: { opacity: [1, 0.45, 1] },
-            stroke: { width: [0, 0, 2], dashArray: [0, 0, 5], curve: 'straight' },
+            // Barra empilhada: só o topo arredondado (sem cantos em cada parte).
+            plotOptions: { bar: { borderRadius: 4, borderRadiusApplication: 'end', borderRadiusWhenStacked: 'last', columnWidth: series.categories.length > 40 ? '80%' : '55%' } },
+            // Verde = faturado (concluídas), azul = pré-pagamentos, amarelo = por faturar.
+            colors: [color('--success-color', '#10b981'), '#3b82f6', color('--warning-color', '#f59e0b'), muted],
+            fill: { opacity: [1, 1, 0.45, 1] },
+            stroke: { width: [0, 0, 0, 2], dashArray: [0, 0, 0, 5], curve: 'straight' },
             dataLabels: { enabled: false },
             legend: { position: 'top', horizontalAlign: 'right', fontSize: '12px' },
             xaxis: {

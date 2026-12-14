@@ -13,6 +13,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\AppointmentReactivationService;
 use App\Services\BookingFunnelReportService;
+use App\Services\BookingPaymentsReportService;
 use App\Services\ComissoesReportService;
 use App\Services\SmsReportService;
 use App\Services\VendasReportRunService;
@@ -50,7 +51,146 @@ class RelatoriosController extends Controller
         private readonly BookingFunnelReportService $bookingFunnelReportService,
         private readonly AppointmentReactivationService $appointmentReactivationService,
         private readonly \App\Services\OrganizationMetricsService $organizationMetricsService,
+        private readonly BookingPaymentsReportService $bookingPaymentsReportService,
     ) {}
+
+    /** Relatórios → Pagamentos Stripe (só admin): pagamentos do booking e pagamentos Stripe da Agenda, como no Stripe. */
+    public function bookingPagamentos(Request $request): View
+    {
+        [$storeCtx, $storeIds, $displayStoreId, $filters] = $this->bookingPagamentosContext($request);
+
+        $paginator = $this->bookingPaymentsReportService->query($storeIds, $filters, $displayStoreId)
+            ->paginate(50)
+            ->withQueryString();
+        $rows = $this->bookingPaymentsReportService->present($paginator->getCollection());
+
+        return view('relatorios.booking-pagamentos', [
+            'pageTitle' => 'Relatórios — Pagamentos Stripe',
+            'reportStoreFilter' => $storeCtx,
+            'paginator' => $paginator,
+            'rows' => $rows,
+            'totals' => $this->bookingPaymentsReportService->totals($storeIds, $filters, $displayStoreId),
+            'attentionCount' => $this->bookingPaymentsReportService->attentionCount($storeIds),
+            'filters' => $filters,
+            'estados' => BookingPaymentsReportService::estados(),
+            'tipos' => BookingPaymentsReportService::tipos(),
+            'origens' => BookingPaymentsReportService::origens(),
+            'displayStoreId' => $displayStoreId,
+        ]);
+    }
+
+    /** Painel lateral de um pagamento Stripe feito na Agenda. */
+    public function bookingPagamentosDetalheAgenda(Request $request, int $payment): View
+    {
+        [, $storeIds, $displayStoreId] = $this->bookingPagamentosContext($request);
+        $row = \App\Models\AgendaStripePayment::query()
+            ->whereKey($payment)
+            ->whereIn('store_id', $storeIds)
+            ->firstOrFail();
+
+        return view('relatorios.partials.booking-pagamento-detalhe', $this->bookingPaymentsReportService->detailAgenda($row) + [
+            'displayStoreId' => $displayStoreId,
+        ]);
+    }
+
+    /** Painel lateral com tudo sobre um pagamento do booking (clique numa linha do relatório). */
+    public function bookingPagamentosDetalhe(Request $request, int $booking): View
+    {
+        [, $storeIds, $displayStoreId] = $this->bookingPagamentosContext($request);
+        $row = \App\Models\Booking::query()
+            ->whereKey($booking)
+            ->whereIn('store_id', $storeIds)
+            ->firstOrFail();
+
+        return view('relatorios.partials.booking-pagamento-detalhe', $this->bookingPaymentsReportService->detail($row) + [
+            'displayStoreId' => $displayStoreId,
+        ]);
+    }
+
+    /** «Requer atenção» → a loja tratou à mão (criou a marcação na agenda ou devolveu o valor). */
+    public function bookingPagamentosResolver(Request $request, int $booking)
+    {
+        [, $storeIds] = $this->bookingPagamentosContext($request);
+        $row = \App\Models\Booking::query()
+            ->whereKey($booking)
+            ->whereIn('store_id', $storeIds)
+            ->whereNotNull('finalize_failed_at')
+            ->firstOrFail();
+        $row->forceFill(['finalize_resolved_at' => now()])->save();
+
+        return redirect()->back()->with('success', 'Pagamento marcado como resolvido.');
+    }
+
+    public function bookingPagamentosExport(Request $request): StreamedResponse
+    {
+        [$storeCtx, $storeIds, $displayStoreId, $filters] = $this->bookingPagamentosContext($request);
+        $rows = $this->bookingPaymentsReportService->present(
+            $this->bookingPaymentsReportService->query($storeIds, $filters, $displayStoreId)->limit(5000)->get()
+        );
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Pagamentos Stripe');
+        $sheet->fromArray([[$this->relatorioLojaFiltroLine($storeCtx).' · '.Carbon::parse($filters['desde'])->format('d/m/Y').' – '.Carbon::parse($filters['ate'])->format('d/m/Y')]], null, 'A1');
+        $sheet->fromArray([[
+            'Data', 'Origem', 'Cliente', 'Telemóvel', 'Marcação', 'Tipo', 'Valor', 'Total da marcação', 'Cobrado no Stripe', 'Comissão Stripe', 'Líquido', 'Créditos usados',
+            'Método', 'Estado', 'Detalhe', 'Fatura', 'Stripe',
+        ]], null, 'A2');
+        $line = 3;
+        foreach ($rows as $r) {
+            $sheet->fromArray([[
+                DateTimeDisplay::formatInstant($r->created_at, $displayStoreId, 'd/m/Y H:i'),
+                $r->origem_label,
+                $r->client?->name ?? '—',
+                $r->client?->phone ? (PhoneDisplay::formatInternational($r->client->phone) ?? $r->client->phone) : '',
+                $r->event?->start_at ? DateTimeDisplay::formatInstant($r->event->start_at, $displayStoreId, 'd/m/Y H:i') : '',
+                $r->tipo_label,
+                $r->valor,
+                $r->total,
+                $r->stripe_valor,
+                $r->comissao ?? ($r->comissao_pendente ? 'por obter' : ($r->comissao_falhou ? 'não obtida' : '')),
+                $r->liquido ?? '',
+                $r->carteira,
+                $r->metodo,
+                $r->estado_label,
+                $r->estado_nota ?? '',
+                $r->fatura ?? '',
+                $r->payment_intent ?? '',
+            ]], null, 'A'.$line++);
+        }
+
+        $filename = 'pagamentos_stripe_'.$filters['desde'].'_'.$filters['ate'].'.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            (new Xlsx($spreadsheet))->save('php://output');
+        }, $filename, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /** @return array{0: array, 1: list<int>, 2: int, 3: array{desde: string, ate: string, estado: ?string, tipo: ?string, pesquisa: ?string, origem: ?string}} */
+    private function bookingPagamentosContext(Request $request): array
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && $user->isAdmin(), 403);
+
+        $storeCtx = $this->resolveReportStoreContext($request);
+        $storeIds = $storeCtx['store_ids'];
+        $displayStoreId = (int) ($storeCtx['store_id'] ?? $storeIds[0]);
+        $estado = $request->query('bp_estado', BookingPaymentsReportService::ESTADO_PAGO);
+        $tipo = $request->query('bp_tipo');
+        $pesquisa = trim((string) $request->query('bp_pesquisa', ''));
+        $origem = $request->query('bp_origem');
+
+        $filters = [
+            'desde' => $this->normalizeRelatorioDate($request->query('bp_desde')) ?: $this->marcacoesDefaultDesde(),
+            'ate' => $this->normalizeRelatorioDate($request->query('bp_ate')) ?: $this->marcacoesDefaultAte(),
+            'estado' => is_string($estado) && array_key_exists($estado, BookingPaymentsReportService::estados()) ? $estado : null,
+            'tipo' => is_string($tipo) && array_key_exists($tipo, BookingPaymentsReportService::tipos()) ? $tipo : null,
+            'pesquisa' => $pesquisa !== '' ? mb_substr($pesquisa, 0, 100) : null,
+            'origem' => is_string($origem) && array_key_exists($origem, BookingPaymentsReportService::origens()) ? $origem : null,
+        ];
+
+        return [$storeCtx, $storeIds, $displayStoreId, $filters];
+    }
 
     public function organizacao(Request $request): View
     {

@@ -229,6 +229,7 @@
             'relatorios.caixa' => 'Caixa',
             'relatorios.sms' => 'SMS',
             'relatorios.booking-funnel' => 'Funil Booking',
+            'relatorios.booking-pagamentos' => 'Pagamentos Stripe',
         ];
         if (isset($sectionLabels[$currentRoute])) {
             $breadcrumbs[] = [

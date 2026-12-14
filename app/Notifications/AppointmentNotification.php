@@ -24,6 +24,9 @@ class AppointmentNotification extends Notification implements ShouldQueue
      * @param  list<string>  $servicesAdded
      * @param  list<string>  $servicesRemoved
      */
+    /** Marcação online paga criada por cima de outra marcação (só receção). */
+    public const TYPE_ONLINE_BOOKING_CONFLICT = 'online_booking_conflict';
+
     public function __construct(
         public int $calendarEventId,
         public string $type,
@@ -126,6 +129,7 @@ class AppointmentNotification extends Notification implements ShouldQueue
             'reassigned' => $this->mailReassigned($event, $store, $storeId, $name),
             'rescheduled' => $this->mailRescheduled($event, $store, $storeId, $name),
             'status_changed' => $this->mailStatusTerminal($event, $store, $storeId, $name),
+            self::TYPE_ONLINE_BOOKING_CONFLICT => $this->mailOnlineBookingConflict($event, $store, $storeId, $name),
             default => $this->mailAssigned($event, $store, $storeId, $name),
         };
 
@@ -163,6 +167,32 @@ class AppointmentNotification extends Notification implements ShouldQueue
 
         return $this->appendAlertsBox($mail, $event)
             ->action('Abrir agenda', $this->agendaUrl($event));
+    }
+
+    private function mailOnlineBookingConflict(
+        CalendarEvent $event,
+        mixed $store,
+        ?int $storeId,
+        string $name,
+    ): MailMessage {
+        $subject = MarcacaoMailCopy::subject('Marcação online sobreposta', $store);
+
+        $mail = (new MailMessage)
+            ->subject($subject)
+            ->greeting($this->greeting($name))
+            ->line('Uma cliente pagou uma marcação online, mas o horário foi ocupado na agenda enquanto pagava. A marcação foi criada na mesma e está sobreposta a outra.')
+            ->line(MarcacaoMailCopy::block([
+                'Data: '.MarcacaoMailCopy::dateTime($event->start_at, $storeId),
+                'Duração: '.MarcacaoMailCopy::duration($event->start_at, $event->end_at),
+                'Técnica: '.$this->currentTechnicianLabel($event),
+            ]))
+            ->line(MarcacaoMailCopy::block([
+                'Cliente: '.MarcacaoMailCopy::clientName($event),
+                'Serviço: '.MarcacaoMailCopy::servicesLine($event),
+            ]))
+            ->line('Reorganize a agenda ou contacte a cliente para combinar outro horário.');
+
+        return $mail->action('Abrir agenda', $this->agendaUrl($event));
     }
 
     private function mailReassigned(
@@ -322,7 +352,7 @@ class AppointmentNotification extends Notification implements ShouldQueue
 
     private function receptionShouldReceiveMail(): bool
     {
-        if (in_array($this->type, ['assigned', 'reassigned', 'rescheduled'], true)) {
+        if (in_array($this->type, ['assigned', 'reassigned', 'rescheduled', self::TYPE_ONLINE_BOOKING_CONFLICT], true)) {
             return true;
         }
 
@@ -356,6 +386,7 @@ class AppointmentNotification extends Notification implements ShouldQueue
                 'reassigned' => 'Marcação transferida de técnica',
                 'rescheduled' => 'Marcação alterada',
                 'status_changed' => 'Marcação cancelada',
+                self::TYPE_ONLINE_BOOKING_CONFLICT => 'Marcação online sobreposta <strong>'.e($client).'</strong>',
                 default => 'Atualização na agenda',
             };
         }
@@ -384,6 +415,14 @@ class AppointmentNotification extends Notification implements ShouldQueue
             return implode('<br>', [
                 e($this->dateWithDuration($event->start_at, $event->end_at, $storeId)),
                 e($techName).' ('.e($services).')',
+            ]);
+        }
+
+        if ($this->type === self::TYPE_ONLINE_BOOKING_CONFLICT) {
+            return implode('<br>', [
+                e($this->dateWithDuration($event->start_at, $event->end_at, $storeId)),
+                e($techName).' ('.e($services).')',
+                'Paga online; o horário foi ocupado na agenda durante o pagamento. Reorganize ou contacte a cliente.',
             ]);
         }
 

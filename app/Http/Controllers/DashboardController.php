@@ -11,6 +11,11 @@ use App\Models\ClientContact;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Models\User;
+use App\Exceptions\InsufficientWalletBalanceException;
+use App\Models\ClientWalletTransaction;
+use App\Services\ClientWalletService;
+use App\Services\Dashboard\ClientesCreditosService;
+use App\Services\FaltasHistoricoService;
 use App\Services\Dashboard\ClientesDashboardService;
 use App\Services\Dashboard\ClientesRetencaoService;
 use App\Services\Dashboard\DashboardDrilldownService;
@@ -844,7 +849,7 @@ class DashboardController extends Controller
      *
      * @param  Collection<int, Agent>  $prestadorAgents
      * @param  Collection<int, int>  $prestadorUserIds
-     * @return array<string, array{vendas_previsto: float, vendas_feitas: float, vendas_por_fazer: float, clientes_atendidos: int, taxa_ocupacao: float, horas_preenchidas: string, horas_uteis: string, ocupacao_label: string}>
+     * @return array<string, array{vendas_previsto: float, vendas_feitas: float, vendas_pre_pagamento: float, vendas_por_fazer: float, clientes_atendidos: int, taxa_ocupacao: float, horas_preenchidas: string, horas_uteis: string, ocupacao_label: string}>
      */
     private function resumoKpiPorPeriodo(
         Carbon $today,
@@ -893,7 +898,7 @@ class DashboardController extends Controller
             $storeId,
         );
 
-        $pipelineByPeriod = array_fill_keys($periods, ['previsto' => 0.0, 'por_fazer' => 0.0]);
+        $pipelineByPeriod = array_fill_keys($periods, ['previsto' => 0.0, 'por_fazer' => 0.0, 'pre_pagamento' => 0.0]);
         foreach ($pipelineEvents as $event) {
             $startAt = $event->start_at;
             if ($startAt === null) {
@@ -904,10 +909,15 @@ class DashboardController extends Controller
             $due = $moneyBatch->amountDue((int) $event->id, $subtotal);
             $previsto = max(0.0, $subtotal);
             $porFazer = max(0.0, $due);
+            // Pré-pagamento das marcações ainda não concluídas (as concluídas já estão nas vendas pagas).
+            $prePagamento = $event->status !== CalendarEvent::STATUS_COMPLETO
+                ? max(0.0, $moneyBatch->moneyToward((int) $event->id))
+                : 0.0;
             foreach ($boundsUtc as $period => [$pStart, $pEnd]) {
                 if ($startAt->betweenIncluded($pStart, $pEnd)) {
                     $pipelineByPeriod[$period]['previsto'] += $previsto;
                     $pipelineByPeriod[$period]['por_fazer'] += $porFazer;
+                    $pipelineByPeriod[$period]['pre_pagamento'] += $prePagamento;
                 }
             }
         }
@@ -1019,7 +1029,9 @@ class DashboardController extends Controller
             $horasUteis = $this->ocupacaoFormatDurationLabel((int) $capacityMinutesByPeriod[$period]);
             $out[$period] = [
                 'vendas_previsto' => round($pipelineByPeriod[$period]['previsto'], 2),
-                'vendas_feitas' => round($vendasByPeriod[$period], 2),
+                // Recebido = vendas pagas das concluídas + pré-pagamentos das que ainda não aconteceram.
+                'vendas_feitas' => round($vendasByPeriod[$period] + $pipelineByPeriod[$period]['pre_pagamento'], 2),
+                'vendas_pre_pagamento' => round($pipelineByPeriod[$period]['pre_pagamento'], 2),
                 'vendas_por_fazer' => round($pipelineByPeriod[$period]['por_fazer'], 2),
                 'clientes_atendidos' => $atendidosByPeriod[$period],
                 'taxa_ocupacao' => $ocupacaoByPeriod[$period],
@@ -1357,7 +1369,7 @@ class DashboardController extends Controller
     /**
      * Dashboard de Clientes (métricas baseadas em marcações de serviços)
      */
-    public function clientes(Request $request, MarcacoesDashboardService $periods, ClientesDashboardService $service, ClientesRetencaoService $retencao)
+    public function clientes(Request $request, MarcacoesDashboardService $periods, ClientesDashboardService $service, ClientesRetencaoService $retencao, ClientesCreditosService $creditos, FaltasHistoricoService $faltas)
     {
         if ($redirect = $this->redirectPrestadorFromAdminDashboard()) {
             return $redirect;
@@ -1381,7 +1393,68 @@ class DashboardController extends Controller
             'groupingRequested' => in_array($request->query('agrupar'), MarcacoesDashboardService::GROUPINGS, true) ? $request->query('agrupar') : 'auto',
             'cli' => $service->build($filter['store_ids'], (int) current_organization_id(), $period, $grouping, $now),
             'retencao' => $this->clientesRetencaoResumo($retencao, $filter['store_ids'], Carbon::instance($now)),
+            'creditos' => $creditos->build((int) current_organization_id()),
+            'faltas' => $faltas->clientsWithIncidents((int) current_organization_id(), (int) current_store_id()),
+            'faltasRulesActive' => $faltas->rulesActive($faltas->policy((int) current_store_id())),
+            'faltasTz' => StoreBusinessTime::timezoneForStore((int) current_store_id()),
+            'canRefundCredits' => $this->canRefundClientCredits(),
+            'refundMethods' => Sale::paymentMethods(current_store_id()),
         ], $this->dashStoreViewData($filter)));
+    }
+
+    /** Reembolso de créditos em €: só o administrador (dinheiro da loja). */
+    private function canRefundClientCredits(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->isAdmin() && ! app(CrmPrivacyLock::class)->isActive();
+    }
+
+    /**
+     * Créditos dos clientes → «Reembolsar»: a loja devolveu o valor em € e os créditos saem do saldo da cliente.
+     * Não mexe no Stripe nem na faturação: regista só o movimento na carteira (com método e nota interna).
+     */
+    public function clientesCreditosReembolso(Request $request, Client $client, ClientWalletService $wallet)
+    {
+        abort_unless($this->canRefundClientCredits(), 403);
+        abort_unless((int) $client->organization_id === (int) current_organization_id(), 404);
+
+        $methods = Sale::paymentMethods(current_store_id());
+        $validated = $request->validate([
+            'amount' => ['required', 'numeric', 'min:0.01', 'max:100000'],
+            'method' => ['required', 'string', 'in:'.implode(',', array_keys($methods))],
+            'note' => ['nullable', 'string', 'max:500'],
+            'token' => ['required', 'string', 'max:64'],
+        ]);
+
+        $amountCents = (int) round(((float) $validated['amount']) * 100);
+        $balanceCents = $wallet->getBalanceCents($client);
+        $back = redirect()->to(route('dashboard.clientes', $request->only(['periodo', 'desde', 'ate', 'agrupar'])).'#creditos');
+        if ($amountCents > $balanceCents) {
+            return $back->withErrors(['creditos' => 'O valor a reembolsar é maior do que os créditos de '.$client->name.' ('.number_format($balanceCents / 100, 2, ',', ' ').' €).']);
+        }
+
+        $note = trim((string) ($validated['note'] ?? ''));
+        $methodLabel = (string) $methods[$validated['method']];
+        try {
+            $wallet->debit($client, $amountCents, ClientWalletTransaction::TYPE_DEBIT_REFUND, 'wallet-refund:'.$client->id.':'.$validated['token'], [
+                // A descrição aparece à cliente na conta do booking: sem a nota interna.
+                'description' => 'Reembolsado em € ('.$methodLabel.')',
+                'metadata' => array_filter([
+                    'refund_method' => $validated['method'],
+                    'note' => $note !== '' ? $note : null,
+                ]),
+                'created_by_type' => ClientWalletTransaction::CREATED_BY_STAFF,
+                'created_by_user_id' => auth()->id(),
+            ]);
+        } catch (InsufficientWalletBalanceException) {
+            return $back->withErrors(['creditos' => 'Os créditos de '.$client->name.' mudaram entretanto. Volte a tentar.']);
+        }
+        app(\App\Services\MarcacaoPaymentActivityLogger::class)->logReembolsoCreditos(
+            $client, $amountCents, $methodLabel, $note !== '' ? $note : null, $wallet->getBalanceCents($client->fresh()),
+        );
+
+        return $back->with('success', 'Reembolso de '.number_format($amountCents / 100, 2, ',', ' ').' € registado: os créditos de '.$client->name.' foram atualizados.');
     }
 
     /** Linhas mostradas no cartão "Clientes a recuperar" (o resto abre no offcanvas). */

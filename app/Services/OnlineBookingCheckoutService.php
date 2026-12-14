@@ -303,7 +303,49 @@ class OnlineBookingCheckoutService
      */
     public function resolveValidatedBookingPayload(array $validated, ?array $priceSnapshot = null): array
     {
-        $slot = $this->resolveSlotCandidateCore($validated);
+        return $this->resolveValidatedBookingPayloadCore($validated, $priceSnapshot, $this->resolveSlotCandidateCore($validated));
+    }
+
+    /**
+     * Depois de a cliente já ter pago: o horário foi validado no início do pagamento e não pode ser recusado agora
+     * (antecedência mínima, horário da técnica ou uma marcação feita entretanto na agenda).
+     * Mantém a técnica da reserva temporária ($heldUserId) sempre que continua elegível para os serviços.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  array<string, mixed>|null  $priceSnapshot
+     * @return array<string, mixed>
+     */
+    public function resolveValidatedBookingPayloadAfterPayment(array $validated, ?array $priceSnapshot, ?int $heldUserId): array
+    {
+        return $this->resolveValidatedBookingPayloadCore(
+            $validated,
+            $priceSnapshot,
+            $this->resolveSlotCandidateCore($validated, afterPayment: true, heldUserId: $heldUserId),
+        );
+    }
+
+    /**
+     * Já existe outra marcação (não cancelada/anulada/falta) da técnica a sobrepor o horário resolvido?
+     *
+     * @param  array<string, mixed>  $resolved
+     */
+    public function resolvedSlotHasCalendarConflict(array $resolved): bool
+    {
+        return $this->userHasCalendarConflict(
+            (int) $resolved['userId'],
+            Carbon::parse((string) $resolved['startForDb']),
+            Carbon::parse((string) $resolved['endForDb']),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  array<string, mixed>|null  $priceSnapshot
+     * @param  array{bookingLines: list<array<string, mixed>>, userId: int, startForDb: Carbon, endForDb: Carbon}  $slot
+     * @return array<string, mixed>
+     */
+    private function resolveValidatedBookingPayloadCore(array $validated, ?array $priceSnapshot, array $slot): array
+    {
         $bookingLines = $slot['bookingLines'];
         $userId = $slot['userId'];
         $startForDb = $slot['startForDb'];
@@ -708,7 +750,7 @@ class OnlineBookingCheckoutService
      *     endForDb: Carbon
      * }
      */
-    private function resolveSlotCandidateCore(array $validated): array
+    private function resolveSlotCandidateCore(array $validated, bool $afterPayment = false, ?int $heldUserId = null): array
     {
         $agentKey = $validated['agent_id'];
         if ($agentKey !== 'any' && ! ctype_digit((string) $agentKey)) {
@@ -719,12 +761,12 @@ class OnlineBookingCheckoutService
 
         $tz = (string) config('booking.business_timezone');
         $day = Carbon::parse($validated['date'], $tz)->startOfDay()->timezone($tz);
-        if ($day->lt(now($tz)->startOfDay())) {
+        if (! $afterPayment && $day->lt(now($tz)->startOfDay())) {
             throw ValidationException::withMessages([
                 'date' => [__('booking.validation.date_invalid')],
             ]);
         }
-        if (PortugueseNationalHolidays::isHoliday($day)) {
+        if (! $afterPayment && PortugueseNationalHolidays::isHoliday($day)) {
             throw ValidationException::withMessages([
                 'date' => [__('booking.validation.date_holiday')],
             ]);
@@ -748,7 +790,7 @@ class OnlineBookingCheckoutService
         $endLocal = $startLocal->copy()->addMinutes($totalDuration);
         $minLeadMinutes = CrmSetting::bookingMinLeadMinutes($storeId > 0 ? $storeId : null);
         $leadLimit = now($tz)->addMinutes($minLeadMinutes);
-        if ($startLocal->lt($leadLimit)) {
+        if (! $afterPayment && $startLocal->lt($leadLimit)) {
             throw ValidationException::withMessages([
                 'time' => [__('booking.validation.min_lead_time', ['minutes' => $minLeadMinutes])],
             ]);
@@ -775,18 +817,29 @@ class OnlineBookingCheckoutService
                     'agent_id' => [__('booking.validation.technician_invalid')],
                 ]);
             }
-            if (! $this->slotFitsAgentSchedule($agent, $startLocal, $endLocal)) {
+            if (! $afterPayment && ! $this->slotFitsAgentSchedule($agent, $startLocal, $endLocal)) {
                 throw ValidationException::withMessages([
                     'time' => [__('booking.validation.slot_unavailable')],
                 ]);
             }
             $userId = (int) $agent->user_id;
         } else {
-            foreach ($this->rankAnyStaffCandidates($eligible, $startLocal, $storeId) as $agent) {
-                if ($this->slotFitsAgentSchedule($agent, $startLocal, $endLocal)) {
-                    $userId = (int) $agent->user_id;
-                    break;
+            if ($afterPayment && $heldUserId !== null && $eligible->contains(fn ($a) => (int) $a->user_id === $heldUserId)) {
+                // Já pagou: fica com a técnica que estava reservada, mesmo que entretanto tenha sido ocupada.
+                $userId = $heldUserId;
+            }
+            if ($userId === null) {
+                foreach ($this->rankAnyStaffCandidates($eligible, $startLocal, $storeId) as $agent) {
+                    if ($this->slotFitsAgentSchedule($agent, $startLocal, $endLocal)) {
+                        $userId = (int) $agent->user_id;
+                        break;
+                    }
                 }
+            }
+            if ($userId === null && $afterPayment) {
+                // Já pagou e ninguém está livre: cria na mesma (a receção é avisada da sobreposição).
+                $first = $eligible->first(fn ($a) => (int) $a->user_id > 0);
+                $userId = $first ? (int) $first->user_id : null;
             }
             if ($userId === null) {
                 throw ValidationException::withMessages([
@@ -1071,7 +1124,11 @@ class OnlineBookingCheckoutService
     /**
      * @return array{client: Client, created_booking_user: bool}
      */
-    public function resolveClientForBooking(array $validated, ?User $actor): array
+    /**
+     * @param  bool  $afterPayment  Já pagou: uma conta de cliente com este email/telefone não obriga a iniciar sessão
+     *                              (a marcação fica na ficha existente em vez de recusar depois de cobrar).
+     */
+    public function resolveClientForBooking(array $validated, ?User $actor, bool $afterPayment = false): array
     {
         $isBookingClient = $actor instanceof User && $actor->isBookingClient();
         $createdBookingUser = false;
@@ -1121,6 +1178,7 @@ class OnlineBookingCheckoutService
             $validated['phone'],
             $validated['notes'] ?? null,
             $this->storeIdFromBookingServices($validated['services']),
+            $afterPayment,
         );
         $client = $resolved['client'];
         $createdBookingUser = $resolved['created_booking_user'];
@@ -1142,7 +1200,10 @@ class OnlineBookingCheckoutService
      *     endForDb: Carbon,
      * }  $resolved
      */
-    public function persistMarcacao(array $resolved, Client $client): CalendarEvent
+    /**
+     * @param  bool  $allowCalendarConflict  Só depois de a cliente ter pago: cria a marcação mesmo sobreposta (a receção resolve).
+     */
+    public function persistMarcacao(array $resolved, Client $client, bool $allowCalendarConflict = false): CalendarEvent
     {
         $validated = $resolved['validated'];
         /** @var list<array{service: Service, option: ?ServiceOption, duration: int, price: float, original_price: float, display_name: string}> $bookingLines */
@@ -1186,8 +1247,8 @@ class OnlineBookingCheckoutService
             $storeId = (int) $client->store_id;
         }
 
-        return DB::transaction(function () use ($title, $startForDb, $endForDb, $description, $userId, $client, $firstService, $servicesPayload, $bookingLines, $storeId) {
-            if ($this->userHasCalendarConflict($userId, $startForDb, $endForDb)) {
+        return DB::transaction(function () use ($title, $startForDb, $endForDb, $description, $userId, $client, $firstService, $servicesPayload, $bookingLines, $storeId, $allowCalendarConflict) {
+            if (! $allowCalendarConflict && $this->userHasCalendarConflict($userId, $startForDb, $endForDb)) {
                 throw ValidationException::withMessages([
                     'time' => [__('booking.validation.slot_taken_short')],
                 ]);
@@ -1240,7 +1301,10 @@ class OnlineBookingCheckoutService
         });
     }
 
-    public function notifyTechnician(CalendarEvent $event, int $userId): void
+    /**
+     * @param  bool  $calendarConflict  Marcação paga criada por cima de outra: a receção recebe o aviso de sobreposição em vez do aviso normal.
+     */
+    public function notifyTechnician(CalendarEvent $event, int $userId, bool $calendarConflict = false): void
     {
         try {
             $recipient = User::find($userId);
@@ -1257,7 +1321,11 @@ class OnlineBookingCheckoutService
 
         // Sininho da receção independente do email da técnica (falhas SMTP não devem engolir o CRM).
         try {
-            $this->receptionBookingNotifier->notify($event, 'assigned', null, fromPublicBooking: true);
+            if ($calendarConflict) {
+                $this->receptionBookingNotifier->notifyOnlineBookingConflict($event);
+            } else {
+                $this->receptionBookingNotifier->notify($event, 'assigned', null, fromPublicBooking: true);
+            }
         } catch (\Throwable $e) {
             \Log::warning('Marcação online: falha ao notificar receção.', [
                 'calendar_event_id' => $event->id,
@@ -1530,7 +1598,7 @@ class OnlineBookingCheckoutService
     /**
      * @return array{client: Client, created_booking_user: bool}
      */
-    private function resolveGuestBookingClient(string $name, string $email, string $phoneRaw, ?string $notes, int $storeId): array
+    private function resolveGuestBookingClient(string $name, string $email, string $phoneRaw, ?string $notes, int $storeId, bool $afterPayment = false): array
     {
         $phoneE164 = PhoneDisplay::toE164(trim($phoneRaw));
         if ($phoneE164 === null || $phoneE164 === '') {
@@ -1553,14 +1621,15 @@ class OnlineBookingCheckoutService
             ->whereRaw('LOWER(email) = ?', [$emailNorm])
             ->first();
 
-        if ($byPhone && $byEmail && $byPhone->id !== $byEmail->id) {
+        // Depois de pagar não se recusa por dados que mudaram entretanto na ficha: fica a ficha do telefone.
+        if (! $afterPayment && $byPhone && $byEmail && $byPhone->id !== $byEmail->id) {
             throw ValidationException::withMessages([
                 'email' => [__('booking.validation.email_phone_mismatch')],
                 'phone' => [__('booking.validation.email_phone_mismatch')],
             ]);
         }
 
-        if ($byPhone && ! $byEmail) {
+        if (! $afterPayment && $byPhone && ! $byEmail) {
             $clientEmail = $byPhone->email !== null && trim((string) $byPhone->email) !== ''
                 ? strtolower(trim((string) $byPhone->email))
                 : '';
@@ -1571,7 +1640,7 @@ class OnlineBookingCheckoutService
             }
         }
 
-        if ($byEmail && ! $byPhone) {
+        if (! $afterPayment && $byEmail && ! $byPhone) {
             if (! $this->phonesMatchClient($byEmail, $phoneE164)) {
                 throw ValidationException::withMessages([
                     'phone' => [__('booking.validation.phone_db_mismatch')],
@@ -1586,6 +1655,10 @@ class OnlineBookingCheckoutService
                 ->where('role', User::ROLE_CLIENTE)
                 ->where('client_id', $client->id)
                 ->exists();
+
+            if ($hasBookingLogin && $afterPayment) {
+                return ['client' => $client, 'created_booking_user' => false];
+            }
 
             if ($hasBookingLogin) {
                 $phoneOk = $this->phonesMatchClient($client, $phoneE164);
@@ -1793,7 +1866,7 @@ class OnlineBookingCheckoutService
         );
     }
 
-    private function userHasCalendarConflict(int $userId, Carbon $start, Carbon $end): bool
+    public function userHasCalendarConflict(int $userId, Carbon $start, Carbon $end): bool
     {
         return CalendarEvent::query()
             ->where('user_id', $userId)

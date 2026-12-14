@@ -129,13 +129,20 @@
                         </span>
                     </div>
 
-                    @if($showPayAtStoreNote ?? false)
-                        {{-- Sem pré-pagamento online: o cliente sabe que hoje não paga nada --}}
-                        <div class="booking-summary-pay-note d-none d-lg-flex" role="note">
-                            <i class="bi bi-check-circle booking-summary-pay-note__icon" aria-hidden="true"></i>
+                    @if(($showPayNote ?? false) || ($showPayAtStoreNote ?? false))
+                        {{-- O que a cliente paga hoje: nada (paga na loja) ou o valor do pré-pagamento / total (o JS atualiza) --}}
+                        <div class="booking-summary-pay-note d-none d-lg-flex{{ ($showPayAtStoreNote ?? false) ? '' : ' booking-summary-pay-note--pending' }}" role="note" data-booking-pay-note>
+                            <i class="bi {{ ($showPayAtStoreNote ?? false) ? 'bi-check-circle' : 'bi-credit-card' }} booking-summary-pay-note__icon" aria-hidden="true" data-booking-pay-note-icon></i>
                             <div class="booking-summary-pay-note__text">
-                                <span class="booking-summary-pay-note__title">{{ __('booking.partials.pay_at_store_title') }}</span>
-                                <span class="booking-summary-pay-note__body">{{ __('booking.partials.pay_at_store_body') }}</span>
+                                <span class="booking-summary-pay-note__title-row">
+                                    <span class="booking-summary-pay-note__title" data-booking-pay-note-title>{{ __('booking.partials.pay_at_store_title') }}</span>
+                                    @if (! empty($depositHelp))
+                                        <button type="button" class="booking-summary-pay-note__help" data-bs-toggle="modal" data-bs-target="#booking-deposit-help-modal" aria-label="{{ __('booking.deposit_help.help_aria') }}" title="{{ __('booking.deposit_help.help_aria') }}">
+                                            <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                        </button>
+                                    @endif
+                                </span>
+                                <span class="booking-summary-pay-note__body" data-booking-pay-note-body>{{ __('booking.partials.pay_at_store_body') }}</span>
                             </div>
                         </div>
                     @endif

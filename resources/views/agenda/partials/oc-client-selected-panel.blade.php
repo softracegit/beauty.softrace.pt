@@ -29,10 +29,11 @@
                 <div class="uview-header-tags agenda-oc-client-card__tags agenda-oc-client-panel__tags">
                     <span id="{{ $pfx }}ClientTagsMount" class="agenda-oc-client-tags-mount"></span>
                 </div>
-                {{-- Badges da marcação (iguais aos dos dashboards): 1.ª visita e aniversário no próprio dia --}}
+                {{-- Badges da marcação (iguais aos dos dashboards): 1.ª visita, aniversário no próprio dia e faltas (regras de pré-pagamento) --}}
                 <div id="{{ $pfx }}ClientBadges" class="agenda-oc-client-badges d-none" role="status" aria-live="polite">
                     <span id="{{ $pfx }}ClientFirstVisitBadge" class="agenda-oc-client-badge agenda-oc-client-badge--first d-none"><i class="ph ph-calendar-star" aria-hidden="true"></i> 1.ª visita</span>
                     <span id="{{ $pfx }}ClientBirthdayBadge" class="agenda-oc-client-badge agenda-oc-client-badge--bday d-none"><i class="ph ph-cake" aria-hidden="true"></i> Faz anos</span>
+                    <span id="{{ $pfx }}ClientStandingBadge" class="agenda-oc-client-badge d-none"><i class="ph ph-warning-circle" aria-hidden="true"></i></span>
                 </div>
                 {{-- Visível em mobile (dados colapsados); oculto em desktop (está na lista de dados) --}}
                 <div id="{{ $pfx }}ClientHeroPhone" class="agenda-oc-client-phone agenda-oc-client-panel__hero-phone">…</div>

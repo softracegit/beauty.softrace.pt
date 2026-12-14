@@ -45,6 +45,19 @@ final class ReceptionBookingNotifier
     }
 
     /**
+     * Marcação online paga que ficou por cima de outra (o horário foi ocupado na agenda enquanto a cliente pagava).
+     * Sininho + email à receção para resolver com a cliente.
+     */
+    public function notifyOnlineBookingConflict(CalendarEvent $event): void
+    {
+        if ($event->event_type !== CalendarEvent::TYPE_MARCACAO) {
+            return;
+        }
+
+        $this->dispatchToReception($event, AppointmentNotification::TYPE_ONLINE_BOOKING_CONFLICT, null, true);
+    }
+
+    /**
      * Sininho + email próprio na receção quando a marcação é cancelada ou marcada como falta.
      */
     public function notifyCancellation(

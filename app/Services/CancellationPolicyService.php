@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\CalendarEvent;
 use App\Models\CrmSetting;
+use App\Models\Sale;
 use App\Models\Store;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -47,6 +48,29 @@ class CancellationPolicyService
     }
 
     /**
+     * Pré-pagamento registado na Agenda (sem booking online): faturas de reserva ativas da marcação.
+     *
+     * @return array{has_paid: bool, credit_cents: int}
+     */
+    private function resolveAgendaDeposit(CalendarEvent $event): array
+    {
+        if (! $event->exists) {
+            return ['has_paid' => false, 'credit_cents' => 0];
+        }
+
+        $paid = (float) Sale::query()
+            ->where('calendar_event_id', $event->id)
+            ->where('scope', Sale::SCOPE_BOOKING_RESERVA)
+            ->where('status', '!=', Sale::STATUS_ANULADO)
+            ->get(['valor_pago', 'total'])
+            ->sum(fn (Sale $s) => (float) ($s->valor_pago ?? $s->total ?? 0));
+
+        $cents = (int) round($paid * 100);
+
+        return ['has_paid' => $cents > 0, 'credit_cents' => max(0, $cents)];
+    }
+
+    /**
      * Fuso de negócio: stores.timezone válido ou config/booking.php.
      */
     public function businessTimezoneForStore(?int $storeId): string
@@ -73,12 +97,9 @@ class CancellationPolicyService
             ? $event->onlineBooking
             : $event->onlineBooking()->first();
 
-        if (! $booking instanceof Booking) {
-            return ['has_paid' => false, 'credit_cents' => 0];
-        }
-
-        if ((string) $booking->payment_status !== Booking::PAYMENT_PAID) {
-            return ['has_paid' => false, 'credit_cents' => 0];
+        if (! $booking instanceof Booking || (string) $booking->payment_status !== Booking::PAYMENT_PAID) {
+            // Sem pagamento online: pré-pagamento feito na receção (Agenda → pré-pagamento: fatura de reserva ativa).
+            return $this->resolveAgendaDeposit($event);
         }
 
         $paidAmount = (float) ($booking->paid_amount ?? 0);

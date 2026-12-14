@@ -176,7 +176,12 @@
         </tr>
         <tr class="fw-bold vendas-tfoot-total">
           <td colspan="{{ $metaColspan }}" class="text-end">Total</td>
-          <td class="text-end text-nowrap">{{ number_format((float) ($vendasTotais['total_absoluto'] ?? 0), 2, ',', ' ') }}€</td>
+          <td class="text-end text-nowrap">
+            {{ number_format((float) ($vendasTotais['total_absoluto'] ?? 0), 2, ',', ' ') }}€
+            @if((float) ($vendasTotais['total_creditos'] ?? 0) > 0)
+              <div class="small text-muted fw-normal" title="Pagos com créditos da cliente: valor que já tinha sido pago e faturado antes, num pré-pagamento de uma marcação cancelada a tempo">inclui {{ number_format((float) $vendasTotais['total_creditos'], 2, ',', ' ') }}€ pagos com créditos</div>
+            @endif
+          </td>
           <td></td>
           <td></td>
           <td></td>

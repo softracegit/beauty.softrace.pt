@@ -45,6 +45,8 @@ class ActivityLogDisplay
         'cancellation_type' => 'Tipo cancelamento',
         'refund_reserva' => 'Reembolso reserva',
         'avisou_dentro_prazo' => 'Avisou dentro do prazo',
+        'cancelled_by' => 'Cancelado por',
+        'notice_overridden' => 'Prazo corrigido pela receção',
         'cancellation_evaluated_at' => 'Avaliação cancelamento',
         'eventable_type' => 'Origem',
         'eventable_id' => 'Origem (ID)',

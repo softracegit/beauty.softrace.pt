@@ -27,6 +27,9 @@ class ClientWalletTransaction extends Model
     /** Crédito que passou a validade sem ser gasto (comando diário `wallet:expire-credits`). */
     public const TYPE_DEBIT_CREDIT_EXPIRED = 'debit_credit_expired';
 
+    /** Créditos devolvidos à cliente em dinheiro (dashboard de clientes → Créditos dos clientes; só admin). */
+    public const TYPE_DEBIT_REFUND = 'debit_refund';
+
     public const CREATED_BY_SYSTEM = 'system';
 
     public const CREATED_BY_CLIENT = 'client';

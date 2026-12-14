@@ -45,6 +45,8 @@
     data-booking-services="{{ \App\Models\CrmSetting::bookingServicesLayout(($bookingStore ?? null)?->id) }}"
     data-booking-store-slug="{{ $bookingStoreSlug }}"
     data-booking-index-url="{{ booking_route('booking.index', ['store' => $bookingStoreSlug], false) }}"
+    data-booking-datetime-url="{{ booking_route('booking.datetime', ['store' => $bookingStoreSlug], false) }}"
+    data-booking-payment-status-url="{{ route('booking.payment.status', ['store' => $bookingStoreSlug], false) }}"
     @if($bookingPresetAgent)
         data-booking-preset-agent-id="{{ $bookingPresetAgent['id'] }}"
         data-booking-preset-agent-name="{{ $bookingPresetAgent['name'] }}"
@@ -58,6 +60,7 @@
     data-booking-auth-complete-registration-url="{{ route('booking.auth.complete_registration', ['store' => $bookingStoreSlug], false) }}"
     data-booking-slot-hold-acquire-url="{{ route('booking.slot_hold.acquire', ['store' => $bookingStoreSlug], false) }}"
     data-booking-slot-hold-extend-url="{{ route('booking.slot_hold.extend', ['store' => $bookingStoreSlug], false) }}"
+    data-booking-slot-hold-claim-url="{{ route('booking.slot_hold.claim', ['store' => $bookingStoreSlug], false) }}"
     data-booking-slot-hold-release-url="{{ route('booking.slot_hold.release', ['store' => $bookingStoreSlug], false) }}"
     data-booking-slot-hold-seconds="{{ max(10, \App\Models\CrmSetting::bookingSlotHoldMinutes() * 60) }}"
     data-booking-cart-ttl-hours="{{ \App\Models\CrmSetting::bookingCartTtlHours() }}"

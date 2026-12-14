@@ -55,6 +55,293 @@ document.addEventListener('DOMContentLoaded', function() {
     const clientesBaseUrl = C.clientesBaseUrl || '';
     const csrf = (C.csrf || "");
     const currentUserIsAdmin = !!C.currentUserIsAdmin;
+
+    /*
+     * Reservas online (booking) ao gravar na agenda — um só ponto para todos os pedidos de gravar marcações:
+     * - booking_hold_active (cliente ainda a escolher): pergunta «Marcar na mesma?»; se sim, repete com confirm_hold_override;
+     * - booking_hold_in_payment (cliente já a pagar) ou cancelado: devolve 200 { success:false, message } para cada
+     *   ecrã mostrar a mensagem e reverter como faz com qualquer outro erro.
+     */
+    (function installAgendaBookingHoldFetchGuard() {
+        if (!window.fetch || window.__agendaBookingHoldGuard) return;
+        window.__agendaBookingHoldGuard = true;
+        var nativeFetch = window.fetch.bind(window);
+        var savePathRe = /\/agenda\/events(\/\d+(\/update)?)?\/?$/;
+
+        function isSaveRequest(input, init) {
+            var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+            if (method !== 'POST' && method !== 'PUT') return false;
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            try {
+                return savePathRe.test(new URL(url, window.location.href).pathname);
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function withOverride(init) {
+            var next = Object.assign({}, init);
+            var body = init && init.body;
+            if (typeof body === 'string') {
+                try {
+                    var obj = JSON.parse(body);
+                    obj.confirm_hold_override = true;
+                    next.body = JSON.stringify(obj);
+                } catch (e) {
+                    return null;
+                }
+            } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
+                var fd = new FormData();
+                body.forEach(function(v, k) { fd.append(k, v); });
+                fd.append('confirm_hold_override', '1');
+                next.body = fd;
+            } else {
+                return null;
+            }
+            return next;
+        }
+
+        function softFailure(message) {
+            return new Response(JSON.stringify({ success: false, message: message }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
+        window.fetch = function(input, init) {
+            if (!isSaveRequest(input, init)) {
+                return nativeFetch(input, init);
+            }
+            return nativeFetch(input, init).then(function(res) {
+                if (res.status !== 409) return res;
+                return res.clone().json().then(function(data) {
+                    var code = data && data.code;
+                    if (code === 'booking_hold_in_payment') {
+                        refreshAgendaBookingHolds();
+                        return softFailure(data.message || 'Uma cliente está a pagar este horário no booking online.');
+                    }
+                    if (code !== 'booking_hold_active') return res;
+                    var retryInit = withOverride(init);
+                    if (!retryInit) return res;
+                    return agendaAskBookingHoldOverride(data.message || '').then(function(ok) {
+                        if (!ok) {
+                            return softFailure('Não foi gravado: o horário está reservado por uma cliente no booking online.');
+                        }
+                        return nativeFetch(input, retryInit).then(function(res2) {
+                            refreshAgendaBookingHolds();
+                            if (res2.status !== 409) return res2;
+                            return res2.clone().json().then(function(d2) {
+                                return softFailure((d2 && d2.message) || 'Não foi possível gravar neste horário.');
+                            }, function() { return res2; });
+                        });
+                    });
+                }, function() { return res; });
+            });
+        };
+    })();
+
+    /** Confirmação própria (por cima de modais/offcanvas abertos). Resolve true = marcar na mesma. */
+    function agendaAskBookingHoldOverride(message) {
+        return new Promise(function(resolve) {
+            var overlay = document.createElement('div');
+            overlay.className = 'agenda-hold-confirm';
+            overlay.setAttribute('role', 'alertdialog');
+            overlay.setAttribute('aria-modal', 'true');
+            overlay.innerHTML =
+                '<div class="agenda-hold-confirm__box card shadow">' +
+                    '<div class="card-body">' +
+                        '<h6 class="fw-semibold mb-2"><i class="ph-duotone ph-globe-hemisphere-west me-1"></i>Reserva online em curso</h6>' +
+                        '<p class="small mb-3 agenda-hold-confirm__msg"></p>' +
+                        '<div class="d-flex justify-content-end gap-2">' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" data-hold-answer="no">Cancelar</button>' +
+                            '<button type="button" class="btn btn-sm btn-warning" data-hold-answer="yes">Marcar na mesma</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>';
+            overlay.querySelector('.agenda-hold-confirm__msg').textContent = message || 'Este horário está reservado por uma cliente no booking online.';
+            function done(answer) {
+                document.removeEventListener('keydown', onKey, true);
+                overlay.remove();
+                resolve(answer);
+            }
+            function onKey(e) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    done(false);
+                }
+            }
+            overlay.addEventListener('click', function(e) {
+                var btn = e.target.closest('[data-hold-answer]');
+                if (btn) {
+                    done(btn.getAttribute('data-hold-answer') === 'yes');
+                } else if (e.target === overlay) {
+                    done(false);
+                }
+            });
+            document.addEventListener('keydown', onKey, true);
+            document.body.appendChild(overlay);
+            var yes = overlay.querySelector('[data-hold-answer="yes"]');
+            if (yes) yes.focus();
+        });
+    }
+
+    /** Reservas online na vista: fonte de eventos própria, atualizada a cada 20 s (só com o separador visível). */
+    var AGENDA_HOLDS_POLL_MS = 20000;
+    var agendaHoldsPollTimer = null;
+    var agendaHoldsExpiryTimer = null;
+    /**
+     * Reservas da última leitura (mesma vista), id → expira (ms). Se uma some antes de expirar, foi marcada
+     * (ou trocada/libertada) no booking: recarrega logo as marcações em vez de esperar pelo ciclo de 2,5 min.
+     */
+    var agendaHoldsLastRangeKey = '';
+    var agendaHoldsLastExpiry = {};
+
+    function refreshAgendaBookingHolds() {
+        try {
+            if (!calendar || typeof calendar.getEventSourceById !== 'function') return;
+            var src = calendar.getEventSourceById('agenda-booking-holds');
+            if (src) src.refetch();
+        } catch (e) {
+            /* calendário ainda não criado */
+        }
+    }
+
+    function scheduleAgendaHoldsExpiryRefresh(events) {
+        if (agendaHoldsExpiryTimer) {
+            clearTimeout(agendaHoldsExpiryTimer);
+            agendaHoldsExpiryTimer = null;
+        }
+        var next = null;
+        (events || []).forEach(function(ev) {
+            var t = Date.parse((ev.extendedProps && ev.extendedProps.expires_at) || '');
+            if (!isNaN(t) && (next === null || t < next)) next = t;
+        });
+        if (next === null) return;
+        var wait = Math.max(1000, next - Date.now() + 1000);
+        if (wait > AGENDA_HOLDS_POLL_MS) return;
+        agendaHoldsExpiryTimer = setTimeout(refreshAgendaBookingHolds, wait);
+    }
+
+    function fetchAgendaBookingHolds(info, successCallback) {
+        if (!C.holdsUrl) {
+            successCallback([]);
+            return;
+        }
+        var params = new URLSearchParams({ start: info.startStr, end: info.endStr });
+        fetch(C.holdsUrl + '?' + params.toString(), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        })
+            .then(function(r) { return r.ok ? r.json() : []; })
+            .then(function(list) {
+                var events = Array.isArray(list) ? list : [];
+                var vt = calendar && calendar.view ? calendar.view.type : '';
+                if (!isResourceTimeGridDayView(vt) && consultantFilterIds.length > 0) {
+                    var allowed = consultantFilterIds.map(String);
+                    events = events.filter(function(ev) {
+                        return allowed.indexOf(String(ev.extendedProps && ev.extendedProps.user_id)) !== -1;
+                    });
+                }
+                scheduleAgendaHoldsExpiryRefresh(events);
+                var rangeKey = info.startStr + '|' + info.endStr;
+                var nowMs = Date.now();
+                var nextExpiry = {};
+                events.forEach(function(ev) {
+                    nextExpiry[String(ev.id)] = Date.parse((ev.extendedProps && ev.extendedProps.expires_at) || '') || 0;
+                });
+                var holdReleasedEarly = rangeKey === agendaHoldsLastRangeKey && Object.keys(agendaHoldsLastExpiry).some(function(id) {
+                    return !(id in nextExpiry) && agendaHoldsLastExpiry[id] > nowMs + 2000;
+                });
+                agendaHoldsLastRangeKey = rangeKey;
+                agendaHoldsLastExpiry = nextExpiry;
+                successCallback(events);
+                if (holdReleasedEarly) {
+                    if (agendaSoftRefreshCriticalUiOpen()) {
+                        // Com um modal/offcanvas aberto não recarrega por baixo: fica para o ciclo normal de versão.
+                        agendaVersionPingTick();
+                    } else {
+                        calendar.refetchEvents();
+                    }
+                }
+            })
+            .catch(function() { successCallback([]); });
+    }
+
+    function agendaHoldsPollStart() {
+        if (agendaHoldsPollTimer || !C.holdsUrl) return;
+        agendaHoldsPollTimer = setInterval(function() {
+            if (document.visibilityState === 'visible') refreshAgendaBookingHolds();
+        }, AGENDA_HOLDS_POLL_MS);
+    }
+
+    function agendaHoldsPollStop() {
+        if (agendaHoldsPollTimer) {
+            clearInterval(agendaHoldsPollTimer);
+            agendaHoldsPollTimer = null;
+        }
+    }
+
+    function agendaHoldTimeLabel(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+
+    function agendaIsBookingHoldEvent(ev) {
+        return !!(ev && ev.extendedProps && ev.extendedProps.is_booking_hold);
+    }
+
+    /** Nome da cliente da reserva online; sem sessão iniciada no booking ainda não é conhecida. */
+    function agendaHoldClientLabel(hp) {
+        var name = String((hp && hp.client_name) || '').trim();
+        return name || 'Cliente convidado(a)';
+    }
+
+    function agendaEscapeHoldText(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /** Detalhe da reserva online com ligação para a ficha da cliente (só receção e admin recebem client_url). */
+    function agendaShowBookingHoldInfo(hp) {
+        var overlay = document.createElement('div');
+        overlay.className = 'agenda-hold-confirm';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        var state = hp.in_payment
+            ? 'Está a pagar este horário no booking online. Não é possível marcar por cima.'
+            : 'Está a reservar este horário no booking online (até às ' + agendaHoldTimeLabel(hp.expires_at) + ').';
+        overlay.innerHTML =
+            '<div class="agenda-hold-confirm__box card shadow">' +
+                '<div class="card-body">' +
+                    '<h6 class="fw-semibold mb-1"><i class="ph-duotone ph-globe-hemisphere-west me-1"></i>Reserva online em curso</h6>' +
+                    '<div class="fw-semibold mb-2">' + agendaEscapeHoldText(agendaHoldClientLabel(hp)) + '</div>' +
+                    '<p class="small mb-1">' + agendaEscapeHoldText(state) + '</p>' +
+                    (hp.service_name ? '<p class="small text-muted mb-3">' + agendaEscapeHoldText(hp.service_name) + '</p>' : '<div class="mb-3"></div>') +
+                    '<div class="d-flex justify-content-end gap-2">' +
+                        '<button type="button" class="btn btn-sm btn-outline-secondary" data-hold-close>Fechar</button>' +
+                        '<a class="btn btn-sm btn-primary" target="_blank" rel="noopener" href="' + agendaEscapeHoldText(hp.client_url) + '">' +
+                            '<i class="ph ph-user me-1"></i>Ver ficha</a>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+        function close() {
+            document.removeEventListener('keydown', onKey, true);
+            overlay.remove();
+        }
+        function onKey(e) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                close();
+            }
+        }
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay || e.target.closest('[data-hold-close]') || e.target.closest('a')) close();
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+    }
     const agendaPerms = C.permissions || {};
     const isPrestadorStaff = !!agendaPerms.isPrestador;
     if (isPrestadorStaff && calendarEl) {
@@ -1572,6 +1859,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 : 'Avisar cliente do cancelamento';
         }
         if (policyBlock) policyBlock.classList.toggle('d-none', isFaltou);
+        // Quem cancelou + correção do prazo (só no cancelamento; a falta não tem estas opções).
+        window._cancelMarcacaoPreview = null;
+        var byWrap = $id('cancelMarcacaoByWrap');
+        if (byWrap) byWrap.classList.toggle('d-none', isFaltou);
+        var byCliente = $id('cancelMarcacaoByCliente');
+        if (byCliente) byCliente.checked = true;
+        var overrideCb = $id('cancelMarcacaoNoticeOverride');
+        if (overrideCb) overrideCb.checked = false;
+        var overrideWrap = $id('cancelMarcacaoNoticeOverrideWrap');
+        if (overrideWrap) overrideWrap.classList.add('d-none');
 
         var total = typeof totalPrice === 'number' ? totalPrice : 0;
         $id('cancelMarcacaoTotalPrice').textContent = total > 0 ? (total.toFixed(2).replace('.', ',') + ' €') : '0,00 €';
@@ -4021,7 +4318,20 @@ document.addEventListener('DOMContentLoaded', function() {
             bday.classList.toggle('d-none', scope !== 'day');
         }
         if (first) first.classList.toggle('d-none', !isFirst);
-        wrap.classList.toggle('d-none', scope !== 'day' && !isFirst);
+        // Faltas: «Paga tudo · 2 faltas», «Pré-pagamento · 1 falta» ou só «1 falta» (detalhe no title).
+        var standingEl = $id(prefix + 'ClientStandingBadge');
+        var standing = fallback && fallback.standing && fallback.standing.level ? fallback.standing : null;
+        if (standingEl) {
+            standingEl.classList.remove('agenda-oc-client-badge--penalty-full', 'agenda-oc-client-badge--penalty-deposit', 'agenda-oc-client-badge--penalty-warning');
+            if (standing) {
+                standingEl.classList.add('agenda-oc-client-badge--penalty-' + standing.level);
+                standingEl.innerHTML = '<i class="ph ph-warning-circle" aria-hidden="true"></i> ';
+                standingEl.appendChild(document.createTextNode(standing.label || ''));
+                standingEl.setAttribute('title', standing.detail || '');
+            }
+            standingEl.classList.toggle('d-none', !standing);
+        }
+        wrap.classList.toggle('d-none', scope !== 'day' && !isFirst && !standing);
         return scope;
     }
     function eventDetailOcSyncBirthdayFlags(scope) {
@@ -4046,10 +4356,14 @@ document.addEventListener('DOMContentLoaded', function() {
         // 1.ª visita vem do servidor para a cliente desta marcação; se mudarem a cliente, deixa de se saber.
         var sameClient = !eventDetailSelectedClient || !eventDetailCurrentData
             || String(eventDetailSelectedClient.id || '') === String(eventDetailCurrentData.client_id || '');
+        var standing = (eventDetailSelectedClient && eventDetailSelectedClient.deposit_standing)
+            || (sameClient && eventDetailCurrentData ? eventDetailCurrentData.client_deposit_standing : null)
+            || null;
         var scope = agendaOcRenderBirthdayBanner('eventDetailOc', birthDate, apptDate, clientName, {
             onDay: !!(eventDetailCurrentData && eventDetailCurrentData.client_birthday_on_appointment_day),
             firstVisit: sameClient && !!(eventDetailCurrentData && eventDetailCurrentData.client_first_visit),
-            age: eventDetailCurrentData && eventDetailCurrentData.client_birthday_age
+            age: eventDetailCurrentData && eventDetailCurrentData.client_birthday_age,
+            standing: standing
         });
         eventDetailOcSyncBirthdayFlags(scope);
     }
@@ -4057,7 +4371,9 @@ document.addEventListener('DOMContentLoaded', function() {
         var birthDate = (agendaOcSelectedClient && agendaOcSelectedClient.birth_date) || null;
         var apptDate = agendaOcResolveAppointmentDateForBirthday();
         var clientName = (agendaOcSelectedClient && agendaOcSelectedClient.name) || 'o cliente';
-        agendaOcRenderBirthdayBanner('agendaOc', birthDate, apptDate, clientName, null);
+        agendaOcRenderBirthdayBanner('agendaOc', birthDate, apptDate, clientName, {
+            standing: (agendaOcSelectedClient && agendaOcSelectedClient.deposit_standing) || null
+        });
     }
     /** Mensagem a partir da resposta 422 do POST de cliente rápido (agenda). */
     function agendaStoreClientCreateErrorMessage(data) {
@@ -5817,7 +6133,7 @@ document.addEventListener('DOMContentLoaded', function() {
             paymentWrap.classList.toggle('d-none', !paymentsUiEnabled);
         }
         if (!paymentsUiEnabled) {
-            ['eventDetailPaymentDropup', 'eventDetailOpenCashRegisterBtn', 'eventDetailPagoBadge'].forEach(function(btnId) {
+            ['eventDetailPaymentDropup', 'eventDetailOpenCashRegisterBtn', 'eventDetailPagoBadge', 'eventDetailConcluirBtn'].forEach(function(btnId) {
                 var el = $id(btnId);
                 if (el) el.classList.add('d-none');
             });
@@ -5999,8 +6315,33 @@ document.addEventListener('DOMContentLoaded', function() {
         if (payAllAmount) {
             payAllAmount.textContent = '...';
         }
+        // Paga a 100% só com pré-pagamento (ex.: booking) e ainda não fechada: o botão continua «Pagamento»,
+        // com a opção «Concluir» (passa a «Pago» sem nova fatura). O selo «Pago» só depois de concluída.
+        var showConcluir = paymentsUiEnabled && showPagoBadge && status !== 'completo'
+            && !!eventDetailCurrentData && !!eventDetailCurrentData.id;
         if (pagoBadge) {
-            pagoBadge.classList.toggle('d-none', !paymentsUiEnabled || !showPagoBadge);
+            pagoBadge.classList.toggle('d-none', !paymentsUiEnabled || !showPagoBadge || showConcluir);
+        }
+        var concluirLi = $id('eventDetailPayMenuConcluirLi');
+        var concluirBtn = $id('eventDetailConcluirBtn');
+        if (concluirLi) {
+            concluirLi.classList.toggle('d-none', !showConcluir);
+        }
+        if (showConcluir && payDropup) {
+            payDropup.classList.remove('d-none');
+        }
+        if (concluirBtn) {
+            concluirBtn.disabled = showConcluir && !canMarkPaid;
+            var concluirHint = $id('eventDetailConcluirHint');
+            if (concluirHint) {
+                concluirHint.textContent = (eventDetailCurrentData && eventDetailCurrentData.marcacao_source === 'online')
+                    ? 'Pré-pagamento feito a 100% no Booking'
+                    : 'Pré-pagamento feito a 100%';
+            }
+            var concluirDayHint = $id('eventDetailConcluirDayHint');
+            if (concluirDayHint) {
+                concluirDayHint.classList.toggle('d-none', !(showConcluir && !canMarkPaid));
+            }
         }
         var openCashBtn = $id('eventDetailOpenCashRegisterBtn');
         if (openCashBtn) {
@@ -6742,6 +7083,7 @@ document.addEventListener('DOMContentLoaded', function() {
             allergies: c.allergies || '',
             contraindications: c.contraindications || '',
             service_preferences: c.service_preferences || c.preferences_notes || '',
+            deposit_standing: c.deposit_standing || null,
             client_since: c.client_since || '',
             client_since_date: c.client_since_date || '',
             client_last_update: c.client_last_update || '',
@@ -9525,6 +9867,7 @@ document.addEventListener('DOMContentLoaded', function() {
             allergies: c.allergies || '',
             contraindications: c.contraindications || '',
             service_preferences: c.service_preferences || c.preferences_notes || '',
+            deposit_standing: c.deposit_standing || null,
             client_since: c.client_since || '',
             client_since_date: c.client_since_date || '',
             client_last_update: c.client_last_update || '',
@@ -13928,6 +14271,17 @@ document.addEventListener('DOMContentLoaded', function() {
             if (arg.event.display === 'background') {
                 return { html: '' };
             }
+            if (agendaIsBookingHoldEvent(arg.event)) {
+                var hp = arg.event.extendedProps || {};
+                var holdSvc = String(hp.service_name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                var holdState = hp.in_payment ? 'A pagar' : ('Reserva até às ' + agendaHoldTimeLabel(hp.expires_at));
+                return { html: '<div class="fc-event-content-wrapper agenda-booking-hold__content">' +
+                    '<div class="fc-event-line fc-event-line-1"><i class="ph-duotone ph-globe-hemisphere-west me-1"></i>' +
+                        agendaEscapeHoldText(agendaHoldClientLabel(hp)) + '</div>' +
+                    (holdSvc ? '<div class="fc-event-line fc-event-line-2">' + holdSvc + '</div>' : '') +
+                    '<div class="fc-event-line fc-event-line-3">' + holdState + '</div>' +
+                '</div>' };
+            }
             const extProps = arg.event.extendedProps || {};
             const isTempoPessoal = (extProps.event_type || '') === 'tempo_pessoal';
             const statusIcon = agendaResolveEventStatusIcon(extProps);
@@ -13953,7 +14307,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (isTempoPessoal && statusIcon) {
                 iconHtml = '<i class="' + statusIcon + ' fc-event-status-icon" aria-hidden="true"></i>';
             } else if (isPaidFlowStatus && canProcessPayments) {
-                iconHtml = agendaFcEventPaymentIconsHtml(extProps, invoiceSettled);
+                iconHtml = agendaFcEventPaymentIconsHtml(extProps, !!extProps.settlement_locked);
             } else if (statusIcon) {
                 var iconTitle = paymentIconTitle || 'Alterar estado';
                 iconHtml = '<span class="agenda-event-status-icon-btn" role="button" tabindex="-1" title="' + iconTitle.replace(/"/g, '&quot;') + '"><i class="' + statusIcon + ' fc-event-status-icon" aria-hidden="true"></i></span>';
@@ -13968,9 +14322,17 @@ document.addEventListener('DOMContentLoaded', function() {
             if ((extProps.event_type || '') === 'marcacao' && extProps.marcacao_source === 'online') {
                 clientNameText += ' <span class="agenda-online-at-mark" aria-hidden="true">@</span>';
             }
+            // Pré-pagamento feito (booking ou agenda): € a amarelo num círculo, logo a seguir ao nome (e ao @, se existir).
+            // Fica fora do nome (primeiro badge) para não ser cortado pelas reticências dos nomes compridos.
+            var prepaidHtml = '';
+            var prepaidAmount = (extProps.event_type || '') === 'marcacao' ? (parseFloat(extProps.booking_paid_amount || 0) || 0) : 0;
+            if (prepaidAmount > 0.00001) {
+                var prepaidTitle = 'Pré-pagamento feito: ' + prepaidAmount.toFixed(2).replace('.', ',') + ' €';
+                prepaidHtml = '<span class="agenda-event-birthday-badge agenda-prepaid-badge" title="' + prepaidTitle + '" aria-label="' + prepaidTitle + '"><i class="ph ph-currency-eur" aria-hidden="true"></i></span>';
+            }
             var alertHtml = (extProps.client_has_alerts && !isTempoPessoal) ? agendaClientAlertIconHtml() : '';
             var firstVisitHtml = (extProps.client_first_visit && !isTempoPessoal) ? agendaFirstVisitBadgeHtml() : '';
-            var badgesInner = alertHtml + firstVisitHtml + birthdayHtml;
+            var badgesInner = prepaidHtml + alertHtml + firstVisitHtml + birthdayHtml;
             var badgesWrapHtml = badgesInner ? '<span class="fc-event-client-badges">' + badgesInner + '</span>' : '';
             const line1 = iconHtml + '<span class="fc-event-client-row"><strong class="fc-event-client">' + clientNameText + '</strong>' + badgesWrapHtml + '</span>';
 
@@ -14006,11 +14368,12 @@ document.addEventListener('DOMContentLoaded', function() {
         eventAllow: function(dropInfo, draggedEvent) {
             var ext = (draggedEvent && draggedEvent.extendedProps) ? draggedEvent.extendedProps : {};
             var status = String(ext.status || '').toLowerCase();
-            var invoiceSettled = !!ext.invoice_settled;
+            var settlementLocked = !!ext.settlement_locked;
             var isTimeEditable = !!ext.is_time_editable;
 
-            // Regra de negócio: marcações concluídas ou totalmente liquidadas nunca podem ser movidas/redimensionadas.
-            if (status === 'completo' || invoiceSettled) {
+            // Regra de negócio: marcações concluídas ou com fatura final nunca podem ser movidas/redimensionadas
+            // (paga só com pré-pagamento, ex.: 100% no booking, ainda pode).
+            if (status === 'completo' || settlementLocked) {
                 return false;
             }
 
@@ -14268,6 +14631,13 @@ document.addEventListener('DOMContentLoaded', function() {
         },
         eventDidMount: function(info) {
             if (info.event.display === 'background') return;
+            if (agendaIsBookingHoldEvent(info.event)) {
+                var hpm = info.event.extendedProps || {};
+                info.el.setAttribute('title', 'Reserva online · ' + agendaHoldClientLabel(hpm) + '\n' + (hpm.in_payment
+                    ? 'Está a pagar este horário no booking online. Não é possível marcar por cima.'
+                    : 'Está a reservar este horário no booking online (até às ' + agendaHoldTimeLabel(hpm.expires_at) + ').'));
+                return;
+            }
             info.el.dataset.eventId = info.event.id;
             info.el.style.setProperty('color', '#000', 'important');
             //info.el.style.setProperty('box-shadow', 'none', 'important');
@@ -14315,6 +14685,17 @@ document.addEventListener('DOMContentLoaded', function() {
         eventClick: function(info) {
             hideEventQuickview();
             info.jsEvent.preventDefault();
+            if (agendaIsBookingHoldEvent(info.event)) {
+                var hpc = info.event.extendedProps || {};
+                if (hpc.client_url) {
+                    agendaShowBookingHoldInfo(hpc);
+                    return;
+                }
+                showToast(agendaHoldClientLabel(hpc) + (hpc.in_payment
+                    ? ' está a pagar este horário no booking online. Aguarde uns minutos.'
+                    : ' está a reservar este horário no booking online (até às ' + agendaHoldTimeLabel(hpc.expires_at) + ').'), 'info');
+                return;
+            }
             const id = info.event.id;
             if (eventDetailIsStillHydrating()) {
                 eventDetailCancelPendingEventLoads();
@@ -14341,7 +14722,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         },
         eventDrop: function(info) {
-            if (info.event.extendedProps.invoice_settled) { info.revert(); return; }
+            if (info.event.extendedProps.settlement_locked) { info.revert(); return; }
             if ((info.event.extendedProps.status || '') === 'completo') { info.revert(); return; }
             if ((info.event.extendedProps.event_type || '') === 'tempo_pessoal' && !canCreateMarcacaoInPast) {
                 if (agendaInstantIsPastInStore(info.oldEvent && info.oldEvent.start) || agendaInstantIsPastInStore(info.event.start)) {
@@ -14427,7 +14808,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         },
         eventResize: function(info) {
-            if (info.event.extendedProps.invoice_settled) { info.revert(); return; }
+            if (info.event.extendedProps.settlement_locked) { info.revert(); return; }
             if ((info.event.extendedProps.status || '') === 'completo') { info.revert(); return; }
             if ((info.event.extendedProps.event_type || '') === 'tempo_pessoal' && !canCreateMarcacaoInPast) {
                 if (agendaInstantIsPastInStore(info.event.start)) {
@@ -14600,6 +14981,18 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     calendar.render();
     syncAgendaHolidayBanner();
+    if (C.holdsUrl) {
+        calendar.addEventSource({ id: 'agenda-booking-holds', events: fetchAgendaBookingHolds });
+        if (document.visibilityState === 'visible') agendaHoldsPollStart();
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') {
+                refreshAgendaBookingHolds();
+                agendaHoldsPollStart();
+            } else {
+                agendaHoldsPollStop();
+            }
+        });
+    }
 
     function ensureAgendaMobileToolbarDateNav() {
         var chunk = calendarEl.querySelector('.fc-header-toolbar .fc-toolbar-chunk:first-child');
@@ -15522,7 +15915,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!evEl || !evEl.dataset.eventId) return;
         var ev = calendar.getEventById(evEl.dataset.eventId);
         if (!ev) return;
-        if (ev.extendedProps && ev.extendedProps.invoice_settled) return;
+        if (ev.extendedProps && ev.extendedProps.settlement_locked) return;
         if (isPrestadorStaff) {
             var quickStatus = String((ev.extendedProps && ev.extendedProps.status) || 'agendado').toLowerCase();
             if (prestadorEditableStatuses.indexOf(quickStatus) === -1) return;
@@ -16671,6 +17064,63 @@ document.addEventListener('DOMContentLoaded', function() {
         if (forfeitEl) forfeitEl.classList.add('d-none');
     }
 
+    function cancelMarcacaoSelectedBy() {
+        var loja = $id('cancelMarcacaoByLoja');
+        return loja && loja.checked ? 'loja' : 'cliente';
+    }
+
+    /**
+     * Política no modal de cancelamento, conforme quem cancelou e a correção do prazo:
+     * loja → créditos e sem falta; cliente fora do prazo → a receção pode indicar que avisou a tempo.
+     */
+    function renderCancelMarcacaoPolicy() {
+        var p = window._cancelMarcacaoPreview;
+        if (!p) return;
+        var statusEl = $id('cancelMarcacaoPolicyStatus');
+        var creditEl = $id('cancelMarcacaoPolicyCredit');
+        var forfeitEl = $id('cancelMarcacaoPolicyForfeit');
+        var overrideWrap = $id('cancelMarcacaoNoticeOverrideWrap');
+        var overrideCb = $id('cancelMarcacaoNoticeOverride');
+        var byStore = cancelMarcacaoSelectedBy() === 'loja';
+        var canOverride = !byStore && !p.within_notice_period;
+        if (overrideWrap) overrideWrap.classList.toggle('d-none', !canOverride);
+        var overridden = canOverride && overrideCb && overrideCb.checked;
+        var within = byStore || overridden || p.within_notice_period;
+        if (statusEl) {
+            if (byStore) {
+                statusEl.textContent = 'Cancelado pela loja: não conta como falta da cliente.';
+            } else if (overridden) {
+                statusEl.textContent = 'A cliente avisou dentro do prazo (registo feito depois): não conta como falta.';
+            } else {
+                statusEl.textContent = p.within_notice_period
+                    ? 'Dentro do prazo (até ' + p.deadline_formatted + ').'
+                    : 'Fora do prazo (limite era ' + p.deadline_formatted + '): conta como falta.';
+            }
+            statusEl.classList.remove('d-none');
+        }
+        if (creditEl) {
+            if (within && p.deposit_credit_cents > 0) {
+                creditEl.textContent = 'Crédito previsto na carteira: ' + p.deposit_credit_formatted + ' (não é reembolso bancário).';
+                creditEl.classList.remove('d-none');
+            } else {
+                creditEl.classList.add('d-none');
+            }
+        }
+        if (forfeitEl) {
+            if (!within && p.has_paid_deposit) {
+                forfeitEl.textContent = 'O cliente perde o pré-pagamento.';
+                forfeitEl.classList.remove('d-none');
+            } else {
+                forfeitEl.classList.add('d-none');
+            }
+        }
+    }
+
+    ['cancelMarcacaoByCliente', 'cancelMarcacaoByLoja', 'cancelMarcacaoNoticeOverride'].forEach(function (id) {
+        var el = $id(id);
+        if (el) el.addEventListener('change', renderCancelMarcacaoPolicy);
+    });
+
     function loadCancelMarcacaoPolicyPreview(evId) {
         var loading = $id('cancelMarcacaoPolicyLoading');
         var statusEl = $id('cancelMarcacaoPolicyStatus');
@@ -16698,29 +17148,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 resetCancelMarcacaoPolicyPreview('Não foi possível calcular a política.');
                 return;
             }
-            var p = res.preview;
-            if (statusEl) {
-                statusEl.textContent = p.within_notice_period
-                    ? 'Dentro do prazo (até ' + p.deadline_formatted + ').'
-                    : 'Fora do prazo (limite era ' + p.deadline_formatted + ').';
-                statusEl.classList.remove('d-none');
-            }
-            if (creditEl) {
-                if (p.within_notice_period && p.deposit_credit_cents > 0) {
-                    creditEl.textContent = 'Crédito previsto na carteira: ' + p.deposit_credit_formatted + ' (não é reembolso bancário).';
-                    creditEl.classList.remove('d-none');
-                } else {
-                    creditEl.classList.add('d-none');
-                }
-            }
-            if (forfeitEl) {
-                if (!p.within_notice_period && p.has_paid_deposit) {
-                    forfeitEl.textContent = 'O cliente perde o sinal pago online.';
-                    forfeitEl.classList.remove('d-none');
-                } else {
-                    forfeitEl.classList.add('d-none');
-                }
-            }
+            window._cancelMarcacaoPreview = res.preview;
+            renderCancelMarcacaoPolicy();
         })
         .catch(function() {
             if (loading) loading.classList.add('d-none');
@@ -16772,6 +17201,11 @@ document.addEventListener('DOMContentLoaded', function() {
             cancellation_type: status,
             notify_client: $id('cancelMarcacaoNotifyClient').checked
         };
+        if (status === 'cancelado') {
+            payload.cancelled_by = cancelMarcacaoSelectedBy();
+            payload.notice_override = payload.cancelled_by === 'cliente'
+                && !!($id('cancelMarcacaoNoticeOverride') && $id('cancelMarcacaoNoticeOverride').checked);
+        }
         fetch((C.urlEvents || '') + '/' + evId + '/status', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
@@ -16805,6 +17239,40 @@ document.addEventListener('DOMContentLoaded', function() {
             showToast('Erro de ligação.', 'error');
         });
     });
+
+    (function bindEventDetailConcluir() {
+        var btn = $id('eventDetailConcluirBtn');
+        if (!btn) return;
+        btn.addEventListener('click', function() {
+            var evId = eventDetailCurrentData && eventDetailCurrentData.id;
+            if (!evId || btn.disabled) return;
+            var original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>A concluir...';
+            fetch((C.urlEvents || '') + '/' + encodeURIComponent(evId) + '/status', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({ status: 'completo' })
+            })
+                .then(function(r) { return r.json().catch(function() { return {}; }); })
+                .then(function(res) {
+                    btn.innerHTML = original;
+                    btn.disabled = false;
+                    if (res && res.success) {
+                        bootstrap.Offcanvas.getInstance($id('eventDetailEditModal'))?.hide();
+                        if (typeof calendar !== 'undefined' && calendar) calendar.refetchEvents();
+                        showToast('Marcação concluída.', 'success');
+                    } else {
+                        showToast((res && res.message) || 'Não foi possível concluir a marcação.', 'error');
+                    }
+                })
+                .catch(function() {
+                    btn.innerHTML = original;
+                    btn.disabled = false;
+                    showToast('Erro de ligação.', 'error');
+                });
+        });
+    })();
 
     $id('agendaDragConfirmSubmit').addEventListener('click', function() {
         if (!agendaDragPending) return;

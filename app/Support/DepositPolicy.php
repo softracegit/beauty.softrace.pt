@@ -324,7 +324,7 @@ final class DepositPolicy
      * Quem paga e parâmetros das regras (vêm no mesmo JSON da política; sem valor = todas pagam, como antes).
      *
      * @param  array<string, mixed>  $input
-     * @return array{who_pays: string, rules_deposit_after: int, rules_full_after: int, rules_window_months: int, rules_count_from: string|null}
+     * @return array{who_pays: string, rules_deposit_after: int, rules_full_after: int, rules_window_months: int, rules_count_from: string|null, rules_reset_after_full_paid: bool}
      */
     public static function normalizeWhoPays(array $input): array
     {
@@ -336,6 +336,10 @@ final class DepositPolicy
         // 0 = sem pagamento integral antecipado.
         $fullAfter = max(0, min(20, (int) ($input['rules_full_after'] ?? self::RULES_FULL_AFTER_DEFAULT)));
         $window = max(1, min(36, (int) ($input['rules_window_months'] ?? self::RULES_WINDOW_MONTHS_DEFAULT)));
+        // Por defeito ligado: uma marcação paga na totalidade antecipadamente e concluída «limpa» as faltas anteriores.
+        $resetAfterFullPaid = array_key_exists('rules_reset_after_full_paid', $input) && $input['rules_reset_after_full_paid'] !== null
+            ? filter_var($input['rules_reset_after_full_paid'], FILTER_VALIDATE_BOOLEAN)
+            : true;
         $countFrom = trim((string) ($input['rules_count_from'] ?? ''));
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $countFrom) !== 1
             || ! checkdate((int) substr($countFrom, 5, 2), (int) substr($countFrom, 8, 2), (int) substr($countFrom, 0, 4))) {
@@ -348,6 +352,7 @@ final class DepositPolicy
             'rules_full_after' => $fullAfter,
             'rules_window_months' => $window,
             'rules_count_from' => $countFrom,
+            'rules_reset_after_full_paid' => $resetAfterFullPaid,
         ];
     }
 

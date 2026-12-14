@@ -17,6 +17,7 @@
   $rulesFullAfter = (int) ($policy['rules_full_after'] ?? 2);
   $rulesWindow = (int) ($policy['rules_window_months'] ?? 12);
   $rulesCountFrom = (string) ($policy['rules_count_from'] ?? '');
+  $rulesResetAfterFullPaid = (bool) ($policy['rules_reset_after_full_paid'] ?? true);
   $tiers = is_array($policy['tiers'] ?? null) ? $policy['tiers'] : [];
   if ($tiers === []) {
       $tiers = [['up_to' => null, 'mode' => 'percent', 'value' => 20]];
@@ -90,6 +91,16 @@
         <label class="form-label small mb-1" for="{{ $idPrefix }}deposit_rules_count_from">Contar faltas a partir de</label>
         <input type="date" class="form-control form-control-sm" name="deposit_rules_count_from"
           id="{{ $idPrefix }}deposit_rules_count_from" value="{{ $rulesCountFrom }}">
+      </div>
+      <div class="col-12">
+        <input type="hidden" name="deposit_rules_reset_after_full_paid" value="0">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="deposit_rules_reset_after_full_paid" value="1"
+            id="{{ $idPrefix }}deposit_rules_reset_after_full_paid" @checked($rulesResetAfterFullPaid)>
+          <label class="form-check-label small" for="{{ $idPrefix }}deposit_rules_reset_after_full_paid">
+            Uma marcação paga na totalidade antecipadamente, a que a cliente compareceu (estado «Pago»), anula as faltas anteriores
+          </label>
+        </div>
       </div>
       <p class="small text-muted mb-0">
         Contam faltas e cancelamentos fora do prazo em qualquer loja da organização. Uma falta marcada como «não conta» na ficha da marcação não é contada. Pagamento total a 0 = nunca.

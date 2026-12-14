@@ -38,15 +38,34 @@ class BookingSlotHoldController extends Controller
         $validated = $request->validate([
             'hold_public_id' => ['required', 'string', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/i'],
             'hold_session_token' => ['required', 'string', 'min:16', 'max:80'],
+            'for_payment' => ['sometimes', 'boolean'],
         ]);
 
         $hold = $this->holds->extend(
             (string) $validated['hold_public_id'],
             (string) $validated['hold_session_token'],
-            $request->user()
+            $request->user(),
+            (bool) ($validated['for_payment'] ?? false),
         );
 
         return response()->json($this->holdPayload($hold));
+    }
+
+    /** Cliente iniciou sessão depois de escolher a hora: associa-a à reserva (sem alterar o tempo). */
+    public function claim(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'hold_public_id' => ['required', 'string', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/i'],
+            'hold_session_token' => ['required', 'string', 'min:16', 'max:80'],
+        ]);
+
+        $claimed = $this->holds->claimForClient(
+            (string) $validated['hold_public_id'],
+            (string) $validated['hold_session_token'],
+            $request->user(),
+        );
+
+        return response()->json(['claimed' => $claimed]);
     }
 
     public function release(Request $request): JsonResponse

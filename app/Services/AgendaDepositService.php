@@ -401,7 +401,7 @@ class AgendaDepositService
 
         $fiscal = $this->resolveFiscalOptionsFromCheckoutOptions($client, $options);
 
-        return $this->persistDeposit(
+        $result = $this->persistDeposit(
             $calendarEvent,
             $client,
             $subtotal,
@@ -414,6 +414,9 @@ class AgendaDepositService
             (int) ($options['staff_user_id'] ?? 0) ?: null,
             $this->resolveInvoiceStatusFromCheckoutMode($options['checkout_mode'] ?? 'faturar'),
         );
+        $this->recordStripePayment($calendarEvent, $intent, $result, $subtotal, $options);
+
+        return $result;
     }
 
     /**
@@ -504,7 +507,7 @@ class AgendaDepositService
 
         $fiscal = $this->resolveFiscalOptionsFromCheckoutOptions($client, $options);
 
-        return $this->persistDeposit(
+        $result = $this->persistDeposit(
             $calendarEvent,
             $client,
             $subtotal,
@@ -517,6 +520,9 @@ class AgendaDepositService
             (int) ($options['staff_user_id'] ?? 0) ?: null,
             $this->resolveInvoiceStatusFromCheckoutMode($options['checkout_mode'] ?? 'faturar'),
         );
+        $this->recordStripePayment($calendarEvent, $intent, $result, $subtotal, $options);
+
+        return $result;
     }
 
     private function canCollectDeposit(
@@ -903,6 +909,23 @@ class AgendaDepositService
         return ($checkoutMode ?? 'faturar') === 'rascunho'
             ? Sale::INVOICE_STATUS_RASCUNHO
             : Sale::INVOICE_STATUS_FATURADO;
+    }
+
+    /** Relatório Pagamentos Stripe: o pré-pagamento cobrado na receção (sem nunca impedir o pagamento). */
+    private function recordStripePayment(CalendarEvent $calendarEvent, PaymentIntent $intent, AgendaDepositResult $result, float $subtotal, array $options): void
+    {
+        if ($result->stripePortionCents <= 0) {
+            return;
+        }
+        app(AgendaStripePaymentRecorder::class)->recordReserva(
+            $calendarEvent,
+            $intent,
+            $result->sale,
+            $result->stripePortionCents,
+            $result->walletAppliedCents,
+            $subtotal,
+            (int) ($options['staff_user_id'] ?? 0) ?: null,
+        );
     }
 
     private function salePaymentMethodFromIntent(PaymentIntent $intent): string

@@ -330,6 +330,20 @@
                     </div>
                     <p class="small text-muted mb-0 mt-1">Após concluir, fica um atalho para marcar de novo com o mesmo cliente.</p>
                 </div>
+                <div class="mb-3" id="cancelMarcacaoByWrap">
+                    <label class="form-label d-block">Quem cancelou?</label>
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="cancelMarcacaoBy" id="cancelMarcacaoByCliente" value="cliente" checked>
+                            <label class="form-check-label" for="cancelMarcacaoByCliente">Cliente</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="cancelMarcacaoBy" id="cancelMarcacaoByLoja" value="loja">
+                            <label class="form-check-label" for="cancelMarcacaoByLoja">Loja</label>
+                        </div>
+                    </div>
+                    <p class="small text-muted mb-0 mt-1">Se foi a loja a cancelar, não conta como falta e o valor pago volta em créditos.</p>
+                </div>
                 <div class="border rounded p-3 bg-light" id="cancelMarcacaoPolicyBlock">
                     <h6 class="nova-marcacao-section-title mb-2">Política de cancelamento</h6>
                     <div class="mb-0">
@@ -338,6 +352,10 @@
                     </div>
                     <p class="small text-muted mb-0" id="cancelMarcacaoPolicyLoading">A calcular…</p>
                     <p class="small mb-0 d-none" id="cancelMarcacaoPolicyStatus"></p>
+                    <div class="form-check mt-2 mb-0 d-none" id="cancelMarcacaoNoticeOverrideWrap">
+                        <input class="form-check-input" type="checkbox" id="cancelMarcacaoNoticeOverride">
+                        <label class="form-check-label small" for="cancelMarcacaoNoticeOverride">A cliente avisou dentro do prazo (o cancelamento só está a ser registado agora)</label>
+                    </div>
                     <p class="small text-muted mb-0 mt-2 d-none" id="cancelMarcacaoPolicyCredit"></p>
                     <p class="small text-danger mb-0 mt-2 d-none" id="cancelMarcacaoPolicyForfeit"></p>
                 </div>
@@ -465,6 +483,16 @@
                                         Pagamento
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end event-detail-payment-menu" aria-labelledby="eventDetailPaymentDropupToggle" id="eventDetailPaymentDropupMenu">
+                                        <li class="d-none" id="eventDetailPayMenuConcluirLi">
+                                            <button type="button" class="dropdown-item d-flex justify-content-between align-items-center gap-3 event-detail-pay-menu-item--primary" id="eventDetailConcluirBtn">
+                                                <span class="d-flex flex-column align-items-start text-start min-w-0">
+                                                    <span>Concluir</span>
+                                                    <span class="small text-muted" id="eventDetailConcluirHint">Pré-pagamento feito a 100%</span>
+                                                    <span class="small text-muted event-detail-pay-day-hint d-none" id="eventDetailConcluirDayHint">Só disponível no dia da marcação</span>
+                                                </span>
+                                                <i class="ph ph-check-circle" aria-hidden="true"></i>
+                                            </button>
+                                        </li>
                                         <li class="d-none" id="eventDetailPayMenuReservaLi">
                                             <button type="button" class="dropdown-item d-flex justify-content-between align-items-center gap-3" id="eventDetailReservaBtn" data-payment-flow-label="Pré-pagamento">
                                                 <span>Pré-pagamento</span>
@@ -596,6 +624,7 @@ window.AGENDA_CONFIG = {
     csrf: @json(csrf_token()),
     eventsUrl: @json(route('agenda.events')),
     versionUrl: @json(route('agenda.version')),
+    holdsUrl: @json(route('agenda.holds')),
     resourcesUrl: @json(route('agenda.resources')),
     clientesBaseUrl: @json(url('clientes')),
     currentUserIsAdmin: @json(auth()->user()->role === \App\Models\User::ROLE_ADMIN),

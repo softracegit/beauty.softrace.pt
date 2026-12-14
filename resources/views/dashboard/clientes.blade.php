@@ -89,6 +89,13 @@
 
 @include('dashboard.partials.retencao-card', ['retencao' => $retencao, 'canExport' => true])
 
+{{-- Créditos dos clientes (quem tem e quem já teve; reembolso em € só para o admin) --}}
+@include('dashboard.partials.creditos-card')
+
+{{-- Faltas e pré-pagamento (situação de hoje + quem já passou por isso; histórico por cliente no modal) --}}
+@include('dashboard.partials.faltas-card')
+@include('clientes.partials.faltas-historico-modal')
+
 {{-- Evolução + novos vs recorrentes --}}
 <div class="dash-grid dash-grid-charts mb-4">
     <div class="card dash-chart-main">

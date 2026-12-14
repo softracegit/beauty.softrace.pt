@@ -6,6 +6,7 @@ use App\Exceptions\AppointmentCancellationException;
 use App\Models\Agent;
 use App\Models\Booking;
 use App\Models\BookingSavedCard;
+use App\Models\BookingSlotHold;
 use App\Models\CalendarEvent;
 use App\Models\CalendarEventService;
 use App\Models\Client;
@@ -16,6 +17,7 @@ use App\Models\ExtraCategory;
 use App\Models\PersonalTimeType;
 use App\Models\Sale;
 use App\Models\Service;
+use App\Models\ServiceOption;
 use App\Models\User;
 use App\Notifications\AppointmentNotification;
 use App\Notifications\ClientAppointmentCancelledNotification;
@@ -26,6 +28,7 @@ use App\Rules\UniqueClientPhone;
 use App\Services\AgendaDepositService;
 use App\Services\AgendaSameDayPayableService;
 use App\Services\AppointmentCancellationService;
+use App\Services\BookingSlotHoldService;
 use App\Services\CancellationPolicyService;
 use App\Services\CashRegisterService;
 use App\Services\ClientWalletService;
@@ -272,6 +275,111 @@ class CalendarController extends Controller
         return response()->json(['version' => $version]);
     }
 
+    /**
+     * Reservas online em curso (booking) na vista, por técnica, para a receção não marcar por cima.
+     * Mesmo âmbito do events(): técnicas ativas e visíveis da loja; a prestadora só vê as suas.
+     */
+    public function holds(Request $request): JsonResponse
+    {
+        $start = $request->get('start');
+        $end = $request->get('end');
+
+        $userIds = Agent::forStore(current_store_id())->where('status', Agent::STATUS_ACTIVE)
+            ->where('visible_in_agenda', true)
+            ->whereHas('user', fn ($q) => $q->where('role', '!=', User::ROLE_ADMIN))
+            ->pluck('user_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+        if (! auth()->user()->canViewAllAgenda()) {
+            $userIds = array_values(array_intersect($userIds, [(int) auth()->id()]));
+        }
+        if ($userIds === []) {
+            return response()->json([]);
+        }
+
+        $query = BookingSlotHold::query()
+            ->active()
+            ->whereIn('selected_user_id', $userIds)
+            ->orderBy('slot_start_at');
+        if ($start) {
+            $query->where('slot_end_at', '>', Carbon::parse($start)->utc());
+        }
+        if ($end) {
+            $query->where('slot_start_at', '<', Carbon::parse($end)->utc());
+        }
+        $holds = $query->with('bookingUser.client')->limit(200)->get();
+        // Ligação para a ficha da cliente: só receção e admin.
+        $canOpenClient = auth()->user()->isAdmin() || auth()->user()->isRececao();
+
+        $serviceIds = $holds->flatMap(function (BookingSlotHold $h) {
+            $rows = is_array($h->meta['services'] ?? null) ? $h->meta['services'] : [];
+
+            return collect($rows)->map(fn ($r) => is_array($r) ? (int) ($r['id'] ?? 0) : 0);
+        })->filter()->unique()->values()->all();
+        $services = $serviceIds === []
+            ? collect()
+            : Service::withTrashed()->with('category')->whereIn('id', $serviceIds)->get()->keyBy('id');
+        // Variante escolhida no booking (ex.: «Manicure - Gel»), no mesmo formato das marcações.
+        $optionIds = $holds->flatMap(function (BookingSlotHold $h) {
+            $rows = is_array($h->meta['services'] ?? null) ? $h->meta['services'] : [];
+
+            return collect($rows)->map(fn ($r) => is_array($r) ? (int) ($r['service_option_id'] ?? 0) : 0);
+        })->filter()->unique()->values()->all();
+        $optionNames = $optionIds === []
+            ? []
+            : ServiceOption::query()->whereIn('id', $optionIds)->pluck('name', 'id')->all();
+
+        $out = $holds->map(function (BookingSlotHold $h) use ($services, $optionNames, $canOpenClient) {
+            $rows = is_array($h->meta['services'] ?? null) ? $h->meta['services'] : [];
+            $names = collect($rows)
+                ->map(function ($r) use ($services, $optionNames) {
+                    $service = is_array($r) ? $services->get((int) ($r['id'] ?? 0)) : null;
+                    if (! $service) {
+                        return null;
+                    }
+
+                    return CalendarEventService::formatLineLabel(
+                        $service->name,
+                        $optionNames[(int) ($r['service_option_id'] ?? 0)] ?? null,
+                        $service->category?->name,
+                    );
+                })
+                ->filter()
+                ->values()
+                ->all();
+            $client = $h->bookingUser?->client;
+
+            return [
+                'id' => 'hold-'.$h->public_id,
+                'start' => $h->slot_start_at->toIso8601String(),
+                'end' => $h->slot_end_at->toIso8601String(),
+                'resourceId' => (string) $h->selected_user_id,
+                'editable' => false,
+                'startEditable' => false,
+                'durationEditable' => false,
+                'resourceEditable' => false,
+                'classNames' => array_values(array_filter([
+                    'agenda-booking-hold',
+                    $h->isInPayment() ? 'agenda-booking-hold--paying' : null,
+                ])),
+                'extendedProps' => [
+                    'is_booking_hold' => true,
+                    'in_payment' => $h->isInPayment(),
+                    'expires_at' => $h->expires_at->toIso8601String(),
+                    'user_id' => (int) $h->selected_user_id,
+                    'service_name' => implode(', ', $names),
+                    // Sem sessão iniciada no booking a cliente ainda não é conhecida: «Cliente convidado(a)».
+                    'client_name' => $client ? trim((string) $client->name) : null,
+                    'client_url' => $client && $canOpenClient ? route('clientes.show', $client) : null,
+                ],
+            ];
+        })->values();
+
+        return response()->json($out);
+    }
+
     public function events(Request $request)
     {
         $start = $request->get('start');
@@ -395,7 +503,12 @@ class CalendarController extends Controller
             $servicesSubtotal = ApplicableFees::servicesExtrasSubtotalFromEventItems($serviceItems);
             $invoiceSettled = ($event->event_type ?? '') === CalendarEvent::TYPE_MARCACAO
                 && $moneyBatch->amountDue((int) $event->id, $servicesSubtotal) <= 0.00001;
-            $pendingFinalInvoice = $isCompleted && $servicesSubtotal > 0.00001 && ! $hasActiveCaixaSale && $amountDue <= 0.00001;
+            // Paga só com pré-pagamento (sem fatura final da caixa) continua editável até ficar «Pago».
+            $settlementLocked = $invoiceSettled && ($isCompleted || $hasActiveCaixaSale);
+            // Pré-pagamento faturado e nada em falta (ex.: 100% no booking): não há fatura final por emitir.
+            $hasReservaInvoice = $activeSales->contains(fn (Sale $s): bool => $s->scope === Sale::SCOPE_BOOKING_RESERVA);
+            $pendingFinalInvoice = $isCompleted && $servicesSubtotal > 0.00001 && ! $hasActiveCaixaSale && $amountDue <= 0.00001
+                && ! $hasReservaInvoice;
             $catalogFees = $includeCatalogFees
                 ? $moneyBatch->catalogFeesForServiceItems($serviceItems)
                 : [];
@@ -422,10 +535,10 @@ class CalendarController extends Controller
                 'end' => $event->end_at->toIso8601String(),
                 'className' => $className,
                 'backgroundColor' => $agentColor ?: ($isTempoPessoal ? '#dee2e6' : null),
-                'editable' => ! $invoiceSettled && ! $statusLocked && ! $isCompleted,
-                'startEditable' => ! $invoiceSettled && ! $statusLocked && ! $isCompleted,
-                'durationEditable' => ! $invoiceSettled && ! $statusLocked && ! $isCompleted,
-                'resourceEditable' => ! $invoiceSettled && ! $statusLocked && ! $isCompleted,
+                'editable' => ! $settlementLocked && ! $statusLocked && ! $isCompleted,
+                'startEditable' => ! $settlementLocked && ! $statusLocked && ! $isCompleted,
+                'durationEditable' => ! $settlementLocked && ! $statusLocked && ! $isCompleted,
+                'resourceEditable' => ! $settlementLocked && ! $statusLocked && ! $isCompleted,
                 'extendedProps' => [
                     'client_name' => $event->client?->name,
                     'client_avatar_url' => $event->client?->avatar ? asset('storage/'.$event->client->avatar) : null,
@@ -478,6 +591,7 @@ class CalendarController extends Controller
                     ] : null,
                     'has_invoice' => $hasInvoice,
                     'invoice_settled' => $invoiceSettled,
+                    'settlement_locked' => $settlementLocked,
                     'total_amount' => round($subtotal, 2),
                     'apply_catalog_fees' => $includeCatalogFees,
                     'catalog_fees' => $catalogFees,
@@ -972,6 +1086,7 @@ class CalendarController extends Controller
             'formatted_phone' => $client->formatted_phone,
             'avatar_url' => $client->avatar ? asset('storage/'.$client->avatar) : null,
             'tags' => $this->clientTagsPayload($client),
+            'deposit_standing' => app(\App\Services\DepositRequirementService::class)->standingForClient($client, (int) current_store_id()),
         ];
     }
 
@@ -1091,6 +1206,9 @@ class CalendarController extends Controller
                 'client_tags' => $this->clientTagsPayload($calendarEvent->client),
                 ...$this->clientBirthdayMetaForEvent($calendarEvent->client, $calendarEvent->start_at, (int) $calendarEvent->store_id),
                 'client_first_visit' => $this->clientFirstVisitForEvent($calendarEvent),
+                'client_deposit_standing' => $calendarEvent->client
+                    ? app(\App\Services\DepositRequirementService::class)->standingForClient($calendarEvent->client, (int) current_store_id())
+                    : null,
                 'event_services' => $calendarEvent->eventServices->map(function ($s) {
                     $cat = $s->category;
                     $color = $cat?->color ?? '#6c757d';
@@ -1210,10 +1328,13 @@ class CalendarController extends Controller
                 'invoice_status' => $activeCaixaSaleRecord->invoice_status ?? Sale::INVOICE_STATUS_FATURADO,
                 'amount' => round($activeCaixaSaleRecord->effectiveAmountPaid(), 2),
             ] : null;
+            $payload['settlement_locked'] = $this->isMarcacaoSettlementLocked($calendarEvent);
+            // O pré-pagamento já faturado (marcação online paga a 100%) não deixa «fatura final» em falta.
             $payload['pending_final_invoice'] = ($calendarEvent->status === CalendarEvent::STATUS_COMPLETO)
                 && $servicesSubtotal > 0.00001
                 && $activeCaixaSaleRecord === null
-                && $amountDue <= 0.00001;
+                && $amountDue <= 0.00001
+                && ! $activeSalesForPaid->contains(fn (Sale $s): bool => $s->scope === Sale::SCOPE_BOOKING_RESERVA);
             $payload['can_mark_paid'] = MarcacaoPaymentGate::canMarkPaid($calendarEvent);
             // Fatura final anulada: guarda o valor original (para re-emitir) e, se houver, o link da nota de crédito.
             $cancelledCaixaSaleRecord = Sale::query()
@@ -1238,7 +1359,9 @@ class CalendarController extends Controller
             $payload['event_detail_nif_only_editable'] = ($calendarEvent->status === CalendarEvent::STATUS_COMPLETO)
                 && $this->isMarcacaoFullySettled($calendarEvent)
                 && $activeCaixaSaleRecord === null;
-            $isPartial = $payload['booking_paid_amount'] > 0.00001 && $amountDue > 0.00001;
+            // Só pré-pagamento (sem fatura final): a marcação continua editável, mesmo paga a 100%.
+            $isPartial = ($payload['booking_paid_amount'] > 0.00001 && $amountDue > 0.00001)
+                || ($activeCaixaSaleRecord === null && ! $payload['settlement_locked']);
 
             $sale = Sale::query()
                 ->where(function ($q) use ($calendarEvent, $pivotSaleIds): void {
@@ -1344,8 +1467,11 @@ class CalendarController extends Controller
 
         $calendarEvent->loadMissing(['client', 'eventServices', 'service', 'onlineBooking']);
 
-        $activities = ActivityLogSyntheticMarcacao::injectMissingZappyCreation(
-            ActivityLogQuery::forSubject($calendarEvent),
+        $activities = ActivityLogSyntheticMarcacao::injectLegalAcceptance(
+            ActivityLogSyntheticMarcacao::injectMissingZappyCreation(
+                ActivityLogQuery::forSubject($calendarEvent),
+                $calendarEvent,
+            ),
             $calendarEvent,
         );
 
@@ -1521,6 +1647,16 @@ class CalendarController extends Controller
             }
         }
 
+        $holdGuard = $this->bookingSlotHoldGuard(
+            $request,
+            $validated['user_id'] ? (int) $validated['user_id'] : null,
+            (string) $validated['start_at'],
+            (string) $validated['end_at'],
+        );
+        if ($holdGuard['response'] !== null) {
+            return $holdGuard['response'];
+        }
+
         $clinicalSubmitted = $request->input('clinical_sheet');
         unset($validated['clinical_sheet']);
         $categoryIdsForSheet = $this->clinicalSheetService->categoryIdsForServiceIds(
@@ -1537,6 +1673,7 @@ class CalendarController extends Controller
         }
 
         $event = CalendarEvent::create($validated);
+        app(BookingSlotHoldService::class)->releaseForAgendaOverride($holdGuard['holds']);
 
         if (! empty($servicesPayload)) {
             $servicesById = Service::query()
@@ -1611,7 +1748,7 @@ class CalendarController extends Controller
             return $denied;
         }
 
-        if ($this->isMarcacaoFullySettled($calendarEvent)) {
+        if ($this->isMarcacaoSettlementLocked($calendarEvent)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Marcação faturada; reverta a venda para editar.',
@@ -1757,6 +1894,25 @@ class CalendarController extends Controller
                     ], 422);
                 }
             }
+        }
+
+        $holdGuardHolds = collect();
+        $guardUserId = array_key_exists('user_id', $validated)
+            ? ($validated['user_id'] ? (int) $validated['user_id'] : null)
+            : ($calendarEvent->user_id ? (int) $calendarEvent->user_id : null);
+        $guardTimeChanges = $calendarEvent->isTimeEditable() && (isset($validated['start_at']) || isset($validated['end_at']));
+        $guardUserChanges = $guardUserId !== null && $guardUserId !== (int) ($calendarEvent->user_id ?? 0);
+        if ($guardTimeChanges || $guardUserChanges) {
+            $holdGuard = $this->bookingSlotHoldGuard(
+                $request,
+                $guardUserId,
+                isset($validated['start_at']) ? (string) $validated['start_at'] : ($calendarEvent->start_at?->toIso8601String() ?? ''),
+                isset($validated['end_at']) ? (string) $validated['end_at'] : ($calendarEvent->end_at?->toIso8601String() ?? ''),
+            );
+            if ($holdGuard['response'] !== null) {
+                return $holdGuard['response'];
+            }
+            $holdGuardHolds = $holdGuard['holds'];
         }
 
         $prevStatus = $calendarEvent->status ?? CalendarEvent::STATUS_AGENDADO;
@@ -2077,6 +2233,8 @@ class CalendarController extends Controller
             }
         }
 
+        app(BookingSlotHoldService::class)->releaseForAgendaOverride($holdGuardHolds);
+
         $freshForResponse = $calendarEvent->fresh(['eventServices', 'store']);
         $message = 'Evento atualizado com sucesso.';
         if ($storeTransferred && $destinationStoreName) {
@@ -2148,7 +2306,7 @@ class CalendarController extends Controller
             return $denied;
         }
 
-        if ($this->isMarcacaoFullySettled($calendarEvent)) {
+        if ($this->isMarcacaoSettlementLocked($calendarEvent)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Marcação faturada; reverta a venda para editar.',
@@ -2169,6 +2327,8 @@ class CalendarController extends Controller
             'cancellation_notes' => ['nullable', 'string', 'max:1000'],
             'cancellation_type' => ['nullable', 'string', 'in:faltou,cancelado'],
             'notify_client' => ['sometimes', 'boolean'],
+            'cancelled_by' => ['nullable', 'string', 'in:cliente,loja'],
+            'notice_override' => ['sometimes', 'boolean'],
         ]);
 
         $newStatus = $validated['status'];
@@ -2300,6 +2460,8 @@ class CalendarController extends Controller
                 'cancellation_type' => $validated['cancellation_type'] ?? CalendarEvent::STATUS_CANCELADO,
                 'notify_client' => $notifyClient,
                 'from_public_booking' => false,
+                'cancelled_by' => $validated['cancelled_by'] ?? CalendarEvent::CANCELLED_BY_CLIENT,
+                'notice_override' => (bool) ($validated['notice_override'] ?? false),
                 'created_by_type' => ClientWalletTransaction::CREATED_BY_STAFF,
                 'created_by_user_id' => $request->user()?->id,
             ]);
@@ -2317,7 +2479,7 @@ class CalendarController extends Controller
         if ($result->walletCredited && $result->walletCreditAmountCents > 0) {
             $amount = number_format($result->walletCreditAmountCents / 100, 2, ',', ' ');
             $message .= ' Crédito de '.$amount.' € na carteira do cliente.';
-        } elseif (! $result->policy->isWithinNoticePeriod && $result->policy->hasPaidDeposit) {
+        } elseif (! $event->avisou_dentro_prazo && $result->policy->hasPaidDeposit) {
             $message .= ' Fora do prazo — sinal não convertido em créditos.';
         }
 
@@ -2576,7 +2738,10 @@ class CalendarController extends Controller
         $amountDue = self::marcacaoAmountDueFromTotals($subtotal, $activeSales, (int) $event->id);
         $hasActiveCaixaSale = $activeSales->contains(fn (Sale $s) => $s->scope === Sale::SCOPE_CAIXA_LIQUIDACAO);
         $invoiceSettled = $this->isMarcacaoFullySettled($event);
-        $pendingFinalInvoice = $isCompleted && $servicesSubtotal > 0.00001 && ! $hasActiveCaixaSale && $amountDue <= 0.00001;
+        $settlementLocked = $invoiceSettled && ($isCompleted || $hasActiveCaixaSale);
+        $hasReservaInvoice = $activeSales->contains(fn (Sale $s): bool => $s->scope === Sale::SCOPE_BOOKING_RESERVA);
+        $pendingFinalInvoice = $isCompleted && $servicesSubtotal > 0.00001 && ! $hasActiveCaixaSale && $amountDue <= 0.00001
+            && ! $hasReservaInvoice;
         $paymentMethodLabels = Sale::paymentMethods();
         $paymentLines = $activeSales->map(function (Sale $s) use ($paymentMethodLabels) {
             $scopeLabel = match ($s->scope) {
@@ -2598,10 +2763,10 @@ class CalendarController extends Controller
             'end' => $event->end_at->toIso8601String(),
             'className' => $className,
             'backgroundColor' => $bgColor,
-            'editable' => ! $invoiceSettled && ! $isCompleted,
-            'startEditable' => ! $invoiceSettled && ! $isCompleted,
-            'durationEditable' => ! $invoiceSettled && ! $isCompleted,
-            'resourceEditable' => ! $invoiceSettled && ! $isCompleted,
+            'editable' => ! $settlementLocked && ! $isCompleted,
+            'startEditable' => ! $settlementLocked && ! $isCompleted,
+            'durationEditable' => ! $settlementLocked && ! $isCompleted,
+            'resourceEditable' => ! $settlementLocked && ! $isCompleted,
             'extendedProps' => [
                 'client_id' => $event->client_id,
                 'client_name' => $event->client?->name,
@@ -2664,6 +2829,7 @@ class CalendarController extends Controller
                 'avisou_dentro_prazo' => $event->avisou_dentro_prazo,
                 'has_invoice' => $hasInvoice,
                 'invoice_settled' => $invoiceSettled,
+                'settlement_locked' => $settlementLocked,
                 'total_amount' => round($subtotal, 2),
                 'apply_catalog_fees' => $includeCatalogFees,
                 'catalog_fees' => $catalogFees,
@@ -3211,6 +3377,20 @@ class CalendarController extends Controller
         return max(0.0, round($netSubtotal - $moneyTowardSubtotal, 2));
     }
 
+    /**
+     * Bloqueada para edição e mudança de estado: tudo pago e fechada («Pago») ou com fatura final da caixa.
+     * Paga só com pré-pagamento (ex.: 100% no booking) continua a comportar-se como uma marcação normal.
+     */
+    private function isMarcacaoSettlementLocked(CalendarEvent $calendarEvent): bool
+    {
+        if (! $this->isMarcacaoFullySettled($calendarEvent)) {
+            return false;
+        }
+
+        return ($calendarEvent->status ?? null) === CalendarEvent::STATUS_COMPLETO
+            || ApplicableFees::hasActiveCaixaLiquidacaoSaleForEvent((int) $calendarEvent->id);
+    }
+
     private function isMarcacaoFullySettled(CalendarEvent $calendarEvent): bool
     {
         if (($calendarEvent->event_type ?? '') !== CalendarEvent::TYPE_MARCACAO) {
@@ -3299,6 +3479,71 @@ class CalendarController extends Controller
             'has_booking_reserva_sale' => (bool) ($preview['has_reserva_sale'] ?? false),
             'has_saved_cards' => $hasSavedCards,
         ];
+    }
+
+    /**
+     * Reserva online em curso no horário (booking): se a cliente já está a pagar → bloqueia;
+     * se ainda está a escolher → pede confirmação (confirm_hold_override=1) e, confirmando, a reserva é libertada.
+     *
+     * @return array{response: ?JsonResponse, holds: Collection<int, BookingSlotHold>}
+     */
+    /** Nome da cliente da reserva online, ou «Cliente convidado(a)» se ainda não iniciou sessão no booking. */
+    private function bookingHoldClientLabel(BookingSlotHold $hold, bool $midSentence = false): string
+    {
+        $name = trim((string) ($hold->bookingUser?->client?->name ?? ''));
+
+        return $name !== '' ? $name : ($midSentence ? 'um(a) cliente convidado(a)' : 'Cliente convidado(a)');
+    }
+
+    private function bookingSlotHoldGuard(Request $request, ?int $userId, string $startAt, string $endAt): array
+    {
+        $none = ['response' => null, 'holds' => collect()];
+        if ($userId === null || $userId <= 0 || $startAt === '' || $endAt === '') {
+            return $none;
+        }
+        $start = Carbon::parse($startAt)->utc();
+        $end = Carbon::parse($endAt)->utc();
+        if ($end->lte($start)) {
+            return $none;
+        }
+
+        $holds = app(BookingSlotHoldService::class)->activeHoldsOverlapping($userId, $start, $end);
+        if ($holds->isEmpty()) {
+            return $none;
+        }
+
+        $tz = StoreBusinessTime::timezoneForStore((int) current_store_id());
+        $inPayment = $holds->first(fn (BookingSlotHold $h) => $h->isInPayment());
+        if ($inPayment instanceof BookingSlotHold) {
+            return [
+                'response' => response()->json([
+                    'success' => false,
+                    'code' => 'booking_hold_in_payment',
+                    'message' => $this->bookingHoldClientLabel($inPayment).' está a pagar este horário no booking online (até às '
+                        .$inPayment->expires_at->copy()->timezone($tz)->format('H:i')
+                        .'). Aguarde uns minutos ou escolha outro horário.',
+                ], 409),
+                'holds' => collect(),
+            ];
+        }
+
+        if (! $request->boolean('confirm_hold_override')) {
+            $first = $holds->first();
+
+            return [
+                'response' => response()->json([
+                    'success' => false,
+                    'code' => 'booking_hold_active',
+                    'requires_confirmation' => true,
+                    'message' => 'Este horário está reservado por '.$this->bookingHoldClientLabel($first, true).' no booking online (até às '
+                        .$first->expires_at->copy()->timezone($tz)->format('H:i')
+                        .'). Se marcar na mesma, a cliente é avisada de que o horário ficou ocupado e terá de escolher outro.',
+                ], 409),
+                'holds' => collect(),
+            ];
+        }
+
+        return ['response' => null, 'holds' => $holds];
     }
 
     private function cashRegisterIsOpen(): bool

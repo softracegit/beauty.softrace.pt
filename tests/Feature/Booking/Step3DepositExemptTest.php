@@ -84,6 +84,7 @@ class Step3DepositExemptTest extends TestCase
             ->assertSee('data-booking-payment-required="0"', false)
             ->assertSee(__('booking.partials.pay_at_store_title'))
             ->assertSee(__('booking.deposit_requirement.regular_client'))
+            ->assertSee('id="booking-deposit-help-modal"', false)
             ->assertDontSee('js.stripe.com/v3', false);
     }
 
@@ -93,5 +94,30 @@ class Step3DepositExemptTest extends TestCase
             ->assertOk()
             ->assertSee('data-booking-payment-required="1"', false)
             ->assertDontSee(__('booking.deposit_requirement.regular_client'));
+    }
+
+    public function test_ajuda_do_pre_pagamento_mostra_as_regras_da_loja(): void
+    {
+        $this->step3()
+            ->assertOk()
+            ->assertSee('data-bs-target="#booking-deposit-help-modal"', false)
+            ->assertSee(__('booking.deposit_help.first_visit_body'))
+            ->assertSee(trans_choice('booking.deposit_help.full_body', 2, [
+                'count' => 2,
+                'period' => trans_choice('booking.deposit_help.period', 12, ['months' => 12]),
+            ]))
+            ->assertSee(__('booking.deposit_help.reset_body'));
+    }
+
+    public function test_sem_pre_pagamento_no_booking_nao_ha_ajuda(): void
+    {
+        DepositPolicy::setForStore([
+            'agenda_enabled' => true,
+            'booking_enabled' => true,
+            'tiers' => [['up_to' => null, 'mode' => 'percent', 'value' => 20]],
+            'who_pays' => DepositPolicy::WHO_NONE,
+        ], $this->store->id);
+
+        $this->step3()->assertOk()->assertDontSee('booking-deposit-help-modal', false);
     }
 }

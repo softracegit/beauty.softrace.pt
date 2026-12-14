@@ -4701,3 +4701,89 @@ body:has(#booking-slot-hold-expired-modal.show) .modal-backdrop:last-of-type {
 @media (prefers-reduced-motion: reduce) {
     .booking-accept-terms--shake { animation: none; }
 }
+
+/* Nota «o que paga hoje» à espera do valor (o JS mostra-a quando sabe o que a cliente paga) */
+.booking-summary-pay-note.booking-summary-pay-note--pending {
+    display: none !important;
+}
+
+/* Pagamento recebido, marcação a ser confirmada (cliente voltou ao booking depois de fechar a página) */
+.booking-payment-processing-notice {
+    position: fixed;
+    left: 50%;
+    top: 1rem;
+    transform: translateX(-50%);
+    z-index: 1080;
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    width: min(92vw, 460px);
+    padding: 0.875rem 1rem;
+    border-radius: 0.75rem;
+    background: #fff;
+    color: #212529;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.booking-payment-processing-notice strong {
+    display: block;
+    margin-bottom: 0.15rem;
+}
+
+.booking-payment-processing-notice .spinner-border {
+    flex-shrink: 0;
+    margin-top: 0.15rem;
+}
+
+/* Ajuda do pré-pagamento: ícone junto a «Hoje paga…» e modal com o caso da cliente e as regras */
+.booking-summary-pay-note__title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.booking-summary-pay-note__help {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--booking-muted, #6b7280);
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.booking-summary-pay-note__help:hover,
+.booking-summary-pay-note__help:focus-visible {
+    color: #111827;
+}
+
+.booking-deposit-help__case {
+    margin-bottom: 1rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: 0.6rem;
+    background: #f3f4f6;
+    font-size: 0.875rem;
+}
+
+.booking-deposit-help__case-heading,
+.booking-deposit-help__heading {
+    margin-bottom: 0.35rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #111827;
+}
+
+.booking-deposit-help__rules {
+    margin: 0 0 0.85rem;
+    padding-left: 1.1rem;
+    font-size: 0.875rem;
+    color: #374151;
+}
+
+.booking-deposit-help__rules li + li {
+    margin-top: 0.4rem;
+}

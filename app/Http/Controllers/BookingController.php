@@ -490,6 +490,7 @@ class BookingController extends Controller
                 ->get();
         }
         $onlineBookingPaymentRequired = CrmSetting::onlineBookingPaymentRequired($this->bookingStoreId());
+        $depositHelp = $onlineBookingPaymentRequired ? $this->depositHelpData() : null;
         $depositExemptMessage = null;
         if ($onlineBookingPaymentRequired && $client) {
             // Cliente habitual sem faltas: a dispensa não depende do valor, por isso decide-se já ao abrir a página.
@@ -517,6 +518,7 @@ class BookingController extends Controller
             'walletBalanceCents' => $walletBalanceCents,
             'onlineBookingPaymentRequired' => $onlineBookingPaymentRequired,
             'depositExemptMessage' => $depositExemptMessage,
+            'depositHelp' => $depositHelp,
             'bookingStripeMethods' => PaymentMethodCatalog::bookingStripeTypes($this->bookingStoreId()),
             'bookingPaymentIntentUrl' => route('booking.payment.intent', ['store' => $this->bookingStoreSlug()]),
             'bookingPaymentCompleteUrl' => route('booking.payment.complete', ['store' => $this->bookingStoreSlug()]),
@@ -524,6 +526,27 @@ class BookingController extends Controller
             'bookingConfirmWithoutPaymentUrl' => route('booking.confirm.without_payment', ['store' => $this->bookingStoreSlug()]),
             'bookingCancellationPreviewUrl' => route('booking.cancellation.preview', ['store' => $this->bookingStoreSlug()]),
         ]));
+    }
+
+    /**
+     * Regras do pré-pagamento para o modal de ajuda junto a «Hoje paga…» (null se o booking não pede pré-pagamento).
+     *
+     * @return array{who_pays: string, deposit_after: int, full_after: int, months: int, reset_after_full_paid: bool}|null
+     */
+    private function depositHelpData(): ?array
+    {
+        $policy = DepositPolicy::forStore($this->bookingStoreId());
+        if (! ($policy['booking_enabled'] ?? false) || ($policy['who_pays'] ?? null) === DepositPolicy::WHO_NONE) {
+            return null;
+        }
+
+        return [
+            'who_pays' => (string) $policy['who_pays'],
+            'deposit_after' => (int) $policy['rules_deposit_after'],
+            'full_after' => (int) $policy['rules_full_after'],
+            'months' => (int) $policy['rules_window_months'],
+            'reset_after_full_paid' => (bool) ($policy['rules_reset_after_full_paid'] ?? true),
+        ];
     }
 
     /**

@@ -381,6 +381,11 @@
             Funil Booking
           </a>
         </li>
+        <li>
+          <a class="panel-link {{ request()->routeIs('relatorios.booking-pagamentos') ? 'active' : '' }}" href="{{ route('relatorios.booking-pagamentos') }}">
+            Pagamentos Stripe
+          </a>
+        </li>
         @endif
       </ul>
     </div>

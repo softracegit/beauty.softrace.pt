@@ -385,6 +385,41 @@
         align-self: flex-start;
     }
 }
+/* Badge de faltas: mesmo estilo do painel da cliente na Agenda (public/template/css/agenda.css) */
+.client-deposit-standing.agenda-oc-client-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.65rem;
+}
+.client-deposit-standing .agenda-oc-client-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: help;
+}
+.client-deposit-standing .agenda-oc-client-badge .ph {
+    font-size: 1.05rem;
+    line-height: 1;
+}
+.client-deposit-standing .agenda-oc-client-badge--penalty-full {
+    background: rgba(220, 53, 69, 0.12);
+    color: #b02a37;
+}
+.client-deposit-standing .agenda-oc-client-badge--penalty-deposit {
+    background: rgba(253, 126, 20, 0.14);
+    color: #b35309;
+}
+.client-deposit-standing .agenda-oc-client-badge--penalty-warning {
+    background: rgba(108, 117, 125, 0.12);
+    color: #495057;
+}
 </style>
 @endsection
 
@@ -445,6 +480,22 @@
                 @endif
             </div>
         @endif
+        @if(! empty($depositStanding['level']))
+            {{-- Igual ao badge do painel da cliente na Agenda (detalhe no title) --}}
+            <div class="agenda-oc-client-badges client-deposit-standing">
+                <span class="agenda-oc-client-badge agenda-oc-client-badge--penalty-{{ $depositStanding['level'] }}" title="{{ $depositStanding['detail'] }}">
+                    <i class="ph ph-warning-circle" aria-hidden="true"></i> {{ $depositStanding['label'] }}
+                </span>
+            </div>
+        @endif
+        @unless (auth()->user()?->isPrestador())
+            {{-- Porque paga (ou não) pré-pagamento no booking, com o histórico de faltas --}}
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none client-booking-situation-link"
+                data-faltas-historico-url="{{ route('clientes.faltas-historico', $cliente) }}"
+                data-client-name="{{ $cliente->name }}">
+                <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> Situação no booking
+            </button>
+        @endunless
         <div class="uview-header-tags">
             @include('clientes.partials.tags-inline', [
                 'client' => $cliente,
@@ -837,6 +888,9 @@
 
 @endsection
 @section('js')
+@unless (auth()->user()?->isPrestador())
+    @include('clientes.partials.faltas-historico-modal')
+@endunless
 @include('relatorios.partials.vendas-table-scripts')
 @include('relatorios.partials.marcacao-detalhe-modals-script')
 <script>window.CLIENT_TAGS_CONFIG = { catalogUrl: @json(route('client-tags.index')), maxPerClient: {{ \App\Services\ClientTagService::MAX_TAGS_PER_CLIENT }} };</script>

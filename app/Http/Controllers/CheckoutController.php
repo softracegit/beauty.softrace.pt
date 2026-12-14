@@ -823,6 +823,13 @@ class CheckoutController extends Controller
                 (string) $validated['payment_intent_id'],
                 isset($data['sale_id']) ? (int) $data['sale_id'] : null,
             );
+            // Relatório Pagamentos Stripe (também quando é a tarefa/webhook a concluir).
+            app(\App\Services\AgendaStripePaymentRecorder::class)->recordCaixa(
+                $anchorEvent,
+                $intent,
+                isset($data['sale_id']) ? Sale::query()->find((int) $data['sale_id']) : null,
+                $request->user()?->id,
+            );
         } elseif ($response->getStatusCode() === 422 && is_array($data)) {
             $err = mb_strtolower((string) ($data['error'] ?? ''));
             if (str_contains($err, 'já foi faturada')) {

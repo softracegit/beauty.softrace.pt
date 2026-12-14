@@ -112,10 +112,19 @@ class DepositRequirementRulesTest extends TestCase
         $this->assertSame('regular_client', $r['reason']);
     }
 
-    public function test_marcacao_futura_ativa_tambem_conta_como_habitual(): void
+    public function test_marcacoes_futuras_por_pagar_continuam_a_pedir_pre_pagamento(): void
     {
+        // Já tem marcações feitas, mas nenhuma visita concluída: cada marcação nova paga o pré-pagamento.
         $this->marcacao(CalendarEvent::STATUS_CONFIRMADO, '2026-12-20 10:00:00');
+        $this->marcacao(CalendarEvent::STATUS_AGENDADO, '2026-12-27 10:00:00');
 
+        $this->assertTrue($this->rules->isNewClient($this->client));
+        $r = $this->booking($this->client);
+        $this->assertSame(DepositRequirementService::LEVEL_DEPOSIT, $r['level']);
+        $this->assertSame('new_client', $r['reason']);
+
+        // Depois da primeira visita concluída passa a habitual.
+        $this->marcacao(CalendarEvent::STATUS_COMPLETO, '2026-10-01 10:00:00');
         $this->assertFalse($this->rules->isNewClient($this->client));
         $this->assertSame(DepositRequirementService::LEVEL_NONE, $this->booking($this->client)['level']);
     }

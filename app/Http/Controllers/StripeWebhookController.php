@@ -100,6 +100,7 @@ class StripeWebhookController extends Controller
         }
 
         app(\App\Services\AgendaMbwayPendingService::class)->markCanceled($id);
+        $this->clearBookingHoldPaymentStarted($id);
     }
 
     private function handlePaymentIntentFailed(?object $intent): void
@@ -130,5 +131,35 @@ class StripeWebhookController extends Controller
         }
 
         app(\App\Services\AgendaMbwayPendingService::class)->markCanceled($id);
+        $this->clearBookingHoldPaymentStarted($id);
+    }
+
+    /**
+     * Pagamento do booking falhou/cancelado: a reserva deixa de estar «a pagar», para a receção voltar a poder
+     * marcar por cima (com aviso) e a cliente tentar outra vez. Continua ativa até expirar.
+     */
+    private function clearBookingHoldPaymentStarted(string $paymentIntentId): void
+    {
+        try {
+            $booking = Booking::query()->where('stripe_payment_intent_id', $paymentIntentId)->first();
+            if (! $booking || $booking->calendar_event_id !== null) {
+                return;
+            }
+            $payload = is_array($booking->request_payload) ? $booking->request_payload : [];
+            $holdPublicId = trim((string) ($payload['slot_hold_public_id'] ?? ''));
+            if ($holdPublicId === '') {
+                return;
+            }
+            \App\Models\BookingSlotHold::query()
+                ->where('public_id', $holdPublicId)
+                ->whereNull('released_at')
+                ->whereNotNull('payment_started_at')
+                ->update(['payment_started_at' => null]);
+        } catch (\Throwable $e) {
+            Log::warning('Stripe webhook: falha ao limpar «a pagar» da reserva.', [
+                'payment_intent_id' => $paymentIntentId,
+                'message' => $e->getMessage(),
+            ]);
+        }
     }
 }

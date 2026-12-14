@@ -25,10 +25,20 @@ class Payment extends Model
         'currency',
         'status',
         'failure_message',
+        'stripe_fee',
+        'stripe_net',
+        'stripe_fee_synced_at',
+        'stripe_fee_attempts',
+        'stripe_fee_failed_at',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
+        'stripe_fee' => 'decimal:2',
+        'stripe_net' => 'decimal:2',
+        'stripe_fee_synced_at' => 'datetime',
+        'stripe_fee_attempts' => 'integer',
+        'stripe_fee_failed_at' => 'datetime',
     ];
 
     public function booking(): BelongsTo
