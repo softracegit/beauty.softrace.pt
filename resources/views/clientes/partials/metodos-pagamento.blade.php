@@ -27,7 +27,7 @@
                     && \Carbon\Carbon::create((int) $card->exp_year, (int) $card->exp_month, 1)->endOfMonth()->lt($now);
             @endphp
             <div class="client-pay-method d-flex align-items-start gap-2 {{ ! $loop->last ? 'mb-3' : '' }}">
-                <img src="{{ asset('template/img/payment-icons/'.$iconFile.'.svg') }}" class="client-pay-method__icon" alt="{{ $brandLabel }}" title="{{ $brandLabel }}" width="38" height="24">
+                <img src="{{ asset('template/img/payment-icons/'.$iconFile.'.svg') }}" class="client-pay-method__icon" alt="{{ $brandLabel }}" title="{{ $brandLabel }}" width="34" height="21">
                 <div class="flex-grow-1 min-w-0">
                     <div class="fw-semibold text-nowrap">•••• {{ $card->last4 ?: '????' }}</div>
                     <small class="text-muted">
@@ -52,5 +52,8 @@
     </div>
 </div>
 <style>
-    .client-pay-method__icon { width: 38px; height: 24px; flex-shrink: 0; margin-top: 1px; border-radius: 3px; }
+    .client-pay-method { font-size: .8125rem; line-height: 1.35; }
+    .client-pay-method small { font-size: .75rem; }
+    .client-pay-method .badge { font-size: .6875rem; }
+    .client-pay-method__icon { width: 34px; height: 21px; flex-shrink: 0; margin-top: 1px; border-radius: 3px; }
 </style>
