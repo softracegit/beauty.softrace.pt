@@ -558,6 +558,8 @@ return [
         'toggle_week_view' => 'Switch to week view',
         'cards_saving' => 'Saving...',
         'cards_confirm_remove' => 'Remove this saved card?',
+        'card_default_failed' => 'Could not set the default card.',
+        'card_remove_failed' => 'Could not remove the card.',
         'cards_restart_form' => 'Please open the card form again.',
         'cards_stripe_unavailable' => 'Stripe.js is not available.',
         'cards_network_prepare_error' => 'Network error while preparing the card.',
@@ -664,6 +666,7 @@ return [
         'appointment_not_found' => 'Appointment not found.',
         'appointment_save_after_payment_failed' => 'Could not save the appointment after payment. Contact the store.',
         'payment_use_checkout' => 'Online payment is enabled. Use the normal checkout flow.',
+        'payment_restart' => 'The payment expired. Press Confirm again to retry.',
         'appointment_save_failed' => 'Could not save the appointment. Try again or contact the store.',
         'card_prepare_failed' => 'Could not prepare the card for this account.',
         'card_validation_prepare_failed' => 'Could not prepare card validation.',
@@ -678,6 +681,7 @@ return [
         'card_not_found' => 'Card not found.',
         'card_default_failed' => 'Could not set the primary card.',
         'card_remove_failed' => 'Could not remove the card.',
+        'card_no_longer_saved' => 'This card was no longer saved with the payment provider and has been removed.',
     ],
 
     'messages' => [

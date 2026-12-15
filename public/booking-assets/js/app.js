@@ -1958,11 +1958,18 @@
             body: JSON.stringify({ booking_public_id: bookingPublicId, accept_terms: true }),
         }).then(function (r) {
             if (!r.ok && strict) {
-                throw new Error('terms');
+                // Não é a caixa dos termos: o pagamento preparado já não é válido (ex.: expirou ou foi recusado).
+                return r.json().catch(function () { return {}; }).then(function (data) {
+                    var e = new Error('server');
+                    e.userMessage = (data && data.message) || '';
+                    throw e;
+                });
             }
         }, function (err) {
             if (strict) {
-                throw err;
+                var e = new Error('server');
+                e.userMessage = '';
+                throw e;
             }
         });
     }
@@ -6395,8 +6402,21 @@
                     }
                 });
             },
-            function () {
-                showBookingTermsRequired();
+            function (err) {
+                if (!err || err.message === 'terms' || !isBookingTermsAccepted()) {
+                    showBookingTermsRequired();
+                    setCheckoutNextBtnLoading(false, t('confirm'));
+                    return;
+                }
+                // Prepara um pagamento novo; a cliente só tem de voltar a confirmar.
+                clearCheckoutIntentCacheStorage();
+                detachCheckoutPaymentIntent();
+                if (wantsWalletApplied()) {
+                    ensureCheckoutPaymentIntent();
+                } else {
+                    prepareStripeCheckoutIntent();
+                }
+                setStripeInlineError(err.userMessage || t('restart_payment'));
                 setCheckoutNextBtnLoading(false, t('confirm'));
             }
         );

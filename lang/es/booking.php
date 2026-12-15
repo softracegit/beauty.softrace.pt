@@ -558,6 +558,8 @@ return [
         'toggle_week_view' => 'Cambiar a vista semanal',
         'cards_saving' => 'Guardando...',
         'cards_confirm_remove' => '¿Eliminar esta tarjeta guardada?',
+        'card_default_failed' => 'No se pudo definir la tarjeta principal.',
+        'card_remove_failed' => 'No se pudo eliminar la tarjeta.',
         'cards_restart_form' => 'Vuelve a abrir el formulario de tarjeta.',
         'cards_stripe_unavailable' => 'Stripe.js no está disponible.',
         'cards_network_prepare_error' => 'Error de red al preparar la tarjeta.',
@@ -664,6 +666,7 @@ return [
         'appointment_not_found' => 'Cita no encontrada.',
         'appointment_save_after_payment_failed' => 'No se pudo guardar la cita tras el pago. Contacta con la tienda.',
         'payment_use_checkout' => 'El pago online está activo. Usa el flujo normal de pago.',
+        'payment_restart' => 'El pago ha caducado. Vuelva a pulsar Confirmar para intentarlo de nuevo.',
         'appointment_save_failed' => 'No se pudo guardar la cita. Inténtalo de nuevo o contacta con la tienda.',
         'card_prepare_failed' => 'No se pudo preparar la tarjeta para esta cuenta.',
         'card_validation_prepare_failed' => 'No se pudo preparar la validación de la tarjeta.',
@@ -678,6 +681,7 @@ return [
         'card_not_found' => 'Tarjeta no encontrada.',
         'card_default_failed' => 'No se pudo establecer la tarjeta principal.',
         'card_remove_failed' => 'No se pudo eliminar la tarjeta.',
+        'card_no_longer_saved' => 'Esta tarjeta ya no estaba guardada en el sistema de pagos y se ha eliminado.',
     ],
 
     'messages' => [

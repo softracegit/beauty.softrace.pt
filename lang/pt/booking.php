@@ -558,6 +558,8 @@ return [
         'toggle_week_view' => 'Alternar para vista semanal',
         'cards_saving' => 'A guardar...',
         'cards_confirm_remove' => 'Remover este cartão guardado?',
+        'card_default_failed' => 'Não foi possível definir o cartão principal.',
+        'card_remove_failed' => 'Não foi possível remover o cartão.',
         'cards_restart_form' => 'Inicie novamente o formulário de cartão.',
         'cards_stripe_unavailable' => 'Stripe.js não está disponível.',
         'cards_network_prepare_error' => 'Erro de rede ao preparar o cartão.',
@@ -664,6 +666,7 @@ return [
         'appointment_not_found' => 'Marcação não encontrada.',
         'appointment_save_after_payment_failed' => 'Não foi possível guardar a marcação após o pagamento. Contacte a loja.',
         'payment_use_checkout' => 'O pagamento online está ativo. Use o fluxo normal de checkout.',
+        'payment_restart' => 'O pagamento expirou. Volte a carregar em Confirmar para tentar de novo.',
         'appointment_save_failed' => 'Não foi possível guardar a marcação. Tente novamente ou contacte a loja.',
         'card_prepare_failed' => 'Não foi possível preparar o cartão para esta conta.',
         'card_validation_prepare_failed' => 'Não foi possível preparar a validação do cartão.',
@@ -678,6 +681,7 @@ return [
         'card_not_found' => 'Cartão não encontrado.',
         'card_default_failed' => 'Não foi possível definir o cartão principal.',
         'card_remove_failed' => 'Não foi possível remover o cartão.',
+        'card_no_longer_saved' => 'Este cartão já não estava guardado no sistema de pagamentos e foi removido.',
     ],
 
     'messages' => [

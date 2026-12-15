@@ -4787,3 +4787,12 @@ body:has(#booking-slot-hold-expired-modal.show) .modal-backdrop:last-of-type {
 .booking-deposit-help__rules li + li {
     margin-top: 0.4rem;
 }
+
+/* Conta → Definições → «Adicionar cartão»: no hover alguns temas deixavam o texto branco sobre fundo claro. */
+#booking-card-open-add:hover,
+#booking-card-open-add:focus-visible,
+#booking-card-open-add:active {
+    color: #212529 !important;
+    background-color: rgba(0, 0, 0, 0.05) !important;
+    border-color: currentColor;
+}

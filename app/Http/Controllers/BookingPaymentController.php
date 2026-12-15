@@ -65,12 +65,18 @@ class BookingPaymentController extends Controller
             'accept_terms.accepted' => __('booking.validation.accept_terms'),
         ]);
 
+        // Uma tentativa recusada (ex.: cartão recusado) marca o booking como «falhado» pelo webhook, mas a cliente
+        // pode tentar outra vez com o mesmo pagamento: enquanto não há marcação criada, volta a «pendente».
         $booking = Booking::query()
             ->where('public_id', $request->string('booking_public_id')->toString())
-            ->where('payment_status', Booking::PAYMENT_PENDING)
+            ->whereIn('payment_status', [Booking::PAYMENT_PENDING, Booking::PAYMENT_FAILED])
+            ->whereNull('calendar_event_id')
             ->first();
         if (! $booking) {
-            return response()->json(['message' => __('booking.validation.payment_use_checkout')], 404);
+            return response()->json(['message' => __('booking.validation.payment_restart')], 404);
+        }
+        if ($booking->payment_status === Booking::PAYMENT_FAILED) {
+            $booking->update(['payment_status' => Booking::PAYMENT_PENDING]);
         }
 
         $routeStore = $request->route('store');

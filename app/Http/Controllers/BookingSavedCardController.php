@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BookingSavedCard;
 use App\Models\Client;
 use App\Models\CrmSetting;
+use App\Models\Store;
 use App\Models\User;
 use App\Support\CurrentStore;
 use App\Support\StripeCredentials;
@@ -156,7 +157,7 @@ class BookingSavedCardController extends Controller
         ]);
     }
 
-    public function makeDefault(Request $request, BookingSavedCard $card): JsonResponse
+    public function makeDefault(Request $request, Store $store, BookingSavedCard $card): JsonResponse
     {
         if ($denied = $this->denyUnlessBookingStripeEnabled()) {
             return $denied;
@@ -171,6 +172,16 @@ class BookingSavedCardController extends Controller
             return response()->json(['message' => __('booking.validation.card_not_found')], 404);
         }
 
+        // Cartão registado mas que o Stripe já não tem associado à cliente: retira-o da lista em vez de falhar sempre.
+        if ($this->stripeNoLongerHasCard($client, $card)) {
+            $this->markCardRemovedLocally($client, $card);
+
+            return response()->json([
+                'message' => __('booking.validation.card_no_longer_saved'),
+                'cards' => $this->cardsPayloadForClient($client->fresh()),
+            ], 422);
+        }
+
         try {
             $this->setDefaultCardForClient($client, $card->stripe_payment_method_id);
         } catch (ApiErrorException) {
@@ -183,7 +194,7 @@ class BookingSavedCardController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, BookingSavedCard $card): JsonResponse
+    public function destroy(Request $request, Store $store, BookingSavedCard $card): JsonResponse
     {
         if ($denied = $this->denyUnlessBookingStripeEnabled()) {
             return $denied;
@@ -200,7 +211,21 @@ class BookingSavedCardController extends Controller
         $this->configureStripeSdk();
         try {
             $stripePaymentMethod = PaymentMethod::retrieve((string) $card->stripe_payment_method_id);
-            $stripePaymentMethod->detach();
+            // Se o Stripe já não o tem associado à cliente, basta tirá-lo da lista (não há nada a desassociar).
+            if (BookingSavedCard::isAttachedToCustomer($stripePaymentMethod, (string) $client->stripe_customer_id)) {
+                $stripePaymentMethod->detach();
+            }
+        } catch (\Stripe\Exception\InvalidRequestException $e) {
+            if ($e->getStripeCode() !== 'resource_missing') {
+                Log::warning('Falha ao remover cartão Stripe do customer.', [
+                    'client_id' => $client->id,
+                    'payment_method_id' => $card->stripe_payment_method_id,
+                    'stripe_code' => $e->getStripeCode(),
+                    'message' => $e->getMessage(),
+                ]);
+
+                return response()->json(['message' => __('booking.validation.card_remove_failed')], 422);
+            }
         } catch (ApiErrorException $e) {
             Log::warning('Falha ao remover cartão Stripe do customer.', [
                 'client_id' => $client->id,
@@ -239,6 +264,37 @@ class BookingSavedCardController extends Controller
             'success' => true,
             'cards' => $this->cardsPayloadForClient($client->fresh()),
         ]);
+    }
+
+    /** O Stripe já não tem este cartão associado à cliente (nunca ficou guardado, ou foi apagado no Stripe). */
+    private function stripeNoLongerHasCard(Client $client, BookingSavedCard $card): bool
+    {
+        $this->configureStripeSdk();
+        try {
+            $method = PaymentMethod::retrieve((string) $card->stripe_payment_method_id);
+        } catch (\Stripe\Exception\InvalidRequestException $e) {
+            return $e->getStripeCode() === 'resource_missing';
+        } catch (ApiErrorException) {
+            return false; // Stripe indisponível: não concluir nada.
+        }
+
+        return ! BookingSavedCard::isAttachedToCustomer($method, (string) $client->stripe_customer_id);
+    }
+
+    private function markCardRemovedLocally(Client $client, BookingSavedCard $card): void
+    {
+        DB::transaction(function () use ($client, $card): void {
+            $wasDefault = (bool) $card->is_default;
+            $card->update(['is_default' => false, 'detached_at' => now()]);
+            if ($wasDefault) {
+                BookingSavedCard::query()
+                    ->where('client_id', $client->id)
+                    ->whereNull('detached_at')
+                    ->orderByDesc('updated_at')
+                    ->limit(1)
+                    ->update(['is_default' => true]);
+            }
+        });
     }
 
     private function setDefaultCardForClient(Client $client, string $stripePaymentMethodId): void

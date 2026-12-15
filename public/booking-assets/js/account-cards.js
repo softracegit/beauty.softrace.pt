@@ -245,15 +245,40 @@
         cancelBtn.addEventListener('click', closeAddCard);
         submitBtn.addEventListener('click', confirmAddCard);
 
+        // Mensagem de erro por baixo da lista (definir principal / remover).
+        var listError = document.createElement('p');
+        listError.className = 'small text-danger mt-2 mb-0 d-none';
+        list.insertAdjacentElement('afterend', listError);
+        function setListError(message) {
+            listError.textContent = message || '';
+            listError.classList.toggle('d-none', !message);
+        }
+        function handleCardResponse(res, fallbackMessage) {
+            if (res.data && Array.isArray(res.data.cards)) {
+                renderCards(list, res.data.cards);
+            }
+            if (res.ok && res.data && res.data.success) {
+                setListError('');
+                return;
+            }
+            setListError((res.data && res.data.message) || fallbackMessage);
+        }
+
         list.addEventListener('click', function (event) {
             var defaultBtn = event.target.closest('.js-card-default');
             if (defaultBtn) {
                 var cardId = defaultBtn.getAttribute('data-card-id');
-                postJson(defaultUrlTpl.replace('__CARD__', cardId), {}).then(function (res) {
-                    if (res.ok && res.data && res.data.success) {
-                        renderCards(list, res.data.cards || []);
-                    }
-                });
+                defaultBtn.disabled = true;
+                postJson(defaultUrlTpl.replace('__CARD__', cardId), {})
+                    .then(function (res) {
+                        handleCardResponse(res, jsT('card_default_failed'));
+                    })
+                    .catch(function () {
+                        setListError(jsT('card_default_failed'));
+                    })
+                    .then(function () {
+                        defaultBtn.disabled = false;
+                    });
                 return;
             }
 
@@ -263,11 +288,17 @@
                 if (!window.confirm(jsT('cards_confirm_remove'))) {
                     return;
                 }
-                postJson(destroyUrlTpl.replace('__CARD__', removeId), null, 'DELETE').then(function (res) {
-                    if (res.ok && res.data && res.data.success) {
-                        renderCards(list, res.data.cards || []);
-                    }
-                });
+                removeBtn.disabled = true;
+                postJson(destroyUrlTpl.replace('__CARD__', removeId), null, 'DELETE')
+                    .then(function (res) {
+                        handleCardResponse(res, jsT('card_remove_failed'));
+                    })
+                    .catch(function () {
+                        setListError(jsT('card_remove_failed'));
+                    })
+                    .then(function () {
+                        removeBtn.disabled = false;
+                    });
             }
         });
     }
