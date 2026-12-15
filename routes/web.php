@@ -416,6 +416,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
         Route::post('agenda/events/{calendarEvent}/deposit/mbway/cancel', [AgendaDepositController::class, 'cancelMbway'])->name('agenda.deposit.mbway.cancel');
         Route::post('agenda/events/{calendarEvent}/deposit/card', [AgendaDepositController::class, 'storeCard'])->name('agenda.deposit.card');
         Route::post('agenda/checkout', [CheckoutController::class, 'store'])->name('agenda.checkout.store');
+        Route::post('agenda/checkout/cartao-guardado', [CheckoutController::class, 'chargeSavedCard'])->name('agenda.checkout.saved-card');
         Route::post('agenda/checkout/mbway/intent', [CheckoutController::class, 'createMbwayIntent'])->name('agenda.checkout.mbway.intent');
         Route::post('agenda/checkout/mbway/status', [CheckoutController::class, 'mbwayStatus'])->name('agenda.checkout.mbway.status');
         Route::post('agenda/checkout/mbway/finalize', [CheckoutController::class, 'finalizeMbway'])->name('agenda.checkout.mbway.finalize');

@@ -52,4 +52,18 @@ class BookingSavedCard extends Model
             ->values()
             ->all();
     }
+
+    /**
+     * O cartão só conta como guardado se o Stripe o associou à cliente (ela marcou «guardar para compras futuras»
+     * no pagamento). Sem isso foi usado uma única vez e não pode voltar a ser cobrado.
+     */
+    public static function isAttachedToCustomer(object $paymentMethod, string $customerId): bool
+    {
+        $customer = $paymentMethod->customer ?? null;
+        if (is_object($customer)) {
+            $customer = $customer->id ?? null;
+        }
+
+        return $customerId !== '' && is_string($customer) && $customer === $customerId;
+    }
 }

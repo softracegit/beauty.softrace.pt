@@ -13511,19 +13511,28 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        fetch(C.agendaCheckoutStoreUrl || '', {
+        // Cartão guardado: o servidor cobra no Stripe e só depois regista a venda (se falhar, nada fica registado).
+        var chargeSavedCard = !paymentModalIsInvoiceOnly() && method === 'cartao';
+        var checkoutBody = Object.assign({
+            event_id: eventId,
+            event_ids: selectedEventIds,
+            payment_method: paymentModalIsInvoiceOnly() ? null : method,
+            invoice_only: paymentModalIsInvoiceOnly(),
+            gorjeta: gorjeta,
+            items: items,
+            invoice_delivery: paymentModalGetInvoiceDelivery(),
+            checkout_mode: checkoutMode
+        }, paymentModalFiscalFieldsForRequest(fiscal));
+        if (chargeSavedCard) {
+            checkoutBody.saved_card_id = paymentModalSelectedSavedCardId || null;
+            checkoutBody.charge_token = (window.crypto && crypto.randomUUID)
+                ? crypto.randomUUID()
+                : String(Date.now()) + Math.random().toString(16).slice(2);
+        }
+        fetch(chargeSavedCard ? (C.agendaCheckoutSavedCardUrl || '') : (C.agendaCheckoutStoreUrl || ''), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify(Object.assign({
-                event_id: eventId,
-                event_ids: selectedEventIds,
-                payment_method: paymentModalIsInvoiceOnly() ? null : method,
-                invoice_only: paymentModalIsInvoiceOnly(),
-                gorjeta: gorjeta,
-                items: items,
-                invoice_delivery: paymentModalGetInvoiceDelivery(),
-                checkout_mode: checkoutMode
-            }, paymentModalFiscalFieldsForRequest(fiscal)))
+            body: JSON.stringify(checkoutBody)
         })
         .then(function(r) { return r.json().then(function(res) { return { ok: r.ok, res: res }; }); })
         .then(function(_) {
@@ -13531,7 +13540,7 @@ document.addEventListener('DOMContentLoaded', function() {
             var res = _.res;
             if (!ok) {
                 paymentModalRestoreConfirmButton();
-                showToast(res.error || res.message || 'Erro ao faturar.', 'error');
+                showToast(res.error || res.message || (chargeSavedCard ? 'Erro ao cobrar o cartão guardado.' : 'Erro ao faturar.'), 'error');
                 return;
             }
             agendaAfterCheckoutPaymentSuccess(res, eventId);

@@ -909,6 +909,10 @@ class BookingPaymentController extends Controller
 
         try {
             $method = PaymentMethod::retrieve($paymentMethodId);
+            // Só guardar se a cliente marcou «guardar para compras futuras» (o Stripe associou o cartão a ela).
+            if (! BookingSavedCard::isAttachedToCustomer($method, $customerId)) {
+                return;
+            }
             try {
                 PaymentMethod::update($paymentMethodId, [
                     'allow_redisplay' => 'always',

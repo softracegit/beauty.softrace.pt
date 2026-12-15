@@ -175,6 +175,13 @@ class CheckoutController extends Controller
             'checkout_mode' => ['sometimes', 'string', 'in:faturar,rascunho'],
         ]);
 
+        // «Cartão guardado» só é registado depois de cobrado no Stripe (POST agenda/checkout/cartao-guardado).
+        if (! $request->boolean('invoice_only')
+            && ($validated['payment_method'] ?? null) === Sale::PAYMENT_CARTAO
+            && $request->attributes->get('agenda_saved_card_charged') !== true) {
+            return response()->json(['error' => 'O cartão guardado tem de ser cobrado no Stripe. Volte a abrir o pagamento e tente de novo.'], 422);
+        }
+
         $anchorEvent = CalendarEvent::query()
             ->forStore(current_store_id())
             ->findOrFail((int) $validated['event_id']);
@@ -842,6 +849,188 @@ class CheckoutController extends Controller
                 ]);
             }
         }
+
+        return $response;
+    }
+
+    /**
+     * POST agenda/checkout/cartao-guardado — cobra o cartão guardado da cliente no Stripe e só depois regista a venda.
+     * Se o banco pedir confirmação (3D Secure) ou recusar, não regista nada. Se a venda falhar depois de cobrar,
+     * devolve o pagamento no Stripe.
+     */
+    public function chargeSavedCard(Request $request)
+    {
+        if ($denied = $this->denyPrestadorPaymentsJson()) {
+            return $denied;
+        }
+
+        $storeId = current_store_id();
+        if (! PaymentMethodCatalog::isEnabled(Sale::PAYMENT_CARTAO, PaymentMethodCatalog::CHANNEL_AGENDA, $storeId)) {
+            return response()->json(['error' => 'O cartão guardado não está ativo na caixa. Ative-o em Definições → Pagamentos.'], 422);
+        }
+        if (! StripeCredentials::isReady($storeId)) {
+            return response()->json(['error' => 'Stripe não está pronto. Configure em Definições → Pagamentos.'], 422);
+        }
+
+        $validated = $request->validate([
+            'event_id' => ['required', 'exists:calendar_events,id'],
+            'event_ids' => ['sometimes', 'array', 'min:1'],
+            'event_ids.*' => ['integer', 'exists:calendar_events,id'],
+            'saved_card_id' => ['nullable', 'integer'],
+            'charge_token' => ['required', 'string', 'min:8', 'max:64'],
+            'invoice_fiscal_mode' => ['required', 'string', 'in:with_nif,consumer'],
+            'billing_nif' => ['nullable', 'string', 'max:32'],
+            ...ClientInvoiceBilling::addressValidationRules(),
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.tipo' => ['required', 'in:servico,extra,taxa'],
+            'items.*.descricao' => ['required', 'string', 'max:255'],
+            'items.*.quantidade' => ['required', 'integer', 'min:1'],
+            'items.*.preco_unitario' => ['required', 'numeric', 'min:0'],
+            'items.*.subtotal' => ['nullable', 'numeric', 'min:0'],
+            'items.*.desconto' => ['nullable', 'numeric', 'min:0'],
+            'items.*.calendar_event_service_id' => ['nullable', 'exists:calendar_event_services,id'],
+            'items.*.service_id' => ['nullable', 'exists:services,id'],
+            'items.*.extra_id' => ['nullable', 'exists:extras,id'],
+            'items.*.fee_id' => ['nullable', 'exists:fees,id'],
+            'gorjeta' => ['nullable', 'numeric', 'min:0'],
+            'invoice_delivery' => ['nullable', 'string', 'in:email,print'],
+            'checkout_mode' => ['sometimes', 'string', 'in:faturar,rascunho'],
+        ]);
+
+        $anchorEvent = CalendarEvent::query()
+            ->forStore($storeId)
+            ->with(['client'])
+            ->findOrFail((int) $validated['event_id']);
+        if (($anchorEvent->event_type ?? '') !== CalendarEvent::TYPE_MARCACAO) {
+            return response()->json(['error' => 'Apenas marcações podem ir a checkout.'], 422);
+        }
+        if ($anchorEvent->isMarcacaoStatusLocked()) {
+            return response()->json(['error' => 'Esta marcação não pode ser paga.'], 422);
+        }
+        $events = $this->agendaCheckoutService->resolveEventsForCheckout($anchorEvent, (array) ($validated['event_ids'] ?? []));
+        foreach ($events as $eventToPay) {
+            if (! MarcacaoPaymentGate::canMarkPaid($eventToPay)) {
+                return MarcacaoPaymentGate::jsonDenied();
+            }
+        }
+
+        $client = $anchorEvent->client;
+        $customerId = trim((string) ($client?->stripe_customer_id ?? ''));
+        if (! $client || $customerId === '') {
+            return response()->json(['error' => 'Esta cliente não tem cartão guardado no Stripe.'], 422);
+        }
+        $cards = \App\Models\BookingSavedCard::query()->where('client_id', $client->id)->whereNull('detached_at');
+        $savedCardId = (int) ($validated['saved_card_id'] ?? 0);
+        $card = $savedCardId > 0
+            ? (clone $cards)->whereKey($savedCardId)->first()
+            : ((clone $cards)->where('is_default', true)->orderByDesc('updated_at')->first() ?? (clone $cards)->orderByDesc('updated_at')->first());
+        if (! $card) {
+            return response()->json(['error' => 'Cartão guardado não encontrado.'], 422);
+        }
+
+        // Mesmo valor que o MB WAY da caixa: o que falta pagar (já descontado o pré-pagamento) + gorjeta.
+        $subtotalItens = $this->checkoutSubtotalFromItems($validated['items']);
+        $gorjeta = isset($validated['gorjeta']) ? max(0, (float) $validated['gorjeta']) : 0.0;
+        if (! CrmSetting::posGorjetaEnabled((int) $anchorEvent->store_id)) {
+            $gorjeta = 0.0;
+        }
+        $alreadyPaid = (float) $events->sum(fn (CalendarEvent $event): float => ApplicableFees::marcacaoMoneyTowardSubtotal((int) $event->id));
+        $amountDue = round(max(0.0, $subtotalItens - $alreadyPaid) + $gorjeta, 2);
+        $amountCents = (int) round($amountDue * 100);
+        if ($amountCents <= 0) {
+            return response()->json(['error' => 'Não existe valor em falta para cobrar no cartão.'], 422);
+        }
+        if ($amountCents < 50) {
+            return response()->json(['error' => 'O valor mínimo para pagamento com cartão é 0,50 €.'], 422);
+        }
+
+        $charger = app(\App\Services\AgendaSavedCardCharger::class);
+        try {
+            $intent = $charger->charge(
+                (int) $anchorEvent->store_id,
+                $customerId,
+                (string) $card->stripe_payment_method_id,
+                $amountCents,
+                'Pagamento cartão guardado (caixa) — '.config('app.name'),
+                [
+                    'agenda_event_id' => (string) $anchorEvent->id,
+                    'agenda_anchor_event_id' => (string) $anchorEvent->id,
+                    'agenda_event_ids' => $events->pluck('id')->implode(','),
+                    'agenda_flow' => 'checkout',
+                    'agenda_saved_card' => '1',
+                    'store_id' => (string) (int) $anchorEvent->store_id,
+                ],
+                // O mesmo pedido (duplo clique, ligação lenta) nunca cobra duas vezes.
+                'agenda-saved-card:'.$anchorEvent->id.':'.$validated['charge_token'],
+            );
+        } catch (ApiErrorException $e) {
+            Log::warning('Cartão guardado: cobrança na caixa da agenda falhou.', [
+                'event_id' => $anchorEvent->id,
+                'client_id' => $client->id,
+                'stripe_code' => $e->getStripeCode(),
+                'message' => $e->getMessage(),
+            ]);
+            $code = (string) $e->getStripeCode();
+            if ($code === 'authentication_required' || str_contains(strtolower($e->getMessage()), 'authentication')) {
+                return response()->json(['error' => 'O banco pediu confirmação da cliente (3D Secure). Nada foi cobrado: use MB WAY, TPA ou dinheiro.'], 422);
+            }
+            if ($code === 'card_declined' || $code === 'expired_card' || $code === 'insufficient_funds') {
+                return response()->json(['error' => 'O cartão foi recusado. Nada foi cobrado: use outro método.'], 422);
+            }
+
+            return response()->json(['error' => 'Não foi possível cobrar o cartão guardado. Nada foi cobrado: use outro método.'], 422);
+        }
+
+        $status = (string) ($intent->status ?? '');
+        if ($status !== 'succeeded') {
+            if ($status === 'requires_action') {
+                return response()->json(['error' => 'O banco pediu confirmação da cliente (3D Secure). Nada foi cobrado: use MB WAY, TPA ou dinheiro.'], 422);
+            }
+
+            return response()->json(['error' => 'O pagamento com cartão não foi concluído. Nada foi cobrado: use outro método.'], 422);
+        }
+
+        $payload = $validated;
+        unset($payload['saved_card_id'], $payload['charge_token']);
+        $payload['payment_method'] = Sale::PAYMENT_CARTAO;
+        $forward = Request::create('/agenda/checkout', 'POST', $payload);
+        $forward->setUserResolver(fn () => $request->user());
+        $forward->attributes->set('agenda_saved_card_charged', true);
+
+        $response = null;
+        try {
+            $response = $this->store($forward);
+            $data = $response->getData(true);
+            $ok = $response->getStatusCode() < 300 && is_array($data) && ! empty($data['success']);
+        } catch (\Throwable $e) {
+            report($e);
+            $ok = false;
+        }
+
+        if (! $ok) {
+            // Cobrado, mas a venda não ficou registada: devolver o dinheiro para não ficar pago sem venda.
+            try {
+                $charger->refund((int) $anchorEvent->store_id, (string) $intent->id);
+                $msg = 'A venda não foi registada, por isso o pagamento foi devolvido no Stripe.';
+            } catch (\Throwable $e) {
+                Log::error('Cartão guardado: venda falhou e o reembolso automático também.', [
+                    'event_id' => $anchorEvent->id,
+                    'payment_intent_id' => $intent->id,
+                    'message' => $e->getMessage(),
+                ]);
+                $msg = 'A venda não foi registada e não foi possível devolver o pagamento automaticamente: reembolse-o no Stripe ('.$intent->id.').';
+            }
+            $detail = is_array($data ?? null) ? (string) (($data['error'] ?? '') ?: ($data['message'] ?? '')) : '';
+
+            return response()->json(['error' => trim($detail.' '.$msg)], 422);
+        }
+
+        app(\App\Services\AgendaStripePaymentRecorder::class)->recordCaixa(
+            $anchorEvent,
+            $intent,
+            isset($data['sale_id']) ? Sale::query()->find((int) $data['sale_id']) : null,
+            $request->user()?->id,
+        );
 
         return $response;
     }

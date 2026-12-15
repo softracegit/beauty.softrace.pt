@@ -645,6 +645,7 @@ window.AGENDA_CONFIG = {
     urlEvents: @json(url('agenda/events')),
     urlEventsStore: @json(route('agenda.events.store')),
     agendaCheckoutStoreUrl: @json(route('agenda.checkout.store')),
+    agendaCheckoutSavedCardUrl: @json(route('agenda.checkout.saved-card')),
     agendaCheckoutMbwayIntentUrl: @json(route('agenda.checkout.mbway.intent')),
     agendaCheckoutMbwayStatusUrl: @json(route('agenda.checkout.mbway.status')),
     agendaCheckoutMbwayFinalizeUrl: @json(route('agenda.checkout.mbway.finalize')),
