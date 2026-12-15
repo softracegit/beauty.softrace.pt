@@ -5241,10 +5241,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 var pick = cards.find(function(c) { return paymentModalSelectedSavedCardId && c.id === paymentModalSelectedSavedCardId; })
                     || cards.find(function(c) { return c.is_default; })
                     || cards[0];
-                var brand = String((pick && pick.brand) || 'Cartão').trim() || 'Cartão';
+                // Só os últimos 4 dígitos (sem a marca): «**** 8855».
                 var last4 = String((pick && pick.last4) || '').trim();
-                subtitle.textContent = last4 ? (brand + ' *' + last4) : brand;
-                subtitle.classList.remove('d-none');
+                subtitle.textContent = last4 ? ('**** ' + last4) : '';
+                subtitle.classList.toggle('d-none', !last4);
             } else {
                 subtitle.textContent = '';
                 subtitle.classList.add('d-none');

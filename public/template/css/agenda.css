@@ -5145,18 +5145,24 @@ body > .agenda-cell-highlight-hover .agenda-cell-time-overlay,
 #paymentMethodToggleGroup .tempo-pessoal-type-card-name {
     font-size: 0.8rem;
 }
+/* Metodos Stripe (cartao guardado, MB WAY): logotipo pequenino no canto superior direito do botao */
+#paymentMethodToggleGroup .tempo-pessoal-type-card {
+    position: relative;
+}
 #paymentMethodToggleGroup .payment-method-stripe-badge {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.35rem;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     line-height: 1;
-    height: 0.7rem;
-    margin-top: 0.05rem;
+    margin: 0;
+    pointer-events: none;
 }
 #paymentMethodToggleGroup .payment-method-stripe-logo {
-    width: 1.45rem;
+    width: 1.2rem;
     height: auto;
-    max-height: 0.55rem;
+    max-height: 0.5rem;
     color: #635BFF;
     display: block;
     flex-shrink: 0;

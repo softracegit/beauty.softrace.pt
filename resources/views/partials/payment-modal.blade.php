@@ -169,6 +169,9 @@
                         <i class="ph ph-credit-card tempo-pessoal-type-card-icon" aria-hidden="true"></i>
                         <span class="fw-semibold tempo-pessoal-type-card-name">Cartão guardado</span>
                         <span class="tempo-pessoal-type-card-sub small text-muted d-none" id="paymentMethodCartaoSubtitle"></span>
+                        <span class="tempo-pessoal-type-card-sub payment-method-stripe-badge" aria-label="Stripe">
+                            @include('definicoes.partials.stripe-logo', ['class' => 'payment-method-stripe-logo'])
+                        </span>
                     </button>
                     <button type="button" class="tempo-pessoal-type-card btn border rounded-2 payment-method-card d-none" data-method="mbway" aria-pressed="false" id="paymentMethodMbwayBtn">
                         <i class="ph ph-device-mobile tempo-pessoal-type-card-icon" aria-hidden="true"></i>
