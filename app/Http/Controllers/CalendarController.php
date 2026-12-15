@@ -1448,6 +1448,26 @@ class CalendarController extends Controller
         }
     }
 
+    /** Agenda → botão «Pago» → «Ver pagamento»: detalhes do pagamento da marcação (só leitura). */
+    public function paymentDetails(CalendarEvent $calendarEvent): JsonResponse
+    {
+        $user = auth()->user();
+        if (! $user instanceof User || $user->isPrestador()) {
+            abort(403);
+        }
+        $this->assertCanAccessCalendarEvent($calendarEvent);
+        if (($calendarEvent->event_type ?? '') !== CalendarEvent::TYPE_MARCACAO) {
+            abort(404);
+        }
+
+        $details = app(\App\Services\MarcacaoPaymentDetailsService::class)->forEvent($calendarEvent);
+
+        return response()->json([
+            'success' => true,
+            'html' => view('agenda.partials.payment-details', $details + ['event' => $calendarEvent])->render(),
+        ]);
+    }
+
     public function activityLog(CalendarEvent $calendarEvent): JsonResponse
     {
         $user = auth()->user();

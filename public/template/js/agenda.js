@@ -288,6 +288,53 @@ document.addEventListener('DOMContentLoaded', function() {
         return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     }
 
+    /** Botão «Pago» → «Ver pagamento»: modal com o que foi pago na marcação (só leitura). */
+    function agendaOpenPaymentDetails(eventId) {
+        if (!eventId || !C.agendaEventPaymentDetailsUrl) return;
+        var modalEl = document.getElementById('agendaPaymentDetailsModal');
+        if (!modalEl) {
+            modalEl = document.createElement('div');
+            modalEl.className = 'modal fade';
+            modalEl.id = 'agendaPaymentDetailsModal';
+            modalEl.tabIndex = -1;
+            modalEl.setAttribute('aria-labelledby', 'agendaPaymentDetailsTitle');
+            modalEl.setAttribute('aria-hidden', 'true');
+            modalEl.innerHTML =
+                '<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">' +
+                    '<div class="modal-content">' +
+                        '<div class="modal-header">' +
+                            '<h5 class="modal-title" id="agendaPaymentDetailsTitle">Pagamento da marcação</h5>' +
+                            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>' +
+                        '</div>' +
+                        '<div class="modal-body" id="agendaPaymentDetailsBody"></div>' +
+                    '</div>' +
+                '</div>';
+            document.body.appendChild(modalEl);
+        }
+        var body = document.getElementById('agendaPaymentDetailsBody');
+        body.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>A carregar…</div>';
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        fetch(C.agendaEventPaymentDetailsUrl.replace('__EVENT_ID__', encodeURIComponent(eventId)), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+            .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+            .then(function(res) {
+                if (!res.ok || !res.data || !res.data.html) throw new Error('fail');
+                body.innerHTML = res.data.html;
+            })
+            .catch(function() {
+                body.innerHTML = '<div class="text-danger small">Não foi possível carregar o pagamento. Tente de novo.</div>';
+            });
+    }
+
+    document.addEventListener('click', function(e) {
+        var btn = e.target.closest && e.target.closest('#eventDetailPaymentDetailsBtn');
+        if (!btn) return;
+        e.preventDefault();
+        var idEl = document.getElementById('eventDetailEditId');
+        agendaOpenPaymentDetails(idEl ? idEl.value : '');
+    });
+
     function agendaIsBookingHoldEvent(ev) {
         return !!(ev && ev.extendedProps && ev.extendedProps.is_booking_hold);
     }

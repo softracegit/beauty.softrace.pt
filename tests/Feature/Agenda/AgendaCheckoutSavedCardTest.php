@@ -41,6 +41,8 @@ class AgendaCheckoutSavedCardTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // A marcação só pode ser paga no próprio dia: hora fixa para o teste não depender da hora a que corre.
+        \Illuminate\Support\Carbon::setTestNow(\Illuminate\Support\Carbon::parse('2026-12-10 11:00:00', 'Europe/Lisbon'));
         $org = Organization::query()->create(['name' => 'Org SC', 'slug' => 'org-sc', 'status' => 'active']);
         $this->store = Store::query()->create(['organization_id' => $org->id, 'name' => 'Loja SC', 'slug' => 'loja-sc']);
         StripeCredentials::setEnabled(true, $this->store->id);
@@ -71,6 +73,12 @@ class AgendaCheckoutSavedCardTest extends TestCase
         Agent::query()->create(['user_id' => $this->staff->id, 'store_id' => $this->store->id, 'name' => 'Admin SC', 'status' => Agent::STATUS_ACTIVE]);
         $this->staff->stores()->sync([$this->store->id]);
         $this->openCashRegisterForStore($this->staff, $this->store);
+    }
+
+    protected function tearDown(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow();
+        parent::tearDown();
     }
 
     private function payload(array $extra = []): array

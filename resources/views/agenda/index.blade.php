@@ -533,10 +533,20 @@
                                     <span class="event-detail-pay-btn-label event-detail-pay-btn-label--long">Abrir caixa</span>
                                     <span class="event-detail-pay-btn-label event-detail-pay-btn-label--short">Caixa</span>
                                 </button>
-                                <span class="event-detail-paid-badge d-none" id="eventDetailPagoBadge" role="status" aria-label="Pago">
-                                    <i class="ph ph-check" aria-hidden="true"></i>
-                                    <span>Pago</span>
-                                </span>
+                                <div class="dropup d-none event-detail-paid-dropup" id="eventDetailPagoBadge">
+                                    <button type="button" class="event-detail-paid-badge event-detail-paid-toggle dropdown-toggle" id="eventDetailPagoToggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Pago — opções">
+                                        <i class="ph ph-check" aria-hidden="true"></i>
+                                        <span>Pago</span>
+                                    </button>
+                                    <ul class="dropdown-menu event-detail-payment-menu" aria-labelledby="eventDetailPagoToggle">
+                                        <li>
+                                            <button type="button" class="dropdown-item d-flex justify-content-between align-items-center gap-3" id="eventDetailPaymentDetailsBtn">
+                                                <span>Ver pagamento</span>
+                                                <i class="ph ph-receipt" aria-hidden="true"></i>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
                                 <div class="d-none d-flex flex-wrap gap-1 align-items-center" id="eventDetailFaturasWrap"></div>
                             </div>
                             <div class="d-flex flex-wrap gap-2 align-items-center ms-auto" id="eventDetailFooterRightActions">
@@ -661,6 +671,7 @@ window.AGENDA_CONFIG = {
     agendaDepositCardUrl: @json($agendaEventsBase . '/__EVENT_ID__/deposit/card'),
     agendaClientSavedCardsUrl: @json($agendaClientsBase . '/__CLIENT_ID__/saved-cards'),
     agendaEventActivityLogUrl: @json($agendaEventsBase . '/__EVENT_ID__/activity-log'),
+    agendaEventPaymentDetailsUrl: @json($agendaEventsBase . '/__EVENT_ID__/pagamento'),
     salesRevertUrl: @json(url('sales')),
     salesFinalizeInvoiceUrl: @json(url('sales')),
     urlOpportunities: @json(url('opportunities')),
