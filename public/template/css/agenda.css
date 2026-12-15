@@ -5159,6 +5159,10 @@ body > .agenda-cell-highlight-hover .agenda-cell-time-overlay,
     margin: 0;
     pointer-events: none;
 }
+#paymentMethodToggleGroup #paymentMethodCartaoSubtitle {
+    font-size: 0.68rem;
+    line-height: 1.1;
+}
 #paymentMethodToggleGroup .payment-method-stripe-logo {
     width: 1.2rem;
     height: auto;
