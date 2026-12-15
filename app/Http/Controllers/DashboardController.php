@@ -1429,7 +1429,10 @@ class DashboardController extends Controller
 
         $amountCents = (int) round(((float) $validated['amount']) * 100);
         $balanceCents = $wallet->getBalanceCents($client);
-        $back = redirect()->to(route('dashboard.clientes', $request->only(['periodo', 'desde', 'ate', 'agrupar'])).'#creditos');
+        // Também usado a partir da ficha da cliente (cartão «Créditos»): volta para lá.
+        $back = $request->input('voltar') === 'ficha'
+            ? redirect()->to(route('clientes.show', $client).'#ficha-creditos')
+            : redirect()->to(route('dashboard.clientes', $request->only(['periodo', 'desde', 'ate', 'agrupar'])).'#creditos');
         if ($amountCents > $balanceCents) {
             return $back->withErrors(['creditos' => 'O valor a reembolsar é maior do que os créditos de '.$client->name.' ('.number_format($balanceCents / 100, 2, ',', ' ').' €).']);
         }

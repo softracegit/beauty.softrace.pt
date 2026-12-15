@@ -790,6 +790,9 @@
         @if (isset($savedCards) && $savedCards !== null)
             @include('clientes.partials.metodos-pagamento', ['cards' => $savedCards, 'cliente' => $cliente])
         @endif
+        @if (isset($creditos) && $creditos !== null)
+            @include('clientes.partials.creditos', ['cr' => $creditos, 'cliente' => $cliente])
+        @endif
         {{-- Resumo / KPIs --}}
         <div class="card mb-3">
             <div class="card-header">

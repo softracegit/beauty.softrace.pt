@@ -539,10 +539,19 @@ class ClientController extends Controller
                 ->get()
             : null;
 
+        // Créditos da cliente: receção e admin veem; só o admin reembolsa (como no dashboard de clientes).
+        $canSeeCredits = auth()->user()->isAdmin() || auth()->user()->isRececao();
+        $creditos = $canSeeCredits ? app(\App\Services\Dashboard\ClientesCreditosService::class)->forClient($cliente) : null;
+        $canRefundCredits = auth()->user()->isAdmin() && ! app(\App\Support\CrmPrivacyLock::class)->isActive();
+        $refundMethods = $canRefundCredits ? \App\Models\Sale::paymentMethods(current_store_id()) : [];
+
         return view('clientes.show', compact(
             'cliente',
             'depositStanding',
             'savedCards',
+            'creditos',
+            'canRefundCredits',
+            'refundMethods',
             'activities',
             'marcacoes',
             'marcacoesTotais',

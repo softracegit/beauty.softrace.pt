@@ -98,4 +98,77 @@ class ClientesCreditosService
             ],
         ];
     }
+
+    /** Nome de cada tipo de movimento, como aparece à equipa. */
+    public static function typeLabel(string $type): string
+    {
+        return match ($type) {
+            ClientWalletTransaction::TYPE_CREDIT_CANCELLATION_IN_POLICY => 'Cancelamento dentro do prazo',
+            ClientWalletTransaction::TYPE_DEBIT_BOOKING_CHECKOUT => 'Usado no booking',
+            ClientWalletTransaction::TYPE_DEBIT_POS_CHECKOUT => 'Usado na loja',
+            ClientWalletTransaction::TYPE_CREDIT_MANUAL_TOPUP => 'Carregamento',
+            ClientWalletTransaction::TYPE_CREDIT_CASHBACK => 'Cashback',
+            ClientWalletTransaction::TYPE_CREDIT_ADMIN_ADJUSTMENT => 'Ajuste (acrescentado)',
+            ClientWalletTransaction::TYPE_DEBIT_ADMIN_ADJUSTMENT => 'Ajuste (retirado)',
+            ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED => 'Expirou',
+            ClientWalletTransaction::TYPE_DEBIT_REFUND => 'Reembolsado em €',
+            default => 'Movimento',
+        };
+    }
+
+    /**
+     * Ficha da cliente → cartão «Créditos»: saldo, totais, último movimento e todos os movimentos
+     * (com a marcação que deu origem a cada um, quando existe).
+     *
+     * @return array{saldo_cents: int, recebido_cents: int, usado_cents: int, reembolsado_cents: int, expirado_cents: int, proxima_expiracao: ?\Carbon\Carbon, ultimo: ?object, movimentos: Collection<int, object>}
+     */
+    public function forClient(Client $client): array
+    {
+        $usedTypes = [
+            ClientWalletTransaction::TYPE_DEBIT_BOOKING_CHECKOUT,
+            ClientWalletTransaction::TYPE_DEBIT_POS_CHECKOUT,
+        ];
+        $transactions = ClientWalletTransaction::query()
+            ->where('client_id', $client->id)
+            ->with(['calendarEvent:id,start_at,store_id,status', 'calendarEvent.eventServiceItems.service:id,name'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $movimentos = $transactions->map(function (ClientWalletTransaction $t) {
+            $event = $t->calendarEvent;
+            $label = self::typeLabel((string) $t->type);
+            if ($t->type === ClientWalletTransaction::TYPE_DEBIT_REFUND && filled($t->description)) {
+                $label = (string) $t->description;
+            }
+
+            return (object) [
+                'id' => $t->id,
+                'data' => $t->created_at,
+                'label' => $label,
+                'nota' => is_array($t->metadata) ? ($t->metadata['note'] ?? null) : null,
+                'valor_cents' => (int) $t->amount_cents,
+                'saldo_cents' => (int) $t->balance_after_cents,
+                'event' => $event,
+                'servicos' => $event ? $event->eventServiceItems->map(fn ($i) => $i->service?->name)->filter()->unique()->implode(', ') : '',
+                'agenda_url' => $event ? route('agenda.index').'?event='.$event->id.'&date='.$event->start_at?->format('Y-m-d') : null,
+            ];
+        })->values();
+
+        $sum = fn (callable $filter) => (int) $transactions->filter($filter)->sum('amount_cents');
+        $proxima = $transactions
+            ->filter(fn ($t) => (int) $t->remaining_cents > 0 && $t->expires_at !== null)
+            ->min('expires_at');
+
+        return [
+            'saldo_cents' => max(0, (int) $client->wallet_balance_cents),
+            'recebido_cents' => $sum(fn ($t) => (int) $t->amount_cents > 0),
+            'usado_cents' => -$sum(fn ($t) => (int) $t->amount_cents < 0 && in_array($t->type, $usedTypes, true)),
+            'reembolsado_cents' => -$sum(fn ($t) => $t->type === ClientWalletTransaction::TYPE_DEBIT_REFUND),
+            'expirado_cents' => -$sum(fn ($t) => $t->type === ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED),
+            'proxima_expiracao' => $proxima ? \Carbon\Carbon::parse($proxima) : null,
+            'ultimo' => $movimentos->first(),
+            'movimentos' => $movimentos,
+        ];
+    }
 }

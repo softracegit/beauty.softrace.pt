@@ -164,4 +164,52 @@ class ClientesCreditosTest extends TestCase
             $page->assertSee('Rute Rececao')->assertDontSee('id="crRefundModal"', false);
         }
     }
+
+    public function test_ficha_mostra_creditos_movimentos_e_reembolsa(): void
+    {
+        $client = $this->cliente('Rita Ficha', '912000250');
+        $event = \App\Models\CalendarEvent::query()->create([
+            'store_id' => $this->store->id, 'client_id' => $client->id, 'event_type' => \App\Models\CalendarEvent::TYPE_MARCACAO,
+            'status' => \App\Models\CalendarEvent::STATUS_CANCELADO, 'title' => 'Marcação',
+            'start_at' => now()->addDay()->setTime(10, 0), 'end_at' => now()->addDay()->setTime(11, 0),
+        ]);
+        $this->wallet->credit($client, 3000, ClientWalletTransaction::TYPE_CREDIT_CANCELLATION_IN_POLICY, 'fi-1', ['calendar_event_id' => $event->id]);
+        $this->wallet->debit($client, 1000, ClientWalletTransaction::TYPE_DEBIT_POS_CHECKOUT, 'fi-2');
+
+        $cr = app(ClientesCreditosService::class)->forClient($client->fresh());
+        $this->assertSame(2000, $cr['saldo_cents']);
+        $this->assertSame(3000, $cr['recebido_cents']);
+        $this->assertSame(1000, $cr['usado_cents']);
+        $this->assertSame(0, $cr['reembolsado_cents']);
+        $this->assertSame('Usado na loja', $cr['ultimo']->label);
+        $origem = $cr['movimentos']->firstWhere('label', 'Cancelamento dentro do prazo');
+        $this->assertSame($event->id, $origem->event->id);
+        $this->assertStringContainsString('?event='.$event->id, $origem->agenda_url);
+
+        $this->actingAs($this->admin);
+        $html = view('clientes.partials.creditos', ['errors' => new \Illuminate\Support\ViewErrorBag, 
+            'cr' => $cr, 'cliente' => $client, 'canRefundCredits' => true, 'refundMethods' => Sale::paymentMethods($this->store->id),
+        ])->render();
+        $this->assertStringContainsString('20,00 €', $html);
+        $this->assertStringContainsString('Ver movimentos e marcações (2)', $html);
+        $this->assertStringContainsString('fichaCrRefundModal', $html);
+        $this->assertStringContainsString('name="voltar" value="ficha"', $html);
+        // Receção: vê, mas não reembolsa.
+        $html = view('clientes.partials.creditos', ['errors' => new \Illuminate\Support\ViewErrorBag, 'cr' => $cr, 'cliente' => $client, 'canRefundCredits' => false, 'refundMethods' => []])->render();
+        $this->assertStringNotContainsString('fichaCrRefundModal', $html);
+
+        // Reembolso a partir da ficha volta para a ficha.
+        $this->as($this->admin)->post(route('dashboard.clientes.creditos.reembolso', ['client' => $client]), [
+            'amount' => '5', 'method' => $this->method(), 'token' => 'fi-tok', 'voltar' => 'ficha',
+        ])->assertRedirect(route('clientes.show', $client).'#ficha-creditos');
+        $cr = app(ClientesCreditosService::class)->forClient($client->fresh());
+        $this->assertSame(1500, $cr['saldo_cents']);
+        $this->assertSame(500, $cr['reembolsado_cents']);
+
+        $vazio = $this->cliente('Sem Créditos', '912000251');
+        $html = view('clientes.partials.creditos', ['errors' => new \Illuminate\Support\ViewErrorBag, 
+            'cr' => app(ClientesCreditosService::class)->forClient($vazio), 'cliente' => $vazio, 'canRefundCredits' => true, 'refundMethods' => [],
+        ])->render();
+        $this->assertStringContainsString('Sem créditos.', $html);
+    }
 }
