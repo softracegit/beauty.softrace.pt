@@ -11,6 +11,7 @@ use App\Models\Service;
 use App\Models\ServiceOption;
 use App\Models\Store;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +96,8 @@ class BookingCatalogController extends Controller
             ->orderBy('sort_order')
             ->get();
 
+        $categories = AgentServiceOptions::applyToBookingCatalog($categories, $storeId);
+
         $bookableExtras = AgentServiceExtras::bookableExtraIdsByService($storeId);
 
         $data = $categories->map(fn (Category $category): array => [
@@ -127,6 +130,8 @@ class BookingCatalogController extends Controller
             $technicians->pluck('id')->map(fn ($id) => (int) $id)->all()
         );
 
+        $excludedOptionsByAgent = AgentServiceOptions::excludedByAgent($technicians->pluck('id')->all());
+
         $data = $technicians->map(fn (Agent $agent): array => [
             'id' => (int) $agent->id,
             'name' => (string) $agent->name,
@@ -137,6 +142,8 @@ class BookingCatalogController extends Controller
                 ->map(fn (array $p): array => ['service_id' => $p['serviceId'], 'extra_id' => $p['extraId']])
                 ->values()
                 ->all(),
+            // Variantes que esta técnica não faz (as restantes variantes dos seus serviços estão disponíveis)
+            'excluded_option_ids' => $excludedOptionsByAgent[(int) $agent->id] ?? [],
         ])->values();
 
         return response()->json(['data' => $data]);
@@ -146,7 +153,7 @@ class BookingCatalogController extends Controller
      * GET /api/v1/stores/{store}/availability
      *
      * Query: from=AAAA-MM-DD (hoje por omissão), days=1..14 (7), agent_id=any|<id>,
-     * duration=minutos, service_ids=1,2, extra_pairs=serviço:extra,...
+     * duration=minutos, service_ids=1,2, option_ids=3,4, extra_pairs=serviço:extra,...
      * Cada dia usa exatamente o cálculo do booking web.
      */
     public function availability(Request $request, Store $store): JsonResponse
@@ -157,6 +164,7 @@ class BookingCatalogController extends Controller
             'agent_id' => ['nullable', 'string', 'max:20'],
             'duration' => ['required', 'integer', 'min:5', 'max:1440'],
             'service_ids' => ['nullable', 'string', 'max:500'],
+            'option_ids' => ['nullable', 'string', 'max:500'],
             'extra_pairs' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -175,6 +183,7 @@ class BookingCatalogController extends Controller
                 'agent_id' => $validated['agent_id'] ?? 'any',
                 'duration' => (int) $validated['duration'],
                 'service_ids' => $validated['service_ids'] ?? '',
+                'option_ids' => $validated['option_ids'] ?? '',
                 'extra_pairs' => $validated['extra_pairs'] ?? '',
             ]);
             $slots = $web->availability($dayRequest)->getData(true)['slots'] ?? [];

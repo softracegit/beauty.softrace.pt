@@ -15,6 +15,24 @@ class SyncServiceTecnicosRequest extends FormRequest
         return true;
     }
 
+    /**
+     * A página envia tudo num só campo JSON (`matrix`): com um campo por caixa, o max_input_vars do PHP
+     * cortava o formulário e as associações em falta seriam apagadas sem aviso.
+     */
+    protected function prepareForValidation(): void
+    {
+        $raw = $this->input('matrix');
+        if (! is_string($raw) || $raw === '') {
+            return;
+        }
+
+        $matrix = json_decode($raw, true);
+        $this->merge([
+            'assignments' => is_array($matrix) ? ($matrix['services'] ?? null) : null,
+            'options' => is_array($matrix) ? ($matrix['options'] ?? []) : [],
+        ]);
+    }
+
     protected function resolvedStoreId(): int
     {
         $user = $this->user();
@@ -51,9 +69,12 @@ class SyncServiceTecnicosRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'assignments' => ['nullable', 'array'],
+            'assignments' => ['required', 'array'],
             'assignments.*' => ['array'],
             'assignments.*.*' => ['integer', Rule::in($this->allowedTechnicianAgentIds())],
+            'options' => ['nullable', 'array'],
+            'options.*' => ['array'],
+            'options.*.*' => ['integer', Rule::in($this->allowedTechnicianAgentIds())],
             StoreContextPreference::QUERY_STORE => ['nullable', 'integer'],
         ];
     }
@@ -61,7 +82,9 @@ class SyncServiceTecnicosRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'assignments.required' => 'Não foi possível ler as associações. Atualiza a página e tenta novamente.',
             'assignments.*.*.in' => 'Seleção de técnico inválida.',
+            'options.*.*.in' => 'Seleção de técnico inválida.',
         ];
     }
 }

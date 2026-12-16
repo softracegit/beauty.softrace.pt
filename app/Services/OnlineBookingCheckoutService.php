@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\AppointmentNotification;
 use App\Services\ReceptionBookingNotifier;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use App\Support\ApplicableFees;
 use App\Support\BookingCartPriceToken;
 use App\Support\CurrentStore;
@@ -803,6 +804,18 @@ class OnlineBookingCheckoutService
             $this->agentsEligibleForServices($serviceIds),
             AgentServiceExtras::pairsFromBookingLines($bookingLines),
         );
+        $doVariants = AgentServiceOptions::filterAgents($eligible, AgentServiceOptions::optionIdsFromBookingLines($bookingLines));
+        if ($afterPayment) {
+            // Já pagou: se a variante foi desmarcada entretanto, a técnica reservada mantém-se
+            // e, em último caso, conta quem faz o serviço. A marcação nunca fica por criar.
+            $doVariantIds = $doVariants->pluck('id')->all();
+            $doVariants = $eligible->filter(fn (Agent $a): bool => in_array($a->id, $doVariantIds, true)
+                || (string) $a->id === (string) $agentKey
+                || ($heldUserId !== null && (int) $a->user_id === $heldUserId))->values();
+            $eligible = $doVariants->isNotEmpty() ? $doVariants : $eligible;
+        } else {
+            $eligible = $doVariants;
+        }
         if ($eligible->isEmpty()) {
             throw ValidationException::withMessages([
                 'services' => [__('booking.validation.no_technician_for_services')],

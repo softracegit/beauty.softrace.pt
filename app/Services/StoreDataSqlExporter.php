@@ -95,6 +95,7 @@ class StoreDataSqlExporter
             'agents',
             'agent_service',
             'agent_service_extra',
+            'agent_service_option_exclusions',
             'personal_time_types',
             'crm_settings',
         ];
@@ -102,7 +103,7 @@ class StoreDataSqlExporter
         return match ($this->mode) {
             StoreDataSqlPurger::MODE_FULL => array_merge($storeTeam, $data),
             // MODE_CATALOG: dados + pivots agent_service (sem entidades de catálogo)
-            StoreDataSqlPurger::MODE_CATALOG => array_merge(['agent_service', 'agent_service_extra'], $data),
+            StoreDataSqlPurger::MODE_CATALOG => array_merge(['agent_service', 'agent_service_extra', 'agent_service_option_exclusions'], $data),
             default => $data,
         };
     }
@@ -167,6 +168,14 @@ class StoreDataSqlExporter
 
         $this->idSets['agent_service_extra'] = Schema::hasTable('agent_service_extra')
             ? DB::table('agent_service_extra')
+                ->whereIn('agent_id', $this->idSets['agents'])
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all()
+            : [];
+
+        $this->idSets['agent_service_option_exclusions'] = Schema::hasTable('agent_service_option_exclusions')
+            ? DB::table('agent_service_option_exclusions')
                 ->whereIn('agent_id', $this->idSets['agents'])
                 ->pluck('id')
                 ->map(fn ($id) => (int) $id)

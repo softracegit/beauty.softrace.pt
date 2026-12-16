@@ -16,6 +16,7 @@ use App\Services\MigrateAgentToStoreService;
 use App\Services\VendasReportService;
 use App\Support\ActivityLogUserTimeline;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use App\Support\CurrentStore;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -486,6 +487,7 @@ class AgentController extends Controller
         $serviceIds = array_values(array_unique(array_map('intval', (array) $request->input('service_ids', []))));
         $agente->services()->sync($serviceIds);
         AgentServiceExtras::syncForAgent((int) $agente->id, $previousServiceIds, $serviceIds);
+        AgentServiceOptions::forget([(int) $agente->id], array_diff($previousServiceIds, $serviceIds));
 
         return redirect()->route('equipa.show', $agente)
             ->with('success', 'Membro atualizado com sucesso.');

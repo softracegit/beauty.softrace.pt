@@ -17,6 +17,7 @@ use App\Services\CancellationPolicyService;
 use App\Services\ClientWalletService;
 use App\Services\DepositRequirementService;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use App\Support\CurrentStore;
 use App\Support\DepositPolicy;
 use App\Support\PaymentMethodCatalog;
@@ -176,6 +177,8 @@ class BookingController extends Controller
                 ->values();
         }
 
+        $categories = AgentServiceOptions::applyToBookingCatalog($categories, $storeId, $onlyAgentId);
+
         $bookableExtras = AgentServiceExtras::bookableExtraIdsByService($storeId, $onlyAgentId);
         $categories->each(function (Category $category) use ($bookableExtras): void {
             $category->services->each(function (Service $service) use ($bookableExtras): void {
@@ -258,7 +261,8 @@ class BookingController extends Controller
      * Horários livres (JSON) para o passo data/hora: loja 9h–20h se "qualquer staff";
      * caso contrário, interseção loja ∩ horário semanal do agente, excluindo eventos na agenda.
      *
-     * Query: date=Y-m-d, agent_id=any|<agente id>, duration=minutos (soma dos serviços no carrinho).
+     * Query: date=Y-m-d, agent_id=any|<agente id>, duration=minutos (soma dos serviços no carrinho),
+     * service_ids=1,2, option_ids=3,4 (variantes escolhidas, incluindo adicionais), extra_pairs=serviço:extra,...
      */
     public function availability(Request $request): JsonResponse
     {
@@ -272,6 +276,7 @@ class BookingController extends Controller
             : [];
         $serviceIds = $this->serviceIdsBelongingToBookingStore($serviceIds);
         $extraPairs = AgentServiceExtras::parsePairQuery((string) $request->query('extra_pairs', ''));
+        $optionIds = AgentServiceOptions::parseIdQuery((string) $request->query('option_ids', ''));
         $holdSessionToken = trim((string) $request->query('hold_session_token', ''));
 
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
@@ -323,7 +328,7 @@ class BookingController extends Controller
                 return response()->json(['slots' => []]);
             }
 
-            $eligibleAgents = $this->bookingEligibleAgentsForServices($serviceIds, $this->bookingStoreId(), $extraPairs);
+            $eligibleAgents = $this->bookingEligibleAgentsForServices($serviceIds, $this->bookingStoreId(), $extraPairs, $optionIds);
             if ($eligibleAgents->isEmpty()) {
                 return response()->json(['slots' => []]);
             }
@@ -390,6 +395,10 @@ class BookingController extends Controller
             return response()->json(['slots' => []]);
         }
 
+        if (AgentServiceOptions::filterAgents(collect([$agent]), $optionIds)->isEmpty()) {
+            return response()->json(['slots' => []]);
+        }
+
         $dowKey = $this->carbonToWeekdayKey($day);
         $window = WeeklyScheduleWindow::resolveMinutesWindow($agent->weekly_schedule, $dowKey, $storeSchedule);
         if ($window === null) {
@@ -445,8 +454,10 @@ class BookingController extends Controller
             $technicians->pluck('id')->map(fn ($id) => (int) $id)->all()
         );
 
+        $excludedOptionsByAgent = AgentServiceOptions::excludedByAgent($technicians->pluck('id')->all());
+
         $technicians = $technicians
-            ->map(function (Agent $agent) use ($extraPairsByAgent): array {
+            ->map(function (Agent $agent) use ($extraPairsByAgent, $excludedOptionsByAgent): array {
                 return [
                     'id' => (int) $agent->id,
                     'name' => (string) $agent->name,
@@ -454,6 +465,7 @@ class BookingController extends Controller
                     'avatar' => $agent->avatar ? asset('storage/'.$agent->avatar) : null,
                     'serviceIds' => $agent->services->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
                     'extraPairs' => $extraPairsByAgent[(int) $agent->id] ?? [],
+                    'excludedOptionIds' => $excludedOptionsByAgent[(int) $agent->id] ?? [],
                 ];
             })
             ->values();
@@ -981,9 +993,10 @@ class BookingController extends Controller
     /**
      * @param  list<int>  $serviceIds
      * @param  list<array{service_id: int, extra_id: int}>  $extraPairs
+     * @param  list<int>  $optionIds
      * @return \Illuminate\Support\Collection<int, Agent>
      */
-    private function bookingEligibleAgentsForServices(array $serviceIds, int $storeId, array $extraPairs = [])
+    private function bookingEligibleAgentsForServices(array $serviceIds, int $storeId, array $extraPairs = [], array $optionIds = [])
     {
         $query = Agent::query()
             ->where('store_id', $storeId)
@@ -1010,7 +1023,10 @@ class BookingController extends Controller
             })->values();
         }
 
-        return AgentServiceExtras::filterAgents($agents, $extraPairs);
+        return AgentServiceOptions::filterAgents(
+            AgentServiceExtras::filterAgents($agents, $extraPairs),
+            $optionIds,
+        );
     }
 
     private function bookingStoreId(): int

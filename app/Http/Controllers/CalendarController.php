@@ -38,6 +38,7 @@ use App\Services\ReceptionBookingNotifier;
 use App\Support\ActivityLogQuery;
 use App\Support\ActivityLogSyntheticMarcacao;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use App\Support\ApplicableFees;
 use App\Support\BookingLocale;
 use App\Support\ClientContactMask;
@@ -684,6 +685,18 @@ class CalendarController extends Controller
                 return sprintf('%010d-%010d', $catOrder, $s->sort_order);
             })
             ->values();
+
+        // Só as variantes que esta técnica faz; sem nenhuma variante base, o serviço sai da lista.
+        $excludedOptionIds = AgentServiceOptions::excludedByAgent([(int) $agent->id])[(int) $agent->id] ?? [];
+        $services = $services->filter(function (Service $s) use ($excludedOptionIds): bool {
+            $available = AgentServiceOptions::availableOptions($s->options, $excludedOptionIds);
+            if ($available === null) {
+                return false;
+            }
+            $s->setRelation('options', $available);
+
+            return true;
+        })->values();
 
         $allowedExtras = AgentServiceExtras::allowedPairSet((int) $agent->id);
 
@@ -1662,6 +1675,11 @@ class CalendarController extends Controller
                 $validated['store_id'] = $agentStoreId;
             }
             if (is_array($servicesPayload) && $servicesPayload !== []) {
+                $this->assertMarcacaoOptionsAllowedForAgent(
+                    $servicesPayload,
+                    $validated['user_id'] ? (int) $validated['user_id'] : null,
+                    (int) $validated['store_id'],
+                );
                 $this->assertMarcacaoExtrasAllowedForAgent(
                     $servicesPayload,
                     $validated['user_id'] ? (int) $validated['user_id'] : null,
@@ -1854,6 +1872,7 @@ class CalendarController extends Controller
         }
 
         $servicesPayload = $request->input('services', []);
+        $keepOptionIds = [];
         if (is_array($servicesPayload) && $servicesPayload !== []) {
             // withTrashed: permite manter/editar marcações cujo serviço já foi para o Arquivo.
             $keepOptionIds = $calendarEvent->eventServices()
@@ -1869,6 +1888,17 @@ class CalendarController extends Controller
                 ? ($request->input('user_id') ? (int) $request->input('user_id') : null)
                 : ($calendarEvent->user_id ? (int) $calendarEvent->user_id : null);
             $userChanged = (int) ($calendarEvent->user_id ?? 0) !== (int) ($targetUserId ?? 0);
+            $payloadForOptions = is_array($servicesPayload) && $servicesPayload !== []
+                ? $servicesPayload
+                : ($userChanged ? $this->marcacaoOptionsPayloadFromEvent($calendarEvent) : []);
+            if ($payloadForOptions !== []) {
+                $this->assertMarcacaoOptionsAllowedForAgent(
+                    $payloadForOptions,
+                    $targetUserId,
+                    (int) ($calendarEvent->store_id ?: current_store_id()),
+                    $userChanged ? [] : $keepOptionIds,
+                );
+            }
             $payloadForExtras = is_array($servicesPayload) && $servicesPayload !== []
                 ? $servicesPayload
                 : ($userChanged ? $this->marcacaoExtrasPayloadFromEvent($calendarEvent) : []);
@@ -3026,6 +3056,80 @@ class CalendarController extends Controller
                 ]);
             }
         }
+    }
+
+    /**
+     * Bloqueia variantes que a técnica não faz (desmarcadas em «Serviços por equipa» ou de um serviço que não lhe está atribuído).
+     *
+     * @param  array<int, array<string, mixed>>  $servicesPayload
+     * @param  list<int>  $keepOptionIds  Variantes que a marcação já tem com esta técnica: continuam válidas ao editar.
+     */
+    private function assertMarcacaoOptionsAllowedForAgent(
+        array $servicesPayload,
+        ?int $userId,
+        int $storeId,
+        array $keepOptionIds = [],
+    ): void {
+        $optionIdByLine = [];
+        foreach ($servicesPayload as $idx => $item) {
+            $optionId = is_array($item) ? (int) ($item['service_option_id'] ?? 0) : 0;
+            if ($optionId > 0 && ! in_array($optionId, $keepOptionIds, true)) {
+                $optionIdByLine[$idx] = $optionId;
+            }
+        }
+        if ($optionIdByLine === [] || ! $userId) {
+            return;
+        }
+
+        $agent = Agent::query()->where('user_id', $userId)->where('store_id', $storeId)->first()
+            ?? Agent::query()->where('user_id', $userId)->whereIn('store_id', $this->accessibleAgendaStoreIds())->first();
+        if (! $agent) {
+            throw ValidationException::withMessages([
+                'user_id' => ['Escolhe um técnico que faça as variantes desta marcação.'],
+            ]);
+        }
+
+        $excluded = AgentServiceOptions::excludedByAgent([(int) $agent->id])[(int) $agent->id] ?? [];
+        $agentServiceIds = $agent->services()->withTrashed()->pluck('services.id')->map(fn ($id) => (int) $id)->all();
+        $options = ServiceOption::query()
+            ->with(['service' => fn ($q) => $q->withTrashed()])
+            ->whereIn('id', $optionIdByLine)
+            ->get()
+            ->keyBy('id');
+
+        $errors = [];
+        foreach ($optionIdByLine as $idx => $optionId) {
+            $option = $options->get($optionId);
+            if (! $option) {
+                continue;
+            }
+            if (in_array((int) $option->service_id, $agentServiceIds, true) && ! in_array($optionId, $excluded, true)) {
+                continue;
+            }
+            $errors['services.'.$idx.'.service_option_id'] = [
+                $agent->name.' não faz a variante «'.$option->name.'» em '.($option->service?->name ?? 'serviço').'.',
+            ];
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * @return list<array{service_id: int, service_option_id: int}>
+     */
+    private function marcacaoOptionsPayloadFromEvent(CalendarEvent $event): array
+    {
+        $event->loadMissing('eventServiceItems');
+
+        return $event->eventServiceItems
+            ->filter(fn ($item): bool => (int) $item->service_option_id > 0)
+            ->map(fn ($item): array => [
+                'service_id' => (int) $item->service_id,
+                'service_option_id' => (int) $item->service_option_id,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

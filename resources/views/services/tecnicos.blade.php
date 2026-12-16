@@ -43,6 +43,40 @@
     background-color: var(--accent-color) !important;
     border-color: var(--accent-color) !important;
 }
+.service-tech-checkbox:indeterminate {
+    background-color: var(--accent-color) !important;
+    border-color: var(--accent-color) !important;
+}
+.service-tech-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+.service-tech-toggle .ph {
+    transition: transform 0.15s ease;
+}
+.service-tech-toggle[aria-expanded="true"] .ph {
+    transform: rotate(90deg);
+}
+.service-tech-option-row[hidden] {
+    display: none !important;
+}
+.service-tech-option-name {
+    padding-left: 1.5rem;
+}
+.service-tech-count {
+    display: block;
+    min-height: 1.1rem;
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.1rem;
+}
 </style>
 @endsection
 
@@ -78,6 +112,8 @@
             <form id="services-matrix-form" action="{{ route('services.tecnicos.sync') }}" method="post">
                 @csrf
                 <input type="hidden" name="{{ \App\Support\StoreContextPreference::QUERY_STORE }}" value="{{ $matrixStoreId }}">
+                {{-- Tudo num só campo (preenchido no submit): as caixas não têm name por causa do max_input_vars --}}
+                <input type="hidden" name="matrix" value="">
                 <table class="users-table">
                     <tbody>
                         @foreach($categories as $category)
@@ -128,10 +164,23 @@
                             @foreach($category->services as $service)
                                 @php
                                     $assignedIds = $service->agents->pluck('id')->all();
+                                    $serviceOptions = $service->options;
+                                    $hasOptions = $serviceOptions->isNotEmpty();
+                                    $baseOptionIds = $hasOptions ? \App\Support\AgentServiceOptions::baseOptions($serviceOptions)->pluck('id')->all() : [];
                                 @endphp
                                 <tr>
                                     <td class="service-tech-service-col">
-                                        <span class="d-block fw-semibold">{{ $service->name }}</span>
+                                        @if($hasOptions)
+                                            <button type="button" class="service-tech-toggle" data-service-id="{{ $service->id }}" aria-expanded="false">
+                                                <i class="ph ph-caret-right" aria-hidden="true"></i>
+                                                <span>
+                                                    <span class="d-block fw-semibold">{{ $service->name }}</span>
+                                                    <span class="text-muted small">{{ $serviceOptions->count() }} {{ $serviceOptions->count() === 1 ? 'variante' : 'variantes' }}</span>
+                                                </span>
+                                            </button>
+                                        @else
+                                            <span class="d-block fw-semibold">{{ $service->name }}</span>
+                                        @endif
                                     </td>
                                     @foreach($agents as $agent)
                                         <td class="text-center">
@@ -139,18 +188,49 @@
                                                 <input
                                                     class="form-check-input service-tech-checkbox"
                                                     type="checkbox"
-                                                    name="assignments[{{ $service->id }}][]"
-                                                    value="{{ $agent->id }}"
                                                     id="m{{ $service->id }}a{{ $agent->id }}"
                                                     data-category-id="{{ $category->id }}"
+                                                    data-service-id="{{ $service->id }}"
                                                     data-agent-id="{{ $agent->id }}"
                                                     @checked(in_array($agent->id, $assignedIds, true))
                                                     aria-label="{{ $service->name }} — {{ $agent->name }}"
                                                 >
                                             </div>
+                                            @if($hasOptions)
+                                                <span class="service-tech-count text-muted" data-service-id="{{ $service->id }}" data-agent-id="{{ $agent->id }}"></span>
+                                            @endif
                                         </td>
                                     @endforeach
                                 </tr>
+                                @foreach($serviceOptions as $option)
+                                    <tr class="service-tech-option-row" data-service-id="{{ $service->id }}" hidden>
+                                        <td class="service-tech-service-col">
+                                            <span class="d-block service-tech-option-name">
+                                                {{ $option->name }}
+                                                @if($option->isAddon())
+                                                    <span class="text-muted small">(adicional)</span>
+                                                @endif
+                                            </span>
+                                        </td>
+                                        @foreach($agents as $agent)
+                                            <td class="text-center">
+                                                <div class="form-check d-flex justify-content-center mb-0">
+                                                    <input
+                                                        class="form-check-input service-tech-checkbox service-tech-option-checkbox"
+                                                        type="checkbox"
+                                                        id="o{{ $option->id }}a{{ $agent->id }}"
+                                                        data-option-id="{{ $option->id }}"
+                                                        data-option-service-id="{{ $service->id }}"
+                                                        data-option-agent-id="{{ $agent->id }}"
+                                                        @if(in_array($option->id, $baseOptionIds, true)) data-base="1" @endif
+                                                        @checked(in_array($agent->id, $assignedIds, true) && ! in_array((int) $option->id, $excludedOptionsByAgent[(int) $agent->id] ?? [], true))
+                                                        aria-label="{{ $option->name }} em {{ $service->name }} — {{ $agent->name }}"
+                                                    >
+                                                </div>
+                                            </td>
+                                        @endforeach
+                                    </tr>
+                                @endforeach
                             @endforeach
                         @endforeach
                     </tbody>
@@ -175,49 +255,139 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
     }
 
-    function serviceCheckboxes(categoryId, agentId) {
-        return form.querySelectorAll(
-            '.service-tech-checkbox[data-category-id="' + categoryId + '"][data-agent-id="' + agentId + '"]'
-        );
+    // Chaves "categoria:técnico" e "serviço:técnico" → caixas (evita procurar no DOM a cada clique)
+    var serviceBoxesByCategory = {};
+    var categoryBoxes = {};
+    var serviceBoxes = {};
+    var optionBoxes = {};
+    var countLabels = {};
+
+    function keyOf(id, agentId) {
+        return id + ':' + agentId;
+    }
+
+    function pushTo(map, key, value) {
+        (map[key] = map[key] || []).push(value);
+    }
+
+    form.querySelectorAll('.service-tech-checkbox[data-service-id]').forEach(function(cb) {
+        pushTo(serviceBoxesByCategory, keyOf(cb.dataset.categoryId, cb.dataset.agentId), cb);
+        serviceBoxes[keyOf(cb.dataset.serviceId, cb.dataset.agentId)] = cb;
+    });
+    form.querySelectorAll('.service-tech-option-checkbox').forEach(function(cb) {
+        pushTo(optionBoxes, keyOf(cb.dataset.optionServiceId, cb.dataset.optionAgentId), cb);
+    });
+    form.querySelectorAll('.service-tech-category-select-all').forEach(function(cb) {
+        categoryBoxes[keyOf(cb.dataset.categoryId, cb.dataset.agentId)] = cb;
+    });
+    form.querySelectorAll('.service-tech-count').forEach(function(el) {
+        countLabels[keyOf(el.dataset.serviceId, el.dataset.agentId)] = el;
+    });
+
+    /** O serviço reflete as variantes: todas = marcado, algumas = a meio, nenhuma variante base = desmarcado. */
+    function updateServiceFromOptions(serviceBox) {
+        var key = keyOf(serviceBox.dataset.serviceId, serviceBox.dataset.agentId);
+        var boxes = optionBoxes[key];
+        if (!boxes) {
+            return;
+        }
+        var hasBase = boxes.some(function(cb) { return cb.dataset.base === '1' && cb.checked; });
+        boxes.forEach(function(cb) {
+            if (cb.dataset.base === '1') {
+                return;
+            }
+            // Um adicional só existe com uma variante base
+            if (!hasBase) {
+                cb.checked = false;
+            }
+            cb.disabled = !hasBase;
+            cb.title = hasBase ? '' : 'Marca primeiro uma variante que não seja adicional';
+        });
+        var checkedCount = boxes.filter(function(cb) { return cb.checked; }).length;
+        serviceBox.checked = checkedCount === boxes.length;
+        serviceBox.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+        if (countLabels[key]) {
+            countLabels[key].textContent = serviceBox.indeterminate ? checkedCount + ' de ' + boxes.length : '';
+        }
+    }
+
+    function setService(serviceBox, checked) {
+        serviceBox.checked = checked;
+        serviceBox.indeterminate = false;
+        (optionBoxes[keyOf(serviceBox.dataset.serviceId, serviceBox.dataset.agentId)] || []).forEach(function(cb) {
+            cb.checked = checked;
+        });
+        updateServiceFromOptions(serviceBox);
     }
 
     function updateCategorySelectAll(categoryId, agentId) {
-        var boxes = serviceCheckboxes(categoryId, agentId);
-        var selectAll = form.querySelector(
-            '.service-tech-category-select-all[data-category-id="' + categoryId + '"][data-agent-id="' + agentId + '"]'
-        );
+        var key = keyOf(categoryId, agentId);
+        var boxes = serviceBoxesByCategory[key] || [];
+        var selectAll = categoryBoxes[key];
         if (!selectAll || boxes.length === 0) {
             return;
         }
-
-        var checkedCount = Array.from(boxes).filter(function(cb) { return cb.checked; }).length;
-        selectAll.checked = checkedCount === boxes.length;
-        selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+        var allChecked = boxes.every(function(cb) { return cb.checked; });
+        selectAll.checked = allChecked;
+        selectAll.indeterminate = !allChecked && boxes.some(function(cb) { return cb.checked || cb.indeterminate; });
     }
 
-    form.querySelectorAll('.service-tech-category-select-all').forEach(function(selectAll) {
-        selectAll.addEventListener('change', function() {
-            var categoryId = this.getAttribute('data-category-id');
-            var agentId = this.getAttribute('data-agent-id');
-            serviceCheckboxes(categoryId, agentId).forEach(function(cb) {
-                cb.checked = selectAll.checked;
-            });
-            selectAll.indeterminate = false;
+    Object.keys(serviceBoxes).forEach(function(key) {
+        var serviceBox = serviceBoxes[key];
+        updateServiceFromOptions(serviceBox);
+        serviceBox.addEventListener('change', function() {
+            setService(serviceBox, serviceBox.checked);
+            updateCategorySelectAll(serviceBox.dataset.categoryId, serviceBox.dataset.agentId);
         });
-
-        updateCategorySelectAll(
-            selectAll.getAttribute('data-category-id'),
-            selectAll.getAttribute('data-agent-id')
-        );
+        (optionBoxes[key] || []).forEach(function(cb) {
+            cb.addEventListener('change', function() {
+                updateServiceFromOptions(serviceBox);
+                updateCategorySelectAll(serviceBox.dataset.categoryId, serviceBox.dataset.agentId);
+            });
+        });
     });
 
-    form.querySelectorAll('.service-tech-checkbox').forEach(function(cb) {
-        cb.addEventListener('change', function() {
-            updateCategorySelectAll(
-                this.getAttribute('data-category-id'),
-                this.getAttribute('data-agent-id')
-            );
+    Object.keys(categoryBoxes).forEach(function(key) {
+        var selectAll = categoryBoxes[key];
+        updateCategorySelectAll(selectAll.dataset.categoryId, selectAll.dataset.agentId);
+        selectAll.addEventListener('change', function() {
+            var checked = selectAll.checked;
+            (serviceBoxesByCategory[key] || []).forEach(function(cb) {
+                setService(cb, checked);
+            });
+            updateCategorySelectAll(selectAll.dataset.categoryId, selectAll.dataset.agentId);
         });
+    });
+
+    form.querySelectorAll('.service-tech-toggle').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var open = btn.getAttribute('aria-expanded') !== 'true';
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            form.querySelectorAll('.service-tech-option-row[data-service-id="' + btn.dataset.serviceId + '"]').forEach(function(row) {
+                row.hidden = !open;
+            });
+        });
+    });
+
+    form.addEventListener('submit', function() {
+        var matrix = { services: {}, options: {} };
+        Object.keys(serviceBoxes).forEach(function(key) {
+            var serviceBox = serviceBoxes[key];
+            var serviceId = serviceBox.dataset.serviceId;
+            var agentId = Number(serviceBox.dataset.agentId);
+            matrix.services[serviceId] = matrix.services[serviceId] || [];
+            if (serviceBox.checked || serviceBox.indeterminate) {
+                matrix.services[serviceId].push(agentId);
+            }
+            (optionBoxes[key] || []).forEach(function(cb) {
+                var optionId = cb.dataset.optionId;
+                matrix.options[optionId] = matrix.options[optionId] || [];
+                if (cb.checked) {
+                    matrix.options[optionId].push(agentId);
+                }
+            });
+        });
+        form.elements.matrix.value = JSON.stringify(matrix);
     });
 });
 </script>

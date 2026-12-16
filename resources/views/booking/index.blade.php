@@ -191,6 +191,7 @@
                                                             $payload = [
                                                                 'id' => $service->id,
                                                                 'name' => $service->name,
+                                                                'categoryName' => (string) $category->name,
                                                                 'shortDescription' => $service->short_description ? (string) $service->short_description : null,
                                                                 'description' => $service->description ? strip_tags((string) $service->description) : null,
                                                                 'hasOptions' => true,
@@ -209,6 +210,7 @@
                                                             $payload = [
                                                                 'id' => $service->id,
                                                                 'name' => $service->name,
+                                                                'categoryName' => (string) $category->name,
                                                                 'shortDescription' => $service->short_description ? (string) $service->short_description : null,
                                                                 'description' => $service->description ? strip_tags((string) $service->description) : null,
                                                                 'duration' => $service->formatted_duration,

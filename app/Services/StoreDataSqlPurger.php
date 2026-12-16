@@ -175,6 +175,11 @@ DELETE ase FROM agent_service_extra ase
 INNER JOIN agents a ON a.id = ase.agent_id
 WHERE a.store_id = @store_id
 SQL,
+            'Variantes que cada agente não faz (agentes desta loja)' => <<<'SQL'
+DELETE aso FROM agent_service_option_exclusions aso
+INNER JOIN agents a ON a.id = aso.agent_id
+WHERE a.store_id = @store_id
+SQL,
             'Serviços por agente (pivots dos agentes desta loja)' => <<<'SQL'
 DELETE ags FROM agent_service ags
 INNER JOIN agents a ON a.id = ags.agent_id

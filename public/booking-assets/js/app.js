@@ -698,17 +698,23 @@
                 var parentName = hasOption && snap && snap.name ? snap.name : '';
                 var displayName = line.name || parentName || '';
 
+                var hasVariantName = hasOption && parentName && displayName && displayName !== parentName;
+
                 var body = document.createElement('div');
                 body.className = 'booking-summary-line__body';
 
                 var serviceNameEl = document.createElement('span');
                 serviceNameEl.className = 'booking-summary-line__service';
-                // Com variante: "Serviço - Variante", para não se perder o nome do serviço
-                serviceNameEl.textContent =
-                    hasOption && parentName && displayName && displayName !== parentName
-                        ? parentName + ' - ' + displayName
-                        : displayName;
+                // "Categoria - Serviço"; a variante fica na linha de baixo, mais pequena
+                serviceNameEl.textContent = serviceNameWithCategory(snap, hasVariantName ? parentName : displayName);
                 body.appendChild(serviceNameEl);
+
+                if (hasVariantName) {
+                    var optionNameEl = document.createElement('span');
+                    optionNameEl.className = 'booking-summary-line__option';
+                    optionNameEl.textContent = displayName;
+                    body.appendChild(optionNameEl);
+                }
 
                 if (Array.isArray(line.extras) && line.extras.length) {
                     line.extras.forEach(function (ex) {
@@ -746,9 +752,9 @@
                 editBtn.type = 'button';
                 editBtn.className = 'booking-summary-line__edit';
                 var editLabel =
-                    hasOption && parentName && displayName && displayName !== parentName
-                        ? parentName + ' — ' + displayName
-                        : displayName;
+                    hasVariantName
+                        ? serviceNameWithCategory(snap, parentName) + ' — ' + displayName
+                        : serviceNameWithCategory(snap, displayName);
                 editBtn.setAttribute('aria-label', t('edit_service_aria', { label: editLabel }));
                 editBtn.innerHTML = '<i class="bi bi-pencil-square" aria-hidden="true"></i>';
                 editBtn.addEventListener('click', function () {
@@ -873,6 +879,27 @@
             }
         });
         return Object.keys(ids);
+    }
+
+    /** Variantes no carrinho: a escolhida em cada serviço e os adicionais. */
+    function getSelectedOptionIds() {
+        var ids = {};
+        (state.items || []).forEach(function (line) {
+            if (!line) {
+                return;
+            }
+            if (line.service_option_id != null && line.service_option_id !== '') {
+                ids[String(line.service_option_id)] = true;
+            }
+            (Array.isArray(line.addons) ? line.addons : []).forEach(function (addon) {
+                if (addon && addon.id != null && addon.id !== '') {
+                    ids[String(addon.id)] = true;
+                }
+            });
+        });
+        return Object.keys(ids).filter(function (id) {
+            return /^\d+$/.test(id);
+        });
     }
 
     function getSelectedExtraPairs() {
@@ -2712,6 +2739,10 @@
             if (Array.isArray(serviceIds) && serviceIds.length) {
                 url += '&service_ids=' + encodeURIComponent(serviceIds.join(','));
             }
+            var optionIds = getSelectedOptionIds();
+            if (optionIds.length) {
+                url += '&option_ids=' + encodeURIComponent(optionIds.join(','));
+            }
             var extraPairs = getSelectedExtraPairs();
             if (extraPairs.length) {
                 url += '&extra_pairs=' + encodeURIComponent(extraPairs.map(function (pair) {
@@ -3177,6 +3208,7 @@
         var rows = Array.prototype.slice.call(list.querySelectorAll('.booking-technician-row'));
         var serviceIds = getSelectedServiceIds();
         var extraPairs = getSelectedExtraPairs();
+        var optionIds = getSelectedOptionIds();
         var eligibleAll = [];
 
         rows.forEach(function (row) {
@@ -3210,12 +3242,21 @@
                         && String(techPair.extraId) === String(pair.extraId);
                 });
             });
-            if (coversAll && coversExtras) {
+            var excludedOptionIds = [];
+            try {
+                excludedOptionIds = JSON.parse(row.getAttribute('data-tech-excluded-options') || '[]').map(function (id) { return String(id); });
+            } catch (e3) {
+                excludedOptionIds = [];
+            }
+            var coversOptions = optionIds.every(function (id) {
+                return excludedOptionIds.indexOf(String(id)) === -1;
+            });
+            if (coversAll && coversExtras && coversOptions) {
                 eligibleAll.push(row);
             }
         });
 
-        // Só quem cobre o carrinho completo (serviços + extras).
+        // Só quem cobre o carrinho completo (serviços + variantes + extras).
         // Sem ninguém elegível: esconder também «Qualquer staff» e mostrar aviso —
         // senão a cliente avançava e o backend devolvia slots vazios / erro no checkout.
         var chosenSet = eligibleAll;
@@ -3422,6 +3463,11 @@
             var svc = catalog[String(line.id)];
             if (!svc) {
                 return true;
+            }
+            // Carrinhos guardados antes de a categoria aparecer no resumo (ou com a categoria renomeada)
+            if (svc.categoryName && line.editSnapshot && line.editSnapshot.categoryName !== svc.categoryName) {
+                line.editSnapshot.categoryName = svc.categoryName;
+                changed = true;
             }
             var optionIds = getNormalizedServiceOptions(svc).map(function (o) {
                 return String(o.id);
@@ -4242,6 +4288,16 @@
         return to;
     }
 
+    /** "Categoria - Serviço" (título do painel e resumo). Sem categoria, ou com o mesmo nome, fica só o serviço. */
+    function serviceNameWithCategory(svc, serviceName) {
+        var name = String(serviceName || '').trim();
+        var category = String((svc && svc.categoryName) || '').trim();
+        if (!category || !name || category.toLowerCase() === name.toLowerCase()) {
+            return name || category;
+        }
+        return category + ' - ' + name;
+    }
+
     function cloneServiceForEditStorage(svc) {
         if (!svc) {
             return null;
@@ -4249,6 +4305,7 @@
         var o = {
             id: svc.id,
             name: svc.name,
+            categoryName: svc.categoryName ? String(svc.categoryName) : '',
             options: [],
             extras: [],
             duration: svc.duration,
@@ -4345,7 +4402,7 @@
             return;
         }
         clearModalServiceOptions();
-        els.modalTitle.textContent = service.name || '';
+        els.modalTitle.textContent = serviceNameWithCategory(service, service.name);
         preselectExtraIds = Array.isArray(preselectExtraIds) ? preselectExtraIds : [];
         preselectAddonIds = Array.isArray(preselectAddonIds) ? preselectAddonIds : [];
 

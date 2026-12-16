@@ -14,6 +14,7 @@ use App\Models\Service;
 use App\Models\Store;
 use App\Models\User;
 use App\Support\AgentServiceExtras;
+use App\Support\AgentServiceOptions;
 use App\Support\CurrentStore;
 use App\Support\DateTimeDisplay;
 use App\Support\StoreContextPreference;
@@ -449,7 +450,7 @@ class ServiceController extends Controller
     }
 
     /**
-     * Matriz serviços × técnicos (agentes com perfil prestador/técnico).
+     * Matriz serviços e variantes × técnicos (agentes com perfil prestador/técnico).
      * Sempre uma loja concreta (cookie / ?loja=) — sem «Todas», para a tabela não explodir.
      */
     public function tecnicos(Request $request): View
@@ -458,7 +459,7 @@ class ServiceController extends Controller
         $organizationId = current_organization_id();
 
         $categories = Category::forOrganization($organizationId)->orderBy('sort_order')
-            ->with(['services' => fn ($q) => $q->with('agents:id')->orderBy('sort_order')])
+            ->with(['services' => fn ($q) => $q->with(['agents:id', 'options'])->orderBy('sort_order')])
             ->get();
 
         $agents = Agent::query()
@@ -472,36 +473,51 @@ class ServiceController extends Controller
         return view('services.tecnicos', [
             'categories' => $categories,
             'agents' => $agents,
+            'excludedOptionsByAgent' => AgentServiceOptions::excludedByAgent($agents->pluck('id')->all()),
             'matrixStoreId' => $storeId,
             'matrixStore' => $store,
         ]);
     }
 
     /**
-     * Persistir associações serviço ↔ técnico (pivot agent_service).
+     * Persistir associações serviço ↔ técnico (pivot agent_service) e as variantes que cada técnico não faz.
+     * Só mexe nos serviços e variantes enviados: o que foi criado depois de abrir a página fica como está.
      */
     public function syncTecnicos(SyncServiceTecnicosRequest $request): RedirectResponse
     {
         $storeId = $this->resolveCatalogStoreId($request);
         $organizationId = current_organization_id();
-        $assignments = $request->validated('assignments', []);
+        $assignments = $request->validated('assignments') ?? [];
+        $optionAssignments = $request->validated('options') ?? [];
 
         $allowedAgentIds = Agent::query()
             ->activeServiceProviders($storeId)
             ->pluck('id')
+            ->map(fn ($id) => (int) $id)
             ->all();
 
-        DB::transaction(function () use ($assignments, $allowedAgentIds, $organizationId, $storeId): void {
-            foreach (Service::forOrganization($organizationId)->pluck('id') as $serviceId) {
-                $service = Service::forOrganization($organizationId)->whereKey($serviceId)->first();
-                if (! $service) {
-                    continue;
-                }
+        DB::transaction(function () use ($assignments, $optionAssignments, $allowedAgentIds, $organizationId, $storeId): void {
+            $services = Service::forOrganization($organizationId)
+                ->whereIn('id', array_keys($assignments))
+                ->with('options')
+                ->get();
 
-                $ids = isset($assignments[$serviceId])
-                    ? array_values(array_unique(array_map('intval', (array) $assignments[$serviceId])))
-                    : [];
-                $ids = array_values(array_intersect($ids, $allowedAgentIds));
+            foreach ($services as $service) {
+                $ids = array_map('intval', (array) ($assignments[$service->id] ?? []));
+                $ids = array_values(array_unique(array_intersect($ids, $allowedAgentIds)));
+
+                $sentOptions = $service->options->filter(fn ($option): bool => array_key_exists($option->id, $optionAssignments));
+                $selectedByOption = [];
+                foreach ($sentOptions as $option) {
+                    $selectedByOption[(int) $option->id] = array_map('intval', (array) $optionAssignments[$option->id]);
+                }
+                if ($selectedByOption !== []) {
+                    // Sem nenhuma variante base marcada, o técnico não faz o serviço.
+                    $doesSomeBase = AgentServiceOptions::baseOptions($sentOptions)
+                        ->flatMap(fn ($option): array => $selectedByOption[(int) $option->id])
+                        ->all();
+                    $ids = array_values(array_intersect($ids, $doesSomeBase));
+                }
 
                 // Keep agents from other stores; only replace associations for this store.
                 $otherStoreAgentIds = $service->agents()
@@ -514,6 +530,8 @@ class ServiceController extends Controller
                 $nextAgentIds = array_values(array_unique(array_merge($otherStoreAgentIds, $ids)));
                 $service->agents()->sync($nextAgentIds);
                 AgentServiceExtras::syncForServiceAgents((int) $service->id, $previousAgentIds, $nextAgentIds);
+                AgentServiceOptions::forget(array_diff($previousAgentIds, $nextAgentIds), [(int) $service->id]);
+                AgentServiceOptions::replaceSelections($selectedByOption, $ids);
             }
         });
 
