@@ -10205,7 +10205,12 @@ document.addEventListener('DOMContentLoaded', function() {
             '&user_id=' + encodeURIComponent(userId) + (ignoreId ? '&ignorar=' + encodeURIComponent(ignoreId) : '');
         var promise = fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function(r) { if (!r.ok) throw new Error('http'); return r.json(); })
-            .then(function(d) { return Array.isArray(d && d.intervals) ? d.intervals : []; })
+            .then(function(d) {
+                return {
+                    intervals: Array.isArray(d && d.intervals) ? d.intervals : [],
+                    window: d && d.window && d.window.start && d.window.end ? d.window : null,
+                };
+            })
             .catch(function(e) { delete agendaTimePickCache[key]; throw e; });
         agendaTimePickCache[key] = { at: Date.now(), promise: promise };
         return promise;
@@ -10355,9 +10360,11 @@ document.addEventListener('DOMContentLoaded', function() {
         hint.textContent = 'A verificar disponibilidade…';
         var dayStart = parseAgendaLocalDateTime(ctx.date + 'T00:00');
         var dur = Math.max(5, parseInt(ctx.duration, 10) || 60);
-        agendaTimePickFetch(ctx.date, ctx.userId, ctx.ignoreId).then(function(intervals) {
+        agendaTimePickFetch(ctx.date, ctx.userId, ctx.ignoreId).then(function(data) {
             if (agendaTimePickOpen !== st) return;
-            var winStr = getEffectiveMemberDayWindow(dayStart, ctx.userId);
+            var intervals = data.intervals;
+            // Horário vem do servidor (serve também para técnicas de outra loja).
+            var winStr = data.window;
             var win = winStr ? { s: timeStrToMinutes(winStr.start), e: timeStrToMinutes(winStr.end) } : null;
             if (win && win.e <= win.s) win.e = 1440;
             var busy = intervals.map(function(iv) {

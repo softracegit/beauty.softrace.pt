@@ -128,6 +128,46 @@ class AgendaOccupancyTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'intervals');
     }
 
+    public function test_tecnica_de_outra_loja_usa_as_marcacoes_e_o_horario_dela(): void
+    {
+        $outra = Store::query()->create([
+            'organization_id' => $this->store->organization_id, 'name' => 'Loja 2', 'slug' => 'loja-2-ocup', 'timezone' => $this->tz,
+            'weekly_schedule' => ['wed' => ['enabled' => true, 'start' => '10:00', 'end' => '18:00']],
+        ]);
+        $this->rececao->stores()->sync([$this->store->id, $outra->id]);
+        $carla = User::query()->create([
+            'name' => 'Carla', 'email' => 'carla-ocup@test.test', 'password' => Hash::make('password'),
+            'role' => User::ROLE_PRESTADOR, 'organization_id' => $this->store->organization_id,
+        ]);
+        Agent::query()->create([
+            'user_id' => $carla->id, 'store_id' => $outra->id, 'name' => 'Carla', 'status' => Agent::STATUS_ACTIVE,
+            'visible_in_agenda' => true, 'weekly_schedule' => ['wed' => ['enabled' => true, 'start' => '11:00', 'end' => '17:00']],
+        ]);
+        CalendarEvent::query()->create([
+            'store_id' => $outra->id, 'user_id' => $carla->id, 'event_type' => CalendarEvent::TYPE_MARCACAO,
+            'status' => CalendarEvent::STATUS_CONFIRMADO, 'title' => 'M',
+            'start_at' => $this->at('2026-10-21 14:00'), 'end_at' => $this->at('2026-10-21 15:00'),
+        ]);
+
+        $this->asUser($this->rececao)->getJson(route('agenda.occupancy', ['data' => '2026-10-21', 'user_id' => $carla->id]))
+            ->assertOk()
+            ->assertJsonCount(1, 'intervals')
+            ->assertJsonPath('window', ['start' => '11:00', 'end' => '17:00']);
+    }
+
+    public function test_marcacao_da_tecnica_noutra_loja_tambem_ocupa(): void
+    {
+        $outra = Store::query()->create(['organization_id' => $this->store->organization_id, 'name' => 'Loja 3', 'slug' => 'loja-3-ocup', 'timezone' => $this->tz]);
+        CalendarEvent::query()->create([
+            'store_id' => $outra->id, 'user_id' => $this->ana->id, 'event_type' => CalendarEvent::TYPE_MARCACAO,
+            'status' => CalendarEvent::STATUS_CONFIRMADO, 'title' => 'M',
+            'start_at' => $this->at('2026-10-21 09:00'), 'end_at' => $this->at('2026-10-21 10:00'),
+        ]);
+
+        $this->asUser($this->rececao)->getJson(route('agenda.occupancy', ['data' => '2026-10-21', 'user_id' => $this->ana->id]))
+            ->assertOk()->assertJsonCount(1, 'intervals');
+    }
+
     public function test_valida_data(): void
     {
         $this->asUser($this->rececao)->getJson(route('agenda.occupancy', ['data' => '21/10/2026', 'user_id' => $this->ana->id]))

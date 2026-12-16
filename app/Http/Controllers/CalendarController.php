@@ -286,6 +286,8 @@ class CalendarController extends Controller
     /**
      * GET agenda/ocupacao?data=Y-m-d&user_id=&ignorar= — intervalos ocupados de um(a) prestador(a) num dia,
      * para colorir o seletor de hora do offcanvas (livre / parcial / ocupado). Sem dados da cliente.
+     * Conta as marcações da técnica em todas as lojas e devolve o horário (loja + técnica) da loja dela,
+     * para funcionar também quando se escolhe uma técnica de outra loja.
      */
     public function occupancy(Request $request): JsonResponse
     {
@@ -297,7 +299,14 @@ class CalendarController extends Controller
         $userId = (int) $validated['user_id'];
         $user = auth()->user();
         if (! $user->canViewAllAgenda() && $userId !== (int) $user->id) {
-            return response()->json(['intervals' => []]);
+            return response()->json(['intervals' => [], 'window' => null]);
+        }
+        $storeIds = $this->accessibleAgendaStoreIds();
+        $agent = Agent::query()->with('store')->where('user_id', $userId)->where('store_id', current_store_id())->first()
+            ?? Agent::query()->with('store')->where('user_id', $userId)->whereIn('store_id', $storeIds)
+                ->where('status', Agent::STATUS_ACTIVE)->orderBy('id')->first();
+        if (! $agent) {
+            return response()->json(['intervals' => [], 'window' => null]);
         }
 
         $tz = (string) config('booking.business_timezone', 'Europe/Lisbon');
@@ -305,8 +314,8 @@ class CalendarController extends Controller
         $dayEnd = $dayStart->copy()->endOfDay();
         $appTz = (string) config('app.timezone', 'UTC');
 
+        // A técnica está ocupada onde quer que tenha marcação (qualquer loja).
         $events = CalendarEvent::query()
-            ->forStore(current_store_id())
             ->where('user_id', $userId)
             ->when(! empty($validated['ignorar']), fn ($q) => $q->whereKeyNot((int) $validated['ignorar']))
             ->where(function ($q) {
@@ -339,7 +348,37 @@ class CalendarController extends Controller
             ];
         }
 
-        return response()->json(['intervals' => $intervals]);
+        return response()->json([
+            'intervals' => $intervals,
+            'window' => $this->occupancyDayWindow($agent, $dayStart),
+        ]);
+    }
+
+    /**
+     * Janela de trabalho do dia (mesma regra da agenda em JS: horário da loja, ajustado ao da técnica).
+     *
+     * @return array{start: string, end: string}|null
+     */
+    private function occupancyDayWindow(Agent $agent, Carbon $day): ?array
+    {
+        $key = Agent::WEEKDAY_KEYS[($day->dayOfWeekIso - 1)] ?? 'mon';
+        $store = $agent->store;
+        $storeDay = $store ? ($store->normalizedWeeklySchedule()[$key] ?? null) : null;
+        if (! is_array($storeDay) || empty($storeDay['enabled'])) {
+            return null;
+        }
+        $member = is_array($agent->weekly_schedule) ? ($agent->weekly_schedule[$key] ?? null) : null;
+        $memberOn = is_array($member) && filter_var($member['enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if (! $memberOn) {
+            return ['start' => (string) $storeDay['start'], 'end' => (string) $storeDay['end']];
+        }
+        $memberStart = is_string($member['start'] ?? null) && $member['start'] !== '' ? $member['start'] : '09:00';
+        $memberEnd = is_string($member['end'] ?? null) && $member['end'] !== '' ? $member['end'] : '20:00';
+
+        return [
+            'start' => strcmp($memberStart, (string) $storeDay['start']) > 0 ? $memberStart : (string) $storeDay['start'],
+            'end' => $memberEnd,
+        ];
     }
 
     public function holds(Request $request): JsonResponse
