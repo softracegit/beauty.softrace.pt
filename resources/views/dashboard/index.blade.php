@@ -131,6 +131,7 @@
 {{-- Proporções --}}
 @php
     $c = $dash['confirmacao'];
+    $cc = $dash['confirmacao_canal'];
     $ch = $dash['canal'];
     $estados = $dash['estados'];
 @endphp
@@ -151,6 +152,22 @@
                         <div class="progress-bar bg-warning text-dark" style="width: {{ $c['pct_nao_confirmadas'] }}%">{{ $c['pct_nao_confirmadas'] }}%</div>
                     @else
                         <div class="progress-bar bg-secondary" style="width: 100%">Sem marcações</div>
+                    @endif
+                </div>
+            </div>
+            <div class="dm-split">
+                <h6>Confirmadas por SMS vs Email</h6>
+                <div class="dm-split-legend">
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #14b8a6"></span><span @if ($canDrill && $cc['sms'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('confirmadas_sms', $period['start'], $period['end'], 'Confirmadas por SMS · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($cc['sms']) }}</strong> por SMS ({{ $cc['pct_sms'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #8b5cf6"></span><span @if ($canDrill && $cc['email'] > 0) class="dd-cell" role="button" tabindex="0" {!! \App\Services\Dashboard\DashboardDrilldownService::attrs('confirmadas_email', $period['start'], $period['end'], 'Confirmadas por email · '.$period['label']) !!} @endif><strong class="dd-cell-num">{{ $num($cc['email']) }}</strong> por email ({{ $cc['pct_email'] }}%)</span></div>
+                    <div class="total" title="Confirmadas pela equipa, terminadas sem confirmação da cliente ou anteriores a este registo">{{ $num($cc['sem_canal']) }} {{ $cc['sem_canal'] === 1 ? 'confirmada' : 'confirmadas' }} sem canal registado</div>
+                </div>
+                <div class="progress mt-2" style="height: 1.25rem;">
+                    @if ($cc['total'] > 0)
+                        <div class="progress-bar dm-bar-sms" style="width: {{ $cc['pct_sms'] }}%">{{ $cc['pct_sms'] }}%</div>
+                        <div class="progress-bar dm-bar-email" style="width: {{ $cc['pct_email'] }}%">{{ $cc['pct_email'] }}%</div>
+                    @else
+                        <div class="progress-bar bg-secondary" style="width: 100%">Sem confirmações por SMS ou email</div>
                     @endif
                 </div>
             </div>

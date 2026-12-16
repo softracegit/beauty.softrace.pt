@@ -275,7 +275,19 @@ class CalendarEvent extends Model
     {
         static::saving(function (CalendarEvent $event): void {
             $event->syncArrivedAtWithStatus();
+            $event->clearClientConfirmationWhenReopened();
         });
+    }
+
+    /** Se a marcação volta a ficar por confirmar, a confirmação anterior da cliente deixa de contar. */
+    public function clearClientConfirmationWhenReopened(): void
+    {
+        if ($this->exists
+            && $this->isDirty('status')
+            && in_array($this->status, [null, self::STATUS_AGENDADO, self::STATUS_NOTIFICADO], true)) {
+            $this->client_confirmed_channel = null;
+            $this->client_confirmed_at = null;
+        }
     }
 
     /**
@@ -377,6 +389,7 @@ class CalendarEvent extends Model
         'booking_email_reminder_failed_at' => 'datetime',
         'booking_email_same_day_sent_at' => 'datetime',
         'booking_email_same_day_failed_at' => 'datetime',
+        'client_confirmed_at' => 'datetime',
         'cancellation_evaluated_at' => 'datetime',
         'incident_waived_at' => 'datetime',
         'arrived_at' => 'datetime',

@@ -137,6 +137,8 @@
         color: var(--muted-color);
         font-size: 0.8125rem;
     }
+    .progress .progress-bar.dm-bar-sms { background-color: #14b8a6; }
+    .progress .progress-bar.dm-bar-email { background-color: #8b5cf6; }
     .progress .progress-bar.dm-bar-agenda { background-color: var(--accent-color, #4f6bed); }
     .progress .progress-bar.dm-bar-booking { background-color: #e8559a; }
 

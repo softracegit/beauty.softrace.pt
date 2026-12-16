@@ -3,6 +3,7 @@
 namespace App\Services\Dashboard;
 
 use App\Models\Agent;
+use App\Models\BookingSmsActionLink;
 use App\Models\CalendarEvent;
 use App\Support\ActivityLogMarcacaoOrigin;
 use Carbon\Carbon;
@@ -185,6 +186,7 @@ final class MarcacoesDashboardService
             'variacao' => $variation,
             'series' => $this->series($rows, $prevRows, $period, $grouping),
             'confirmacao' => $this->confirmation($rows),
+            'confirmacao_canal' => $this->confirmationChannel($rows),
             'canal' => $this->channel($rows),
             'estados' => $this->statuses($rows),
             'heatmap' => $this->heatmap($rows),
@@ -216,7 +218,7 @@ final class MarcacoesDashboardService
             ->whereBetween('start_at', [$this->utc($start), $this->utc($end)])
             ->select([
                 'id', 'start_at', 'end_at', 'status', 'user_id', 'client_id', 'marcacao_source',
-                'cancellation_evaluated_at', 'avisou_dentro_prazo',
+                'cancellation_evaluated_at', 'avisou_dentro_prazo', 'client_confirmed_channel',
             ])
             ->selectRaw('EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) as has_booking')
             ->orderBy('start_at')
@@ -239,6 +241,7 @@ final class MarcacoesDashboardService
                     'client_id' => $r->client_id !== null ? (int) $r->client_id : null,
                     'cancelled' => $status === CalendarEvent::STATUS_CANCELADO,
                     'no_show' => $status === CalendarEvent::STATUS_FALTOU,
+                    'confirmed_channel' => $r->client_confirmed_channel,
                     'online' => $this->isOnline($r->marcacao_source, (bool) $r->has_booking),
                     'cancelled_at' => $r->cancellation_evaluated_at !== null ? Carbon::parse($r->cancellation_evaluated_at, 'UTC')->setTimezone($tz) : null,
                     'within_notice' => $r->avisou_dentro_prazo === null ? null : (bool) $r->avisou_dentro_prazo,
@@ -449,6 +452,30 @@ final class MarcacoesDashboardService
             'total' => $total,
             'pct_confirmadas' => $pct,
             'pct_nao_confirmadas' => $total > 0 ? 100 - $pct : 0,
+        ];
+    }
+
+    /**
+     * Das confirmadas, por onde a cliente confirmou (link da SMS ou do email).
+     * Sem canal: confirmadas pela equipa, terminadas sem confirmação ou anteriores a este registo.
+     *
+     * @param  Collection<int, object>  $rows
+     */
+    private function confirmationChannel(Collection $rows): array
+    {
+        $confirmed = $rows->filter(fn ($r) => in_array($r->status, self::CONFIRMED, true));
+        $sms = $confirmed->where('confirmed_channel', BookingSmsActionLink::CHANNEL_SMS)->count();
+        $email = $confirmed->where('confirmed_channel', BookingSmsActionLink::CHANNEL_EMAIL)->count();
+        $total = $sms + $email;
+        $pct = $total > 0 ? (int) round($sms / $total * 100) : 0;
+
+        return [
+            'sms' => $sms,
+            'email' => $email,
+            'total' => $total,
+            'sem_canal' => $confirmed->count() - $total,
+            'pct_sms' => $pct,
+            'pct_email' => $total > 0 ? 100 - $pct : 0,
         ];
     }
 

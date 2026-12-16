@@ -92,7 +92,7 @@ class SendBookingReminderSmsJob implements ShouldQueue
 
             $tz = (string) config('booking.business_timezone', config('app.timezone'));
             $startAt = $event->start_at->copy()->timezone($tz);
-            $actionLink = BookingSmsActionLink::findOrCreateForEvent($event);
+            $actionLink = BookingSmsActionLink::findOrCreateForEvent($event, BookingSmsActionLink::CHANNEL_SMS);
             $manageUrl = BookingPublicUrl::smsConfirmUrl($actionLink->token, $event->store?->slug);
 
             $previousLocale = app()->getLocale();

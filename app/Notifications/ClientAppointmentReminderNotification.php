@@ -56,7 +56,7 @@ class ClientAppointmentReminderNotification extends Notification
             ]));
 
         if ($this->includeConfirmAction && $event->start_at !== null) {
-            $actionLink = BookingSmsActionLink::findOrCreateForEvent($event);
+            $actionLink = BookingSmsActionLink::findOrCreateForEvent($event, BookingSmsActionLink::CHANNEL_EMAIL);
             $confirmUrl = BookingPublicUrl::smsConfirmUrl($actionLink->token, $store?->slug);
             $mail->action('Confirmar marcação', $confirmUrl);
         }

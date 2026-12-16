@@ -3,6 +3,7 @@
 namespace App\Services\Dashboard;
 
 use App\Models\Agent;
+use App\Models\BookingSmsActionLink;
 use App\Models\CalendarEvent;
 use App\Models\Client;
 use App\Support\ActivityLogMarcacaoOrigin;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  *   "Clientes atendidos" (`resumoKpiPorPeriodo`): resumo_atendidos (conta marcações, como o número);
  *   dados em falta (`resumoClientesContactoStats`): sem_telemovel, sem_email, sem_aniversario.
  * - Marcações (`MarcacoesDashboardService`): marcacoes, realizadas, futuras, faltas, canceladas, clientes;
- *   confirmadas / nao_confirmadas (`confirmation`), canal_agenda / canal_booking (`channel`), servico (`services`);
+ *   confirmadas / nao_confirmadas (`confirmation`), confirmadas_sms / confirmadas_email (`confirmationChannel`), canal_agenda / canal_booking (`channel`), servico (`services`);
  *   tabela Equipa = as mesmas métricas com o filtro `tecnica`.
  * - Financeiro: canceladas_* (ReceitaPerdidaService), por_receber (Pendentes, `pipeline`).
  * - Clientes (`ClientesDashboardService`): clientes_atendidos, clientes_novos, clientes_recorrentes.
@@ -55,6 +56,8 @@ final class DashboardDrilldownService
         'canceladas_com_aviso' => ['title' => 'Canceladas com aviso', 'unit' => 'canceladas', 'kind' => 'events'],
         'canceladas_sem_info' => ['title' => 'Canceladas sem registo do prazo', 'unit' => 'canceladas', 'kind' => 'events'],
         'confirmadas' => ['title' => 'Marcações confirmadas', 'unit' => 'marcações', 'kind' => 'events'],
+        'confirmadas_sms' => ['title' => 'Marcações confirmadas por SMS', 'unit' => 'marcações', 'kind' => 'events'],
+        'confirmadas_email' => ['title' => 'Marcações confirmadas por email', 'unit' => 'marcações', 'kind' => 'events'],
         'nao_confirmadas' => ['title' => 'Marcações não confirmadas', 'unit' => 'marcações', 'kind' => 'events'],
         'canal_agenda' => ['title' => 'Marcações pela agenda', 'unit' => 'marcações', 'kind' => 'events'],
         'canal_booking' => ['title' => 'Marcações pelo booking', 'unit' => 'marcações', 'kind' => 'events'],
@@ -240,7 +243,7 @@ final class DashboardDrilldownService
         if (self::kind($metric) !== 'events' && $metric !== 'clientes') {
             return null;
         }
-        if (in_array($metric, ['servico', 'confirmadas', 'nao_confirmadas', 'canal_agenda', 'canal_booking', 'resumo_atendidos'], true)) {
+        if (in_array($metric, ['servico', 'confirmadas', 'confirmadas_sms', 'confirmadas_email', 'nao_confirmadas', 'canal_agenda', 'canal_booking', 'resumo_atendidos'], true)) {
             return null;
         }
 
@@ -436,6 +439,13 @@ final class DashboardDrilldownService
                 break;
             case 'confirmadas':
                 $query->whereIn('status', self::CONFIRMED);
+                break;
+            case 'confirmadas_sms':
+            case 'confirmadas_email':
+                $query->whereIn('status', self::CONFIRMED)->where(
+                    'client_confirmed_channel',
+                    $metric === 'confirmadas_sms' ? BookingSmsActionLink::CHANNEL_SMS : BookingSmsActionLink::CHANNEL_EMAIL,
+                );
                 break;
             case 'nao_confirmadas':
                 $notIn($query, array_merge([CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_FALTOU], self::CONFIRMED));

@@ -144,6 +144,8 @@ class BookingSmsActionController extends Controller
                     'cancellation_reason' => null,
                     'refund_reserva' => null,
                     'avisou_dentro_prazo' => null,
+                    'client_confirmed_channel' => $resolved['channel'],
+                    'client_confirmed_at' => now(),
                 ])->save();
 
                 $result = [
@@ -168,7 +170,7 @@ class BookingSmsActionController extends Controller
     }
 
     /**
-     * @return array{ok: bool, event?: CalendarEvent}
+     * @return array{ok: bool, event?: CalendarEvent, channel?: ?string}
      */
     private function resolveLink(string $token): array
     {
@@ -201,6 +203,8 @@ class BookingSmsActionController extends Controller
         return [
             'ok' => true,
             'event' => $link->calendarEvent,
+            // Null nos links enviados antes de haver um por canal
+            'channel' => $link->channel,
         ];
     }
 
