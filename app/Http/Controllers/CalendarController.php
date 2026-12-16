@@ -283,6 +283,65 @@ class CalendarController extends Controller
      * Reservas online em curso (booking) na vista, por técnica, para a receção não marcar por cima.
      * Mesmo âmbito do events(): técnicas ativas e visíveis da loja; a prestadora só vê as suas.
      */
+    /**
+     * GET agenda/ocupacao?data=Y-m-d&user_id=&ignorar= — intervalos ocupados de um(a) prestador(a) num dia,
+     * para colorir o seletor de hora do offcanvas (livre / parcial / ocupado). Sem dados da cliente.
+     */
+    public function occupancy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'data' => ['required', 'date_format:Y-m-d'],
+            'user_id' => ['required', 'integer', 'min:1'],
+            'ignorar' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $userId = (int) $validated['user_id'];
+        $user = auth()->user();
+        if (! $user->canViewAllAgenda() && $userId !== (int) $user->id) {
+            return response()->json(['intervals' => []]);
+        }
+
+        $tz = (string) config('booking.business_timezone', 'Europe/Lisbon');
+        $dayStart = Carbon::createFromFormat('Y-m-d', $validated['data'], $tz)->startOfDay();
+        $dayEnd = $dayStart->copy()->endOfDay();
+        $appTz = (string) config('app.timezone', 'UTC');
+
+        $events = CalendarEvent::query()
+            ->forStore(current_store_id())
+            ->where('user_id', $userId)
+            ->when(! empty($validated['ignorar']), fn ($q) => $q->whereKeyNot((int) $validated['ignorar']))
+            ->where(function ($q) {
+                $q->whereNull('status')
+                    ->orWhereNotIn('status', [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO, CalendarEvent::STATUS_FALTOU]);
+            })
+            ->where('start_at', '<', $dayEnd->copy()->setTimezone($appTz))
+            ->where('end_at', '>', $dayStart->copy()->setTimezone($appTz))
+            ->orderBy('start_at')
+            ->get(['id', 'start_at', 'end_at', 'event_type']);
+
+        $intervals = $events->map(fn (CalendarEvent $e) => [
+            'start' => $e->start_at->toIso8601String(),
+            'end' => $e->end_at->toIso8601String(),
+            'kind' => ($e->event_type ?? '') === CalendarEvent::TYPE_TEMPO_PESSOAL ? 'pausa' : 'marcacao',
+        ])->values()->all();
+
+        // Reservas online em curso (lugar guardado enquanto a cliente paga).
+        $holds = BookingSlotHold::query()
+            ->active()
+            ->where('selected_user_id', $userId)
+            ->where('slot_start_at', '<', $dayEnd->copy()->utc())
+            ->where('slot_end_at', '>', $dayStart->copy()->utc())
+            ->get(['slot_start_at', 'slot_end_at']);
+        foreach ($holds as $h) {
+            $intervals[] = [
+                'start' => $h->slot_start_at->toIso8601String(),
+                'end' => $h->slot_end_at->toIso8601String(),
+                'kind' => 'reserva_online',
+            ];
+        }
+
+        return response()->json(['intervals' => $intervals]);
+    }
+
     public function holds(Request $request): JsonResponse
     {
         $start = $request->get('start');

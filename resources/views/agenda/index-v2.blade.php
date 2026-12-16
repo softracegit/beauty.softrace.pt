@@ -683,6 +683,7 @@ window.AGENDA_CONFIG = {
     agendaEventActivityLogUrl: @json($agendaEventsBase . '/__EVENT_ID__/activity-log'),
     agendaEventPaymentDetailsUrl: @json($agendaEventsBase . '/__EVENT_ID__/pagamento'),
     agendaEventAnnulPaymentUrl: @json($agendaEventsBase . '/__EVENT_ID__/anular-pagamento'),
+    agendaOccupancyUrl: @json(route('agenda.occupancy')),
     salesRevertUrl: @json(url('sales')),
     salesFinalizeInvoiceUrl: @json(url('sales')),
     urlOpportunities: @json(url('opportunities')),

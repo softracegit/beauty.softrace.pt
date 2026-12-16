@@ -10188,6 +10188,263 @@ document.addEventListener('DOMContentLoaded', function() {
         return opts;
     }
 
+    /**
+     * Seletor de hora com disponibilidade (offcanvas nova marcação / editar marcação).
+     * O <select> nativo continua a ser a fonte do valor (o resto do código lê e escreve nele);
+     * por cima fica uma camada que abre uma lista própria, igual em todos os browsers, com a cor de cada hora:
+     * livre, parcial (não cabe a duração toda), ocupada ou fora do horário.
+     */
+    var agendaTimePickCache = {};
+    var agendaTimePickOpen = null;
+
+    function agendaTimePickFetch(dateStr, userId, ignoreId) {
+        var key = dateStr + '|' + userId + '|' + (ignoreId || '');
+        var hit = agendaTimePickCache[key];
+        if (hit && (Date.now() - hit.at) < 30000) return hit.promise;
+        var url = (C.agendaOccupancyUrl || '') + '?data=' + encodeURIComponent(dateStr) +
+            '&user_id=' + encodeURIComponent(userId) + (ignoreId ? '&ignorar=' + encodeURIComponent(ignoreId) : '');
+        var promise = fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function(r) { if (!r.ok) throw new Error('http'); return r.json(); })
+            .then(function(d) { return Array.isArray(d && d.intervals) ? d.intervals : []; })
+            .catch(function(e) { delete agendaTimePickCache[key]; throw e; });
+        agendaTimePickCache[key] = { at: Date.now(), promise: promise };
+        return promise;
+    }
+
+    function agendaTimePickMinToStr(m) {
+        m = Math.max(0, Math.min(1440, Math.round(m)));
+        return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    }
+
+    /** @return {{status:string,label:string}} */
+    function agendaTimePickSlotStatus(t, dur, busy, win) {
+        var end = t + dur;
+        for (var i = 0; i < busy.length; i++) {
+            if (busy[i].s <= t && busy[i].e > t) {
+                return { status: 'busy', label: busy[i].kind === 'pausa' ? 'Pausa' : (busy[i].kind === 'reserva_online' ? 'Reserva online' : 'Ocupado') };
+            }
+        }
+        if (!win || t < win.s || t >= win.e) return { status: 'off', label: 'Fora do horário' };
+        var firstClash = null;
+        for (var j = 0; j < busy.length; j++) {
+            if (busy[j].s < end && busy[j].e > t && (firstClash === null || busy[j].s < firstClash)) firstClash = busy[j].s;
+        }
+        if (firstClash !== null) return { status: 'partial', label: 'Só até às ' + agendaTimePickMinToStr(firstClash) };
+        if (end > win.e) return { status: 'partial', label: 'Perto da hora de fecho' };
+        return { status: 'free', label: '' };
+    }
+
+    function agendaTimePickClose() {
+        if (!agendaTimePickOpen) return;
+        var st = agendaTimePickOpen;
+        agendaTimePickOpen = null;
+        if (st.panel && st.panel.parentNode) st.panel.parentNode.removeChild(st.panel);
+        document.removeEventListener('mousedown', st.onDocDown, true);
+        document.removeEventListener('keydown', st.onKey, true);
+        window.removeEventListener('resize', st.onReflow);
+        document.removeEventListener('scroll', st.onScroll, true);
+        if (st.select) st.select.setAttribute('aria-expanded', 'false');
+    }
+
+    function agendaTimePickPosition(st) {
+        var r = st.select.getBoundingClientRect();
+        var p = st.panel;
+        var below = window.innerHeight - r.bottom - 8;
+        var above = r.top - 8;
+        var maxH = Math.min(320, Math.max(below, above));
+        // Alinhado à direita do campo (como um dropdown-menu-end), sempre com folga da margem do ecrã.
+        var edge = 16;
+        p.style.minWidth = Math.max(r.width, 220) + 'px';
+        p.style.left = '0px';
+        var w = p.offsetWidth;
+        var right = Math.min(r.right, window.innerWidth - edge);
+        p.style.left = Math.max(edge, right - w) + 'px';
+        p.querySelector('.agenda-time-pick__list').style.maxHeight = Math.max(160, maxH - 40) + 'px';
+        if (below >= 200 || below >= above) {
+            p.style.top = (r.bottom + 4) + 'px';
+            p.style.bottom = '';
+        } else {
+            p.style.top = '';
+            p.style.bottom = (window.innerHeight - r.top + 4) + 'px';
+        }
+    }
+
+    function agendaTimePickOpenFor(select, getCtx) {
+        if (!select || select.disabled) return;
+        if (agendaTimePickOpen && agendaTimePickOpen.select === select) { agendaTimePickClose(); return; }
+        agendaTimePickClose();
+        var ctx = getCtx() || {};
+        var panel = document.createElement('div');
+        panel.className = 'agenda-time-pick__panel';
+        panel.setAttribute('role', 'listbox');
+        panel.innerHTML = '<div class="agenda-time-pick__hint"></div><div class="agenda-time-pick__list"></div>' +
+            '<div class="agenda-time-pick__legend">' +
+                '<span><i class="agenda-time-pick__dot is-free"></i>Livre</span>' +
+                '<span><i class="agenda-time-pick__dot is-partial"></i>Parcial</span>' +
+                '<span><i class="agenda-time-pick__dot is-busy"></i>Ocupado</span>' +
+                '<span><i class="agenda-time-pick__dot is-off"></i>Fora do horário</span>' +
+            '</div>';
+        var list = panel.querySelector('.agenda-time-pick__list');
+        var hint = panel.querySelector('.agenda-time-pick__hint');
+        var rows = [];
+        Array.prototype.forEach.call(select.options, function(opt) {
+            if (!opt.value) return;
+            var row = document.createElement('div');
+            row.className = 'agenda-time-pick__opt' + (opt.value === select.value ? ' is-selected' : '');
+            row.setAttribute('role', 'option');
+            row.dataset.value = opt.value;
+            row.innerHTML = '<i class="agenda-time-pick__dot"></i><span class="agenda-time-pick__time"></span><small class="agenda-time-pick__label"></small>';
+            row.querySelector('.agenda-time-pick__time').textContent = opt.textContent || opt.value;
+            list.appendChild(row);
+            rows.push(row);
+        });
+        list.addEventListener('click', function(e) {
+            var row = e.target.closest('.agenda-time-pick__opt');
+            if (!row) return;
+            agendaTimePickChoose(select, row.dataset.value);
+        });
+        document.body.appendChild(panel);
+
+        var st = {
+            select: select,
+            panel: panel,
+            rows: rows,
+            onDocDown: function(e) {
+                if (panel.contains(e.target) || (st.hit && st.hit.contains(e.target))) return;
+                agendaTimePickClose();
+            },
+            onKey: function(e) {
+                if (e.key === 'Escape') { e.preventDefault(); agendaTimePickClose(); select.focus(); return; }
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    var cur = list.querySelector('.is-active') || list.querySelector('.is-selected');
+                    var idx = rows.indexOf(cur);
+                    idx = idx < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+                    rows.forEach(function(r) { r.classList.remove('is-active'); });
+                    rows[idx].classList.add('is-active');
+                    rows[idx].scrollIntoView({ block: 'nearest' });
+                    return;
+                }
+                if (e.key === 'Enter') {
+                    var act = list.querySelector('.is-active');
+                    if (act) { e.preventDefault(); agendaTimePickChoose(select, act.dataset.value); }
+                }
+            },
+            onReflow: function() { agendaTimePickPosition(st); },
+            onScroll: function(e) { if (!panel.contains(e.target)) agendaTimePickClose(); },
+            hit: select.parentNode && select.parentNode.querySelector('.agenda-time-pick__hit'),
+        };
+        agendaTimePickOpen = st;
+        select.setAttribute('aria-expanded', 'true');
+        agendaTimePickPosition(st);
+        var sel = list.querySelector('.is-selected');
+        if (sel) list.scrollTop = Math.max(0, sel.offsetTop - list.clientHeight / 2 + sel.offsetHeight / 2);
+        document.addEventListener('mousedown', st.onDocDown, true);
+        document.addEventListener('keydown', st.onKey, true);
+        window.addEventListener('resize', st.onReflow);
+        document.addEventListener('scroll', st.onScroll, true);
+
+        if (!ctx.date || !C.agendaOccupancyUrl) {
+            hint.textContent = 'Escolha a data para ver a disponibilidade.';
+            return;
+        }
+        if (!ctx.userId) {
+            hint.textContent = 'Escolha o(a) prestador(a) para ver a disponibilidade.';
+            return;
+        }
+        hint.textContent = 'A verificar disponibilidade…';
+        var dayStart = parseAgendaLocalDateTime(ctx.date + 'T00:00');
+        var dur = Math.max(5, parseInt(ctx.duration, 10) || 60);
+        agendaTimePickFetch(ctx.date, ctx.userId, ctx.ignoreId).then(function(intervals) {
+            if (agendaTimePickOpen !== st) return;
+            var winStr = getEffectiveMemberDayWindow(dayStart, ctx.userId);
+            var win = winStr ? { s: timeStrToMinutes(winStr.start), e: timeStrToMinutes(winStr.end) } : null;
+            if (win && win.e <= win.s) win.e = 1440;
+            var busy = intervals.map(function(iv) {
+                var a = new Date(iv.start), b = new Date(iv.end);
+                return {
+                    s: Math.max(0, (a.getTime() - dayStart.getTime()) / 60000),
+                    e: Math.min(1440, (b.getTime() - dayStart.getTime()) / 60000),
+                    kind: iv.kind,
+                };
+            }).filter(function(iv) { return iv.e > iv.s; });
+            rows.forEach(function(row) {
+                var t = timeStrToMinutes(row.dataset.value);
+                var res = agendaTimePickSlotStatus(t, dur, busy, win);
+                row.classList.add('is-' + res.status);
+                row.querySelector('.agenda-time-pick__label').textContent = res.label;
+            });
+            hint.textContent = 'Duração considerada: ' + (dur >= 60 ? Math.floor(dur / 60) + 'h' + (dur % 60 ? String(dur % 60).padStart(2, '0') : '') : dur + 'min');
+        }).catch(function() {
+            if (agendaTimePickOpen !== st) return;
+            hint.textContent = 'Não foi possível verificar a disponibilidade.';
+        });
+    }
+
+    function agendaTimePickChoose(select, value) {
+        agendaTimePickClose();
+        if (select.value !== value) {
+            select.value = value;
+            select.dispatchEvent(new Event('input', { bubbles: true }));
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        select.focus();
+    }
+
+    function agendaTimePickAttach(selectId, getCtx) {
+        var select = $id(selectId);
+        if (!select || select.dataset.timePick === '1') return;
+        select.dataset.timePick = '1';
+        select.setAttribute('aria-haspopup', 'listbox');
+        var wrap = document.createElement('div');
+        wrap.className = 'agenda-time-pick';
+        select.parentNode.insertBefore(wrap, select);
+        wrap.appendChild(select);
+        var hit = document.createElement('div');
+        hit.className = 'agenda-time-pick__hit';
+        hit.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(hit);
+        hit.addEventListener('mousedown', function(e) { e.preventDefault(); });
+        hit.addEventListener('click', function(e) {
+            e.preventDefault();
+            agendaTimePickOpenFor(select, getCtx);
+        });
+        select.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) || e.key === 'F4') {
+                e.preventDefault();
+                agendaTimePickOpenFor(select, getCtx);
+            }
+        });
+    }
+
+    function agendaTimePickInit() {
+        agendaTimePickAttach('eventDetailOcTime', function() {
+            var memberSel = $id('eventDetailOcMember');
+            return {
+                date: agendaOcReadDateStr('eventDetailOcDate', eventDetailOcDateFlatpickr),
+                userId: String((memberSel && memberSel.value) || $id('eventDetailEditUserId')?.value || '').trim(),
+                duration: (typeof eventDetailEffectiveDurationMinutes === 'function' ? eventDetailEffectiveDurationMinutes() : 0) || 60,
+                ignoreId: String($id('eventDetailEditId')?.value || '').trim(),
+            };
+        });
+        agendaTimePickAttach('agendaOcTime', function() {
+            return {
+                date: agendaOcReadDateStr('agendaOcDate', agendaOcDateFlatpickr),
+                userId: String($id('agendaOcMember')?.value || '').trim(),
+                duration: agendaOcDurationMinutesFromServices(agendaOcSelectedServices),
+                ignoreId: '',
+            };
+        });
+        ['eventDetailEditModal', 'agendaMarcacaoTestOffcanvas'].forEach(function(id) {
+            var el = $id(id);
+            if (!el) return;
+            el.addEventListener('hide.bs.offcanvas', agendaTimePickClose);
+            // Ao abrir outra marcação, a ocupação pode ter mudado: não reaproveitar dados antigos.
+            el.addEventListener('show.bs.offcanvas', function() { agendaTimePickCache = {}; });
+        });
+    }
+    agendaTimePickInit();
+
     function agendaOcBuildTimeOptionElements() {
         var frag = document.createDocumentFragment();
         for (var h = 0; h < 24; h++) {

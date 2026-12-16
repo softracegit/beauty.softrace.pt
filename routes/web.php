@@ -396,6 +396,7 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     Route::get('agenda/events', [CalendarController::class, 'events'])->name('agenda.events');
     Route::get('agenda/version', [CalendarController::class, 'version'])->name('agenda.version');
     Route::get('agenda/holds', [CalendarController::class, 'holds'])->name('agenda.holds');
+    Route::get('agenda/ocupacao', [CalendarController::class, 'occupancy'])->name('agenda.occupancy');
     Route::get('agenda/clinical-schema', [CalendarController::class, 'clinicalSchema'])->name('agenda.clinical_schema');
     Route::get('agenda/events/{calendarEvent}', [CalendarController::class, 'show'])->name('agenda.events.show');
     Route::get('agenda/events/{calendarEvent}/activity-log', [CalendarController::class, 'activityLog'])->name('agenda.events.activity_log');
