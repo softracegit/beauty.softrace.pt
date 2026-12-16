@@ -43,7 +43,7 @@ final class MarcacaoMoneyBatch
         $direct = Sale::query()
             ->whereIn('calendar_event_id', $eventIds)
             ->get([
-                'id', 'calendar_event_id', 'status', 'scope', 'valor_pago', 'total', 'desconto', 'payment_method', 'invoice_status',
+                'id', 'calendar_event_id', 'status', 'scope', 'valor_pago', 'total', 'desconto', 'payment_method', 'invoice_status', 'payment_reversed_at',
             ]);
 
         $pivotRows = DB::table('sale_calendar_events')
@@ -61,7 +61,7 @@ final class MarcacaoMoneyBatch
             : Sale::query()
                 ->whereIn('id', $missingSaleIds)
                 ->get([
-                    'id', 'calendar_event_id', 'status', 'scope', 'valor_pago', 'total', 'desconto', 'payment_method', 'invoice_status',
+                    'id', 'calendar_event_id', 'status', 'scope', 'valor_pago', 'total', 'desconto', 'payment_method', 'invoice_status', 'payment_reversed_at',
                 ]);
 
         $salesById = $direct->concat($extraSales)->keyBy(fn (Sale $s): int => (int) $s->id);
@@ -229,7 +229,8 @@ final class MarcacaoMoneyBatch
         if ($includeAnnulledCaixa) {
             $annulledCaixa = round((float) $sales
                 ->filter(fn (Sale $s): bool => ($s->status ?? '') === Sale::STATUS_ANULADO
-                    && ($s->scope ?? '') === Sale::SCOPE_CAIXA_LIQUIDACAO)
+                    && ($s->scope ?? '') === Sale::SCOPE_CAIXA_LIQUIDACAO
+                    && $s->payment_reversed_at === null)
                 ->sum(fn (Sale $s): float => (float) ($s->valor_pago ?? $s->total ?? 0)), 2);
             $fromSales = round($fromSales + $annulledCaixa, 2);
         }

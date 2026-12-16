@@ -29,6 +29,7 @@
                     'lembrete_email' => 'ph ph-envelope',
                     'termos_aceites' => 'ph ph-file-text',
                     'cancelamento' => 'ph ph-calendar-x',
+                    'pagamento_anulado' => 'ph ph-arrow-counter-clockwise',
                     'creditos_reembolso' => 'ph ph-arrow-u-up-left',
                     default => 'ph ph-info',
                 };
@@ -38,7 +39,7 @@
                     'deleted', 'venda_anulada' => 'bg-danger-light text-danger',
                     'pre_pagamento', 'marcacao_paga', 'fatura_gerada', 'servicos_alterados', 'caixa_aberta', 'caixa_fechada', 'lembrete_sms', 'lembrete_email', 'termos_aceites' => 'bg-success-light text-success',
                     'settings_updated' => 'bg-warning-light text-warning',
-                    'cancelamento', 'creditos_reembolso' => 'bg-warning-light text-warning',
+                    'cancelamento', 'creditos_reembolso', 'pagamento_anulado' => 'bg-warning-light text-warning',
                     default => 'bg-secondary-light text-secondary',
                 };
 

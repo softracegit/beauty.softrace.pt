@@ -19,4 +19,9 @@ return [
 
   'max_history_messages' => (int) env('AI_ASSISTANT_MAX_HISTORY', 12),
 
+  /*
+  | Utilizadores (IDs separados por vírgula) que veem o assistente AI no menu.
+  */
+  'user_ids' => array_values(array_filter(array_map('intval', explode(',', (string) env('AI_ASSISTANT_USER_IDS', '1'))))),
+
 ];

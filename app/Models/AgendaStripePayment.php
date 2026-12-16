@@ -37,6 +37,8 @@ class AgendaStripePayment extends Model
         'stripe_fee_synced_at',
         'stripe_fee_attempts',
         'stripe_fee_failed_at',
+        'refunded_at',
+        'refunded_amount',
     ];
 
     protected $casts = [
@@ -49,6 +51,8 @@ class AgendaStripePayment extends Model
         'stripe_fee_synced_at' => 'datetime',
         'stripe_fee_attempts' => 'integer',
         'stripe_fee_failed_at' => 'datetime',
+        'refunded_at' => 'datetime',
+        'refunded_amount' => 'decimal:2',
     ];
 
     public function store(): BelongsTo

@@ -71,6 +71,7 @@ class Sale extends Model
         'issue_without_fiscal_id',
         'cancelled_at',
         'cancellation_reason',
+        'payment_reversed_at',
     ];
 
     protected $casts = [
@@ -84,6 +85,7 @@ class Sale extends Model
         'updated_at' => 'datetime',
         'vendus_synced_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'payment_reversed_at' => 'datetime',
         'issue_without_fiscal_id' => 'boolean',
     ];
 

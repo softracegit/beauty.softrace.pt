@@ -126,6 +126,8 @@ class ApplicableFees
                 ->whereIn('id', $saleIds)
                 ->where('status', Sale::STATUS_ANULADO)
                 ->where('scope', Sale::SCOPE_CAIXA_LIQUIDACAO)
+                // «Anular pagamento»: o dinheiro foi devolvido, já não conta como pago.
+                ->whereNull('payment_reversed_at')
                 ->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(valor_pago, total)')), 2);
             $fromSales = round($fromSales + $annulledCaixa, 2);
         }

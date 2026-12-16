@@ -38,8 +38,10 @@
                 <div class="min-w-0">
                     <div class="fw-semibold">
                         {{ $v->tipo }} · {{ $v->metodo }}
-                        @if ($v->anulada)
-                            <span class="badge bg-danger-subtle text-danger ms-1">Anulada</span>
+                        @if ($v->pagamento_anulado)
+                            <span class="badge bg-danger-subtle text-danger ms-1">Pagamento anulado</span>
+                        @elseif ($v->anulada)
+                            <span class="badge bg-danger-subtle text-danger ms-1">Fatura anulada</span>
                         @elseif ($v->rascunho)
                             <span class="badge bg-warning-subtle text-warning ms-1">Rascunho</span>
                         @endif

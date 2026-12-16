@@ -1349,6 +1349,7 @@ class CalendarController extends Controller
                 })
                 ->where('status', Sale::STATUS_ANULADO)
                 ->where('scope', Sale::SCOPE_CAIXA_LIQUIDACAO)
+                ->whereNull('payment_reversed_at')
                 ->orderByDesc('id')
                 ->first();
             $payload['cancelled_final_invoice'] = $cancelledCaixaSaleRecord ? [

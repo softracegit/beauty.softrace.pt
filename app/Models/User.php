@@ -507,7 +507,14 @@ class User extends Authenticatable
             return false;
         }
 
-        return (int) $this->id === 1;
+        return in_array((int) $this->id, (array) config('ai_assistant.user_ids', [1]), true);
+    }
+
+    /** Agenda → «Anular pagamento»: admin e na lista CRM_ANNUL_PAYMENT_USER_IDS do .env (por defeito, só o 1). */
+    public function canAnnulPayments(): bool
+    {
+        return $this->isAdmin()
+            && in_array((int) $this->id, (array) config('crm_access.annul_payment_user_ids', [1]), true);
     }
 
     public function canAccessDefinicoes(): bool

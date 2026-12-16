@@ -545,6 +545,15 @@
                                                 <i class="ph ph-receipt" aria-hidden="true"></i>
                                             </button>
                                         </li>
+                                        @if(auth()->user()->canAnnulPayments())
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li>
+                                            <button type="button" class="dropdown-item d-flex justify-content-between align-items-center gap-3 text-danger" id="eventDetailAnnulPaymentBtn">
+                                                <span>Anular pagamento</span>
+                                                <i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i>
+                                            </button>
+                                        </li>
+                                        @endif
                                     </ul>
                                 </div>
                                 <div class="d-none d-flex flex-wrap gap-1 align-items-center" id="eventDetailFaturasWrap"></div>
@@ -672,6 +681,7 @@ window.AGENDA_CONFIG = {
     agendaClientSavedCardsUrl: @json($agendaClientsBase . '/__CLIENT_ID__/saved-cards'),
     agendaEventActivityLogUrl: @json($agendaEventsBase . '/__EVENT_ID__/activity-log'),
     agendaEventPaymentDetailsUrl: @json($agendaEventsBase . '/__EVENT_ID__/pagamento'),
+    agendaEventAnnulPaymentUrl: @json($agendaEventsBase . '/__EVENT_ID__/anular-pagamento'),
     salesRevertUrl: @json(url('sales')),
     salesFinalizeInvoiceUrl: @json(url('sales')),
     urlOpportunities: @json(url('opportunities')),

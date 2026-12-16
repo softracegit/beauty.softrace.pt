@@ -70,6 +70,27 @@ class AgendaStripePaymentImporter
     }
 
     /**
+     * Pagamentos da caixa (cartão guardado / MB WAY) de uma marcação que o CRM não registou:
+     * procura-os no Stripe pela marcação e cria as linhas em falta. Devolve quantos importou.
+     */
+    public function importCaixaForEvent(CalendarEvent $event): int
+    {
+        $count = 0;
+        $query = "status:'succeeded' AND metadata['agenda_anchor_event_id']:'".(int) $event->id."'";
+        foreach ($this->search((int) $event->store_id, $query) as $intent) {
+            $meta = $intent->metadata ?? null;
+            if (($meta['agenda_flow'] ?? '') !== 'checkout') {
+                continue;
+            }
+            if ($this->importIntent($intent, AgendaStripePayment::KIND_CAIXA, [(int) $event->store_id]) === 'importados') {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
      * @param  list<int>  $storeIds
      * @return 'importados'|'existentes'|'ignorados'
      */

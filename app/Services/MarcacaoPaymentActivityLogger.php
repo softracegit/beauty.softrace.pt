@@ -199,6 +199,16 @@ class MarcacaoPaymentActivityLogger
         $this->write($event, 'cancelamento', 'Cancelamento: pagamento e créditos', $properties, $causer);
     }
 
+    /**
+     * «Anular pagamento» (admin): o que foi anulado, créditos devolvidos, reembolso no Stripe e o que tem de ser devolvido à mão.
+     *
+     * @param  list<string>  $lines
+     */
+    public function logPagamentoAnulado(CalendarEvent $event, array $lines, ?User $causer): void
+    {
+        $this->write($event, 'pagamento_anulado', 'Pagamento anulado', ['alteracoes' => array_values($lines)], $causer);
+    }
+
     /** Reembolso em € dos créditos da cliente (dashboard de clientes → Créditos dos clientes). */
     public function logReembolsoCreditos(Client $client, int $amountCents, string $methodLabel, ?string $note, int $balanceAfterCents): void
     {

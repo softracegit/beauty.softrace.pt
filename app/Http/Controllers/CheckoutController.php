@@ -239,6 +239,7 @@ class CheckoutController extends Controller
                 ->whereIn('calendar_event_id', $events->pluck('id')->all())
                 ->where('scope', Sale::SCOPE_CAIXA_LIQUIDACAO)
                 ->where('status', Sale::STATUS_ANULADO)
+                ->whereNull('payment_reversed_at')
                 ->orderByDesc('id')
                 ->first()
             : null;
@@ -1431,6 +1432,299 @@ class CheckoutController extends Controller
             'event_id' => $calendarEvent->id,
             'reverted_sales_count' => $salesToRevert->count(),
             'final_invoice_only' => $finalInvoiceOnly,
+        ]);
+    }
+
+    /**
+     * Vendas da caixa que «Anular pagamento» desfaz (o pré-pagamento nunca entra).
+     *
+     * @return \Illuminate\Support\Collection<int, Sale>
+     */
+    private function paymentReversalSales(CalendarEvent $calendarEvent)
+    {
+        return Sale::query()
+            ->where('calendar_event_id', $calendarEvent->id)
+            ->where('status', '!=', Sale::STATUS_ANULADO)
+            ->where('scope', '!=', Sale::SCOPE_BOOKING_RESERVA)
+            ->with('cashRegisterSession:id,status,opened_at,closed_at')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Cobrança Stripe (por reembolsar) de cada venda. Além das ligadas à venda, aceita as da mesma
+     * marcação sem venda ou ligadas a uma venda já anulada (fatura reemitida) e, se ainda faltar,
+     * procura no Stripe as cobranças da marcação que o CRM não registou.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\AgendaStripePayment>
+     */
+    private function paymentReversalStripeRows(CalendarEvent $calendarEvent, $sales)
+    {
+        $stripeSales = $sales->filter(fn (Sale $s) => in_array($s->payment_method, [Sale::PAYMENT_CARTAO, Sale::PAYMENT_MBWAY], true));
+        $find = function () use ($calendarEvent, $sales, $stripeSales) {
+            $bySale = \App\Models\AgendaStripePayment::query()
+                ->whereIn('sale_id', $sales->pluck('id')->all())
+                ->whereNull('refunded_at')
+                ->get()
+                ->keyBy('sale_id');
+            $missing = $stripeSales->filter(fn (Sale $s) => ! $bySale->has($s->id));
+            if ($missing->isEmpty()) {
+                return [$bySale, $missing];
+            }
+            $annulledIds = Sale::query()->where('calendar_event_id', $calendarEvent->id)
+                ->where('status', Sale::STATUS_ANULADO)->pluck('id')->all();
+            $loose = \App\Models\AgendaStripePayment::query()
+                ->where('store_id', $calendarEvent->store_id)
+                ->where('calendar_event_id', $calendarEvent->id)
+                ->where('kind', \App\Models\AgendaStripePayment::KIND_CAIXA)
+                ->whereNull('refunded_at')
+                ->where(fn ($q) => $q->whereNull('sale_id')->orWhereIn('sale_id', $annulledIds ?: [0]))
+                ->orderByDesc('paid_at')
+                ->get();
+            foreach ($missing as $sale) {
+                $method = $sale->payment_method === Sale::PAYMENT_CARTAO
+                    ? \App\Models\AgendaStripePayment::METHOD_CARD
+                    : \App\Models\AgendaStripePayment::METHOD_MBWAY;
+                $paid = round($sale->effectiveAmountPaid(), 2);
+                $pool = $loose->filter(fn ($r) => $r->method === $method);
+                $row = $pool->first(fn ($r) => abs((float) $r->amount - $paid) < 0.01) ?? $pool->first();
+                if ($row) {
+                    $bySale->put($sale->id, $row);
+                    $loose = $loose->reject(fn ($r) => $r->id === $row->id);
+                }
+            }
+
+            return [$bySale, $stripeSales->filter(fn (Sale $s) => ! $bySale->has($s->id))];
+        };
+
+        [$bySale, $missing] = $find();
+        if ($missing->isNotEmpty()) {
+            try {
+                if (app(\App\Services\AgendaStripePaymentImporter::class)->importCaixaForEvent($calendarEvent) > 0) {
+                    [$bySale] = $find();
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Anular pagamento: pesquisa no Stripe falhou.', ['event_id' => $calendarEvent->id, 'message' => $e->getMessage()]);
+            }
+        }
+
+        return $bySale;
+    }
+
+    /** Resumo do que «Anular pagamento» vai fazer (para o modal de confirmação). */
+    private function paymentReversalPlan(CalendarEvent $calendarEvent): array
+    {
+        $storeId = (int) $calendarEvent->store_id;
+        $labels = PaymentMethodCatalog::labels($storeId) + Sale::paymentMethods($storeId);
+        $sales = $this->paymentReversalSales($calendarEvent);
+        $stripeBySale = $this->paymentReversalStripeRows($calendarEvent, $sales);
+        $walletBySale = ClientWalletTransaction::query()
+            ->whereIn('sale_id', $sales->pluck('id')->all())
+            ->where('type', ClientWalletTransaction::TYPE_DEBIT_POS_CHECKOUT)
+            ->get()
+            ->groupBy('sale_id')
+            ->map(fn ($rows) => (int) -$rows->sum('amount_cents'));
+
+        $items = [];
+        $closedRegisters = [];
+        foreach ($sales as $sale) {
+            $stripe = $stripeBySale->get($sale->id);
+            $walletCents = (int) ($walletBySale[$sale->id] ?? 0);
+            $amount = round($sale->effectiveAmountPaid(), 2);
+            $kind = $stripe ? 'stripe' : ($walletCents > 0 ? 'creditos' : 'manual');
+            // Cartão guardado sem cobrança encontrada no Stripe: não é «devolver à mão», é confirmar no painel.
+            $stripeMissing = ! $stripe && $sale->payment_method === Sale::PAYMENT_CARTAO;
+            if ($stripeMissing) {
+                $kind = 'stripe_missing';
+            }
+            $items[] = [
+                'sale_id' => $sale->id,
+                'fatura' => $sale->numero_fatura,
+                'metodo' => $labels[$sale->payment_method] ?? ($sale->payment_method ?: '—'),
+                'valor' => $amount,
+                'kind' => $kind,
+                'stripe_amount' => $stripe ? round((float) $stripe->amount, 2) : 0.0,
+                'stripe_pi' => $stripe?->stripe_payment_intent_id,
+                'creditos' => round($walletCents / 100, 2),
+                'manual' => $kind === 'manual' ? $amount : 0.0,
+                'dinheiro' => $sale->payment_method === Sale::PAYMENT_DINHEIRO,
+                'stripe_missing' => $stripeMissing ? $amount : 0.0,
+            ];
+            $register = $sale->cashRegisterSession;
+            if ($register && $register->closed_at !== null) {
+                $closedRegisters[] = \App\Support\DateTimeDisplay::formatInstant($register->opened_at ?? $sale->created_at, $storeId, 'd/m/Y');
+            }
+        }
+
+        $prePagamento = round((float) Sale::query()
+            ->where('calendar_event_id', $calendarEvent->id)
+            ->where('scope', Sale::SCOPE_BOOKING_RESERVA)
+            ->where('status', '!=', Sale::STATUS_ANULADO)
+            ->get()
+            ->sum(fn (Sale $s) => $s->effectiveAmountPaid()), 2);
+        $booking = Booking::query()->where('calendar_event_id', $calendarEvent->id)->where('payment_status', Booking::PAYMENT_PAID)->first();
+        if ($booking) {
+            $prePagamento = max($prePagamento, round((float) $booking->paid_amount, 2));
+        }
+
+        return [
+            'items' => $items,
+            'total' => round(array_sum(array_column($items, 'valor')), 2),
+            'stripe_total' => round(array_sum(array_column($items, 'stripe_amount')), 2),
+            'creditos_total' => round(array_sum(array_column($items, 'creditos')), 2),
+            'manual_total' => round(array_sum(array_column($items, 'manual')), 2),
+            'stripe_missing_total' => round(array_sum(array_column($items, 'stripe_missing')), 2),
+            'pre_pagamento' => $prePagamento,
+            'caixas_fechadas' => array_values(array_unique($closedRegisters)),
+        ];
+    }
+
+    private function denyUnlessAdminJson()
+    {
+        $user = auth()->user();
+        if (! $user || ! $user->canAnnulPayments()) {
+            return response()->json(['error' => 'Não tem permissão para anular pagamentos.'], 403);
+        }
+
+        return null;
+    }
+
+    /** GET agenda/events/{calendarEvent}/anular-pagamento — o que vai ser desfeito (modal de confirmação). */
+    public function annulPaymentPreview(CalendarEvent $calendarEvent)
+    {
+        if ($denied = $this->denyUnlessAdminJson()) {
+            return $denied;
+        }
+        if ((int) $calendarEvent->store_id !== (int) current_store_id()) {
+            abort(404);
+        }
+        $plan = $this->paymentReversalPlan($calendarEvent);
+        if ($plan['items'] === []) {
+            return response()->json(['error' => 'Esta marcação não tem pagamentos na loja para anular.'], 422);
+        }
+
+        return response()->json(['success' => true] + $plan);
+    }
+
+    /**
+     * POST agenda/events/{calendarEvent}/anular-pagamento — só admin. Desfaz o pagamento da caixa:
+     * anula a(s) fatura(s) (nota de crédito), a venda deixa de contar como paga, devolve os créditos usados,
+     * reembolsa no Stripe (se pedido) e a marcação volta a «por pagar». O pré-pagamento mantém-se.
+     */
+    public function annulPayment(Request $request, CalendarEvent $calendarEvent)
+    {
+        if ($denied = $this->denyUnlessAdminJson()) {
+            return $denied;
+        }
+        if ((int) $calendarEvent->store_id !== (int) current_store_id()) {
+            abort(404);
+        }
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+            'refund_stripe' => ['sometimes', 'boolean'],
+        ], [
+            'reason.required' => 'Indique o motivo da anulação.',
+        ]);
+        $reason = trim((string) $validated['reason']);
+        $plan = $this->paymentReversalPlan($calendarEvent);
+        if ($plan['items'] === []) {
+            return response()->json(['error' => 'Esta marcação não tem pagamentos na loja para anular.'], 422);
+        }
+        $saleIds = array_column($plan['items'], 'sale_id');
+
+        // 1) Anular as vendas (nota de crédito na Vendus) e pôr a marcação a «por pagar» — o mesmo que «Anular venda».
+        $forward = Request::create('/sales/'.$saleIds[0].'/revert', 'POST', ['reason' => $reason, 'final_invoice_only' => false]);
+        $forward->setUserResolver(fn () => $request->user());
+        $response = $this->revert($forward, Sale::query()->findOrFail($saleIds[0]));
+        $data = $response->getData(true);
+        if ($response->getStatusCode() >= 300 || empty($data['success'])) {
+            return response()->json(['error' => $data['error'] ?? $data['message'] ?? 'Não foi possível anular o pagamento.'], 422);
+        }
+        // 2) Já não é «fatura anulada com o dinheiro recebido»: o dinheiro é devolvido, não conta como pago.
+        Sale::query()->whereIn('id', $saleIds)->where('status', Sale::STATUS_ANULADO)->update(['payment_reversed_at' => now()]);
+
+        $lines = ['Motivo: '.$reason];
+        $warnings = [];
+        $eur = fn (float $v) => number_format($v, 2, ',', ' ').' €';
+        foreach ($plan['items'] as $item) {
+            $lines[] = 'Anulado: '.$eur($item['valor']).' · '.$item['metodo'].($item['fatura'] ? ' · fatura '.$item['fatura'] : '');
+        }
+
+        // 3) Créditos usados voltam para a cliente.
+        $client = $calendarEvent->client;
+        foreach ($plan['items'] as $item) {
+            $cents = (int) round($item['creditos'] * 100);
+            if ($cents <= 0 || ! $client) {
+                continue;
+            }
+            try {
+                $this->walletService->credit(
+                    $client,
+                    $cents,
+                    ClientWalletTransaction::TYPE_CREDIT_PAYMENT_REVERSED,
+                    'payment-reversal:sale:'.$item['sale_id'],
+                    [
+                        'sale_id' => $item['sale_id'],
+                        'calendar_event_id' => $calendarEvent->id,
+                        'description' => 'Pagamento anulado — créditos devolvidos',
+                        'created_by_type' => ClientWalletTransaction::CREATED_BY_STAFF,
+                        'created_by_user_id' => $request->user()?->id,
+                    ],
+                );
+                $lines[] = 'Créditos devolvidos à cliente: '.$eur($item['creditos']);
+            } catch (\Throwable $e) {
+                report($e);
+                $warnings[] = 'Não foi possível devolver '.$eur($item['creditos']).' em créditos: faça-o à mão na ficha da cliente.';
+            }
+        }
+
+        // 4) Stripe (MB WAY / cartão guardado na caixa): reembolso, se o admin confirmou.
+        $refundStripe = (bool) ($validated['refund_stripe'] ?? false);
+        foreach ($plan['items'] as $item) {
+            if ($item['kind'] !== 'stripe' || ! $item['stripe_pi']) {
+                continue;
+            }
+            if (! $refundStripe) {
+                $lines[] = 'Stripe por reembolsar: '.$eur($item['stripe_amount']).' ('.$item['stripe_pi'].')';
+                $warnings[] = 'O pagamento de '.$eur($item['stripe_amount']).' no Stripe não foi reembolsado.';
+
+                continue;
+            }
+            try {
+                app(\App\Services\AgendaSavedCardCharger::class)->refund((int) $calendarEvent->store_id, (string) $item['stripe_pi']);
+                \App\Models\AgendaStripePayment::query()->where('stripe_payment_intent_id', $item['stripe_pi'])
+                    ->update(['refunded_at' => now(), 'refunded_amount' => $item['stripe_amount']]);
+                $lines[] = 'Reembolsado no Stripe: '.$eur($item['stripe_amount']);
+            } catch (\Throwable $e) {
+                Log::warning('Anular pagamento: reembolso Stripe falhou.', ['payment_intent_id' => $item['stripe_pi'], 'message' => $e->getMessage()]);
+                $lines[] = 'Reembolso no Stripe falhou: '.$eur($item['stripe_amount']).' ('.$item['stripe_pi'].')';
+                $warnings[] = 'O reembolso de '.$eur($item['stripe_amount']).' no Stripe falhou: faça-o no painel do Stripe ('.$item['stripe_pi'].').';
+            }
+        }
+
+        // 5) Dinheiro, TPA, transferência…: devolve-se à mão.
+        if ($plan['manual_total'] > 0) {
+            $lines[] = 'A devolver à mão: '.$eur($plan['manual_total']);
+            $warnings[] = 'Devolva '.$eur($plan['manual_total']).' à cliente (dinheiro, TPA ou transferência).';
+        }
+        if ($plan['stripe_missing_total'] > 0) {
+            $lines[] = 'Cartão guardado sem cobrança encontrada no Stripe: '.$eur($plan['stripe_missing_total']);
+            $warnings[] = 'Não encontrei no Stripe a cobrança de '.$eur($plan['stripe_missing_total']).' com cartão guardado: confirme no painel do Stripe e, se houver, reembolse-a lá.';
+        }
+        if ($plan['pre_pagamento'] > 0) {
+            $lines[] = 'Pré-pagamento mantém-se: '.$eur($plan['pre_pagamento']);
+        }
+
+        try {
+            $this->paymentActivityLogger->logPagamentoAnulado($calendarEvent->fresh(), $lines, $request->user());
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pagamento anulado. A marcação voltou a «por pagar».',
+            'warnings' => $warnings,
         ]);
     }
 

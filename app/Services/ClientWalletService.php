@@ -24,6 +24,7 @@ class ClientWalletService
         ClientWalletTransaction::TYPE_DEBIT_ADMIN_ADJUSTMENT,
         ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED,
         ClientWalletTransaction::TYPE_DEBIT_REFUND,
+        ClientWalletTransaction::TYPE_CREDIT_PAYMENT_REVERSED,
     ];
 
     /** Créditos com validade: o cancelamento dentro do prazo (Termos, cláusula 4). */

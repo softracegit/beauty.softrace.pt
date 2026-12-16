@@ -112,6 +112,7 @@ class ClientesCreditosService
             ClientWalletTransaction::TYPE_DEBIT_ADMIN_ADJUSTMENT => 'Ajuste (retirado)',
             ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED => 'Expirou',
             ClientWalletTransaction::TYPE_DEBIT_REFUND => 'Reembolsado em €',
+            ClientWalletTransaction::TYPE_CREDIT_PAYMENT_REVERSED => 'Devolvido (pagamento anulado)',
             default => 'Movimento',
         };
     }
@@ -162,8 +163,10 @@ class ClientesCreditosService
 
         return [
             'saldo_cents' => max(0, (int) $client->wallet_balance_cents),
-            'recebido_cents' => $sum(fn ($t) => (int) $t->amount_cents > 0),
-            'usado_cents' => -$sum(fn ($t) => (int) $t->amount_cents < 0 && in_array($t->type, $usedTypes, true)),
+            // Um pagamento anulado devolve créditos que já tinham sido usados: conta como «não usado», não como recebido.
+            'recebido_cents' => $sum(fn ($t) => (int) $t->amount_cents > 0 && $t->type !== ClientWalletTransaction::TYPE_CREDIT_PAYMENT_REVERSED),
+            'usado_cents' => -$sum(fn ($t) => (int) $t->amount_cents < 0 && in_array($t->type, $usedTypes, true))
+                - $sum(fn ($t) => $t->type === ClientWalletTransaction::TYPE_CREDIT_PAYMENT_REVERSED),
             'reembolsado_cents' => -$sum(fn ($t) => $t->type === ClientWalletTransaction::TYPE_DEBIT_REFUND),
             'expirado_cents' => -$sum(fn ($t) => $t->type === ClientWalletTransaction::TYPE_DEBIT_CREDIT_EXPIRED),
             'proxima_expiracao' => $proxima ? \Carbon\Carbon::parse($proxima) : null,

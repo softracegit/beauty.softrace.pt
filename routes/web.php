@@ -428,6 +428,8 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
     Route::get('sales/{sale}/vendus-pdf', [CheckoutController::class, 'vendusPdf'])->name('sales.vendus.pdf');
     Route::get('sales/{sale}/credit-note-pdf', [CheckoutController::class, 'creditNotePdf'])->name('sales.credit-note.pdf');
     Route::post('sales/{sale}/revert', [CheckoutController::class, 'revert'])->name('sales.revert');
+    Route::get('agenda/events/{calendarEvent}/anular-pagamento', [CheckoutController::class, 'annulPaymentPreview'])->name('agenda.events.annul_payment.preview');
+    Route::post('agenda/events/{calendarEvent}/anular-pagamento', [CheckoutController::class, 'annulPayment'])->name('agenda.events.annul_payment');
     Route::post('sales/{sale}/finalize-invoice', [CheckoutController::class, 'finalizeInvoice'])->name('sales.finalize-invoice');
 
     // Serviços e Categorias

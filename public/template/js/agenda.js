@@ -327,6 +327,148 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     }
 
+    /** «Pago» → «Anular pagamento» (só admin): confirma o que vai ser desfeito e anula. */
+    function agendaEscapeHtml(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function agendaFmtEur(v) {
+        return (Math.round((parseFloat(v) || 0) * 100) / 100).toFixed(2).replace('.', ',') + ' €';
+    }
+    function agendaReloadEventDetail(eventId) {
+        if (typeof calendar !== 'undefined') calendar.refetchEvents();
+        if (!eventId) return;
+        eventDetailModalLoading = true;
+        fetch((C.urlEvents || '') + '/' + eventId, { headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.json(); })
+            .then(function(data) { populateEventDetailEditModal(data); })
+            .finally(function() {
+                if (!eventDetailOcHydrating) eventDetailModalLoading = false;
+            });
+    }
+    function agendaOpenAnnulPayment(eventId) {
+        if (!eventId || !C.agendaEventAnnulPaymentUrl) return;
+        var url = C.agendaEventAnnulPaymentUrl.replace('__EVENT_ID__', encodeURIComponent(eventId));
+        fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+            .then(function(res) {
+                if (!res.ok || !res.data || !res.data.success) {
+                    showToast((res.data && (res.data.error || res.data.message)) || 'Não foi possível preparar a anulação.', 'error');
+                    return;
+                }
+                agendaShowAnnulPaymentModal(eventId, url, res.data);
+            })
+            .catch(function() { showToast('Erro de ligação.', 'error'); });
+    }
+    function agendaShowAnnulPaymentModal(eventId, url, plan) {
+        var old = document.getElementById('agendaAnnulPaymentModal');
+        if (old) { var inst = bootstrap.Modal.getInstance(old); if (inst) inst.dispose(); old.remove(); }
+        var rows = (plan.items || []).map(function(it) {
+            var note = it.kind === 'stripe'
+                ? 'Stripe — pode ser reembolsado automaticamente'
+                : (it.kind === 'stripe_missing'
+                    ? 'Cobrança não encontrada no Stripe'
+                    : (it.kind === 'creditos' ? 'Pago com créditos — voltam para a cliente' : 'Devolver à mão'));
+            return '<li class="d-flex justify-content-between gap-2 py-1">' +
+                '<span>' + agendaEscapeHtml(it.metodo) + (it.fatura ? ' · <span class="text-muted">' + agendaEscapeHtml(it.fatura) + '</span>' : '') +
+                '<small class="d-block text-muted">' + note + '</small></span>' +
+                '<strong class="text-nowrap">' + agendaFmtEur(it.valor) + '</strong></li>';
+        }).join('');
+        var alerts = '';
+        if (plan.pre_pagamento > 0) {
+            alerts += '<div class="alert alert-info py-2 small mb-2"><strong>O pré-pagamento mantém-se (' + agendaFmtEur(plan.pre_pagamento) + ').</strong> ' +
+                'Foi pago pela cliente para esta marcação e não é anulado: depois de anular, a marcação fica a dever só o resto, como antes de ir à caixa.</div>';
+        }
+        if (plan.manual_total > 0) {
+            alerts += '<div class="alert alert-warning py-2 small mb-2"><strong>Devolva ' + agendaFmtEur(plan.manual_total) + ' à cliente à mão</strong> (dinheiro, TPA ou transferência). O CRM não movimenta esse dinheiro.</div>';
+        }
+        if (plan.stripe_missing_total > 0) {
+            alerts += '<div class="alert alert-warning py-2 small mb-2"><strong>Não encontrei no Stripe a cobrança de ' + agendaFmtEur(plan.stripe_missing_total) + ' com cartão guardado.</strong> ' +
+                'Pode ter sido registada antes de o cartão guardado ser cobrado de facto no Stripe. Confirme no painel do Stripe e, se houver cobrança, reembolse-a lá.</div>';
+        }
+        if ((plan.caixas_fechadas || []).length) {
+            alerts += '<div class="alert alert-warning py-2 small mb-2"><strong>Caixa já fechada (' + agendaEscapeHtml(plan.caixas_fechadas.join(', ')) + ').</strong> ' +
+                'A anulação aparece na caixa de hoje, não na desse dia.</div>';
+        }
+        var stripeBox = plan.stripe_total > 0
+            ? '<div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="annulPaymentRefundStripe" checked>' +
+                '<label class="form-check-label" for="annulPaymentRefundStripe">Reembolsar <strong>' + agendaFmtEur(plan.stripe_total) + '</strong> no Stripe à cliente</label></div>'
+            : '';
+        var el = document.createElement('div');
+        el.className = 'modal fade';
+        el.id = 'agendaAnnulPaymentModal';
+        el.tabIndex = -1;
+        el.setAttribute('aria-hidden', 'true');
+        el.innerHTML =
+            '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+                '<div class="modal-header"><h5 class="modal-title">Anular pagamento</h5>' +
+                    '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>' +
+                '<div class="modal-body small">' +
+                    '<p class="mb-2">Vai ser anulado o pagamento feito na loja:</p>' +
+                    '<ul class="list-unstyled border rounded px-3 py-1 mb-2">' + rows + '</ul>' +
+                    '<ul class="mb-3 ps-3 text-muted">' +
+                        '<li>As faturas são anuladas com nota de crédito.</li>' +
+                        (plan.creditos_total > 0 ? '<li>' + agendaFmtEur(plan.creditos_total) + ' em créditos voltam para a cliente.</li>' : '') +
+                        '<li>A marcação volta a «por pagar».</li>' +
+                        '<li>Fica registado no histórico.</li>' +
+                    '</ul>' +
+                    alerts + stripeBox +
+                    '<label class="form-label" for="annulPaymentReason">Motivo <span class="text-danger">*</span></label>' +
+                    '<textarea class="form-control" id="annulPaymentReason" rows="2" maxlength="1000" placeholder="Ex.: pagamento registado na marcação errada"></textarea>' +
+                '</div>' +
+                '<div class="modal-footer">' +
+                    '<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>' +
+                    '<button type="button" class="btn btn-danger" id="annulPaymentConfirmBtn">Anular pagamento</button>' +
+                '</div>' +
+            '</div></div>';
+        document.body.appendChild(el);
+        var modal = bootstrap.Modal.getOrCreateInstance(el);
+        el.addEventListener('hidden.bs.modal', function() { modal.dispose(); el.remove(); });
+        el.querySelector('#annulPaymentConfirmBtn').addEventListener('click', function() {
+            var btn = this;
+            var reason = String(el.querySelector('#annulPaymentReason').value || '').trim();
+            if (!reason) {
+                showToast('Indique o motivo da anulação.', 'error');
+                el.querySelector('#annulPaymentReason').focus();
+                return;
+            }
+            var refundBox = el.querySelector('#annulPaymentRefundStripe');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>A anular...';
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ reason: reason, refund_stripe: !!(refundBox && refundBox.checked) })
+            })
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+                .then(function(res) {
+                    if (!res.ok || !res.data || !res.data.success) {
+                        btn.disabled = false;
+                        btn.textContent = 'Anular pagamento';
+                        showToast((res.data && (res.data.error || res.data.message)) || 'Não foi possível anular o pagamento.', 'error');
+                        return;
+                    }
+                    modal.hide();
+                    showToast(res.data.message || 'Pagamento anulado.', 'success');
+                    (res.data.warnings || []).forEach(function(w) { showToast(w, 'warning'); });
+                    agendaReloadEventDetail(eventId);
+                })
+                .catch(function() {
+                    btn.disabled = false;
+                    btn.textContent = 'Anular pagamento';
+                    showToast('Erro de ligação.', 'error');
+                });
+        });
+        modal.show();
+    }
+
+    document.addEventListener('click', function(e) {
+        var btn = e.target.closest && e.target.closest('#eventDetailAnnulPaymentBtn');
+        if (!btn) return;
+        e.preventDefault();
+        var idEl = document.getElementById('eventDetailEditId');
+        agendaOpenAnnulPayment(idEl ? idEl.value : '');
+    });
+
     document.addEventListener('click', function(e) {
         var btn = e.target.closest && e.target.closest('#eventDetailPaymentDetailsBtn');
         if (!btn) return;

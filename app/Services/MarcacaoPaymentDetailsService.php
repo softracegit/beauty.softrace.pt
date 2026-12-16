@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
  */
 class MarcacaoPaymentDetailsService
 {
-    private const HISTORY_EVENTS = ['pre_pagamento', 'marcacao_paga', 'fatura_gerada', 'venda_anulada', 'cancelamento'];
+    private const HISTORY_EVENTS = ['pre_pagamento', 'marcacao_paga', 'fatura_gerada', 'venda_anulada', 'pagamento_anulado', 'cancelamento'];
 
     /**
      * @return array{total: float, pago: float, falta: float, vendas: Collection<int, object>, booking: ?object, historico: Collection<int, object>}
@@ -77,6 +77,7 @@ class MarcacaoPaymentDetailsService
                 'gorjeta' => round((float) ($s->gorjeta ?? 0), 2),
                 'fatura' => $s->numero_fatura,
                 'anulada' => $s->status === Sale::STATUS_ANULADO,
+                'pagamento_anulado' => $s->payment_reversed_at !== null,
                 'anulada_em' => $s->cancelled_at,
                 'motivo_anulacao' => $s->cancellation_reason,
                 'rascunho' => $s->isInvoiceDraft(),

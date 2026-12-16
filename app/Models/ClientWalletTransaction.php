@@ -30,6 +30,9 @@ class ClientWalletTransaction extends Model
     /** Créditos devolvidos à cliente em dinheiro (dashboard de clientes → Créditos dos clientes; só admin). */
     public const TYPE_DEBIT_REFUND = 'debit_refund';
 
+    /** Créditos usados num pagamento da caixa que o admin anulou («Anular pagamento» na Agenda): voltam à cliente. */
+    public const TYPE_CREDIT_PAYMENT_REVERSED = 'credit_payment_reversed';
+
     public const CREATED_BY_SYSTEM = 'system';
 
     public const CREATED_BY_CLIENT = 'client';
