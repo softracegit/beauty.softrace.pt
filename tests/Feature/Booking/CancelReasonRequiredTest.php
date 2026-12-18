@@ -87,6 +87,7 @@ class CancelReasonRequiredTest extends TestCase
         $event = $this->event->fresh();
         $this->assertSame(CalendarEvent::STATUS_CANCELADO, $event->status);
         $this->assertSame('Tive um imprevisto no trabalho', $event->cancellation_reason);
+        $this->assertSame(CalendarEvent::CANCEL_CHANNEL_CONTA, $event->cancellation_channel);
     }
 
     public function test_link_do_sms_recusa_e_volta_a_pagina_com_o_erro(): void
@@ -103,6 +104,7 @@ class CancelReasonRequiredTest extends TestCase
 
         $this->post(route('booking.sms.cancel', ['token' => 'tokenrazao1']), ['cancellation_reason' => 'Estou doente, peço desculpa'])->assertOk();
         $this->assertSame('Estou doente, peço desculpa', $this->event->fresh()->cancellation_reason);
+        $this->assertSame(CalendarEvent::CANCEL_CHANNEL_SMS, $this->event->fresh()->cancellation_channel);
     }
 
     public function test_mensagem_na_lingua_do_telemovel(): void

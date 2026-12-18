@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
  * - Marcações (`MarcacoesDashboardService`): marcacoes, realizadas, futuras, faltas, canceladas, clientes;
  *   confirmadas / nao_confirmadas (`confirmation`), confirmadas_sms / confirmadas_email (`confirmationChannel`), canal_agenda / canal_booking (`channel`), servico (`services`);
  *   tabela Equipa = as mesmas métricas com o filtro `tecnica`;
- *   secção Cancelamentos e Faltas = cancelamentos (filtros `motivo`, `quem`), cancelamentos_24h, cancelamentos_prazo, correcoes, faltas com `motivo`,
+ *   secção Cancelamentos e Faltas = cancelamentos (filtros `canal`, `motivo`, `quem`), cancelamentos_24h, cancelamentos_prazo, correcoes, faltas com `motivo`,
  *   faltas_clientes / faltas_repetentes; origem do booking = link_geral, link_tecnica (filtro `agente` = agents.id; 0 = removida), link_sem_registo.
  * - Financeiro: canceladas_* (ReceitaPerdidaService), por_receber (Pendentes, `pipeline`).
  * - Clientes (`ClientesDashboardService`): clientes_atendidos, clientes_novos, clientes_recorrentes.
@@ -240,7 +240,7 @@ final class DashboardDrilldownService
                     yield array_merge(
                         [$r['date'], $r['time'], $r['name'] ?? '—', $r['user_name'] ?? '—', $r['services'], $r['pill']['label'], $r['origin']],
                         // Texto livre (pode vir da cliente): sem deixar o Excel lê-lo como fórmula.
-                        $comMotivo ? [preg_replace('/^(?=[=+\-@\t\r])/', "'", $this->motivoTexto($event)), $this->quemTexto($event)] : [],
+                        $comMotivo ? [preg_replace('/^(?=[=+\-@\t\r])/', "'", $this->motivoTexto($event)), $this->canalTexto($event), $this->quemTexto($event)] : [],
                     );
                 }
             })();
@@ -248,7 +248,7 @@ final class DashboardDrilldownService
             return [
                 'header' => array_merge(
                     ['Data', 'Hora', 'Cliente', 'Técnica', 'Serviços', 'Estado', 'Origem'],
-                    $comMotivo ? ['Motivo', 'Cancelada por'] : [],
+                    $comMotivo ? ['Motivo', 'Cancelada em', 'Cancelada por'] : [],
                 ),
                 'rows' => $rows,
             ];
@@ -569,7 +569,7 @@ final class DashboardDrilldownService
                 if ($this->mostraMotivo($metric, $filters)) {
                     $row['lines'][] = 'Motivo: '.Str::limit($this->motivoTexto($e), 200);
                     if ($e->status === CalendarEvent::STATUS_CANCELADO && $metric !== 'correcoes') {
-                        $row['lines'][] = 'Cancelada por: '.$this->quemTexto($e);
+                        $row['lines'][] = 'Cancelada em: '.$this->canalTexto($e).' · por: '.$this->quemTexto($e);
                     }
                 }
 
@@ -608,6 +608,32 @@ final class DashboardDrilldownService
         return $motivo['key'] === MarcacaoTerminalReasons::MOTIVO_OUTROS ? Str::squish((string) $e->cancellation_reason) : $motivo['label'];
     }
 
+    /** @return array{canal: string, key: string, label: string} */
+    private function linhaDe(CalendarEvent $e): array
+    {
+        return MarcacaoTerminalReasons::linhaCancelamento(
+            $e->cancellation_channel,
+            $e->cancelled_by,
+            $e->cancellation_reason,
+            $e->terminal_reason_id !== null ? (int) $e->terminal_reason_id : null,
+            $this->reasonCatalog,
+        );
+    }
+
+    /** Onde foi feito o cancelamento, para a lista e o CSV. */
+    private function canalTexto(CalendarEvent $e): string
+    {
+        if ($e->status !== CalendarEvent::STATUS_CANCELADO) {
+            return '';
+        }
+
+        return match ($e->cancellation_channel) {
+            CalendarEvent::CANCEL_CHANNEL_CONTA => 'Booking (área de cliente)',
+            CalendarEvent::CANCEL_CHANNEL_SMS => 'Booking (link do SMS/email)',
+            default => MarcacaoTerminalReasons::CANAIS[$this->linhaDe($e)['canal']],
+        };
+    }
+
     private function quemTexto(CalendarEvent $e): string
     {
         if ($e->status !== CalendarEvent::STATUS_CANCELADO) {
@@ -627,7 +653,12 @@ final class DashboardDrilldownService
         if ($this->motivoDe($e)['correction'] !== ($metric === 'correcoes')) {
             return false;
         }
-        if (! empty($filters['motivo']) && $this->motivoKey($e) !== $filters['motivo']) {
+        // Correções: motivo da agenda. Cancelamentos: canal (Booking / Agenda / Sem registo) e motivo dentro do canal.
+        $linha = $metric === 'correcoes' ? null : $this->linhaDe($e);
+        if (! empty($filters['canal']) && ($linha['canal'] ?? null) !== $filters['canal']) {
+            return false;
+        }
+        if (! empty($filters['motivo']) && ($linha['key'] ?? $this->motivoKey($e)) !== $filters['motivo']) {
             return false;
         }
         $quem = MarcacaoTerminalReasons::quemCancelou($e->cancelled_by, $e->cancellation_reason);
@@ -656,7 +687,7 @@ final class DashboardDrilldownService
     private function whereEvent(Builder $query, \Closure $keep): void
     {
         $ids = (clone $query)
-            ->get(['id', 'status', 'start_at', 'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'avisou_dentro_prazo', 'cancellation_evaluated_at', 'notice_overridden', 'incident_waived_at'])
+            ->get(['id', 'status', 'start_at', 'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'cancellation_channel', 'avisou_dentro_prazo', 'cancellation_evaluated_at', 'notice_overridden', 'incident_waived_at'])
             ->filter($keep)->pluck('id')->all();
         $query->whereIn('id', $ids ?: [0]);
     }

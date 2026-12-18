@@ -226,7 +226,7 @@ final class MarcacoesDashboardService
             ->select([
                 'id', 'start_at', 'end_at', 'status', 'user_id', 'client_id', 'marcacao_source',
                 'cancellation_evaluated_at', 'avisou_dentro_prazo', 'client_confirmed_channel',
-                'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'notice_overridden', 'incident_waived_at', 'booking_link', 'booking_link_agent_id',
+                'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'cancellation_channel', 'notice_overridden', 'incident_waived_at', 'booking_link', 'booking_link_agent_id',
             ])
             ->selectRaw('EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) as has_booking')
             ->orderBy('start_at')
@@ -258,6 +258,7 @@ final class MarcacoesDashboardService
                     'reason_id' => $r->terminal_reason_id !== null ? (int) $r->terminal_reason_id : null,
                     'waived' => $r->incident_waived_at !== null,
                     'cancelled_by' => $r->cancelled_by,
+                    'channel' => $r->cancellation_channel,
                     'booking_link' => $r->booking_link,
                     'booking_link_agent_id' => $r->booking_link_agent_id !== null ? (int) $r->booking_link_agent_id : null,
                 ];
@@ -786,7 +787,7 @@ final class MarcacoesDashboardService
             'prazo_base' => $evaluated->count(),
             'dentro_prazo' => $withinNotice,
             'pct_dentro_prazo' => $evaluated->isNotEmpty() ? (int) round($withinNotice / $evaluated->count() * 100) : null,
-            'motivos' => $this->reasons($cancelled, $catalog),
+            'motivos' => $this->cancellationGroups($cancelled, $catalog),
             'correcoes' => ['total' => $corrections->count(), 'motivos' => $this->reasons($corrections, $catalog)],
         ];
     }
@@ -802,6 +803,34 @@ final class MarcacoesDashboardService
         }
 
         return max(0, $cancelledAt->diffInMinutes($start, false)) / 60;
+    }
+
+    /**
+     * Cancelamentos por onde foram feitos (Booking, Agenda, Sem registo) e, dentro de cada um, por motivo.
+     * % sobre o total de cancelamentos (sem correções).
+     *
+     * @param  Collection<int, object>  $rows
+     * @return list<array{key: string, label: string, total: int, pct: float, motivos: list<array{key: string, label: string, total: int, pct: float}>}>
+     */
+    private function cancellationGroups(Collection $rows, TerminalReasonCatalog $catalog): array
+    {
+        $total = $rows->count();
+        $linhas = $rows->map(fn ($r) => MarcacaoTerminalReasons::linhaCancelamento($r->channel, $r->cancelled_by, $r->reason, $r->reason_id, $catalog));
+        $pct = fn (int $n) => $total > 0 ? round($n / $total * 100, 1) : 0.0;
+        $out = [];
+        foreach (MarcacaoTerminalReasons::CANAIS as $canal => $label) {
+            $doCanal = $linhas->where('canal', $canal);
+            if ($doCanal->isEmpty()) {
+                continue;
+            }
+            $motivos = $canal === MarcacaoTerminalReasons::CANAL_SEM_REGISTO ? [] : $doCanal->groupBy('key')
+                ->map(fn (Collection $g) => ['key' => $g->first()['key'], 'label' => $g->first()['label'], 'total' => $g->count(), 'pct' => $pct($g->count())])
+                ->sortBy([['total', 'desc'], ['label', 'asc']])
+                ->values()->all();
+            $out[] = ['key' => $canal, 'label' => $label, 'total' => $doCanal->count(), 'pct' => $pct($doCanal->count()), 'motivos' => $motivos];
+        }
+
+        return $out;
     }
 
     /**

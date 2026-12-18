@@ -2234,9 +2234,13 @@ class CalendarController extends Controller
                 $update['cancellation_type'] = $validated['cancellation_type'] ?? $newStatus;
                 $update['refund_reserva'] = array_key_exists('refund_reserva', $validated) ? (bool) $validated['refund_reserva'] : null;
                 $update['avisou_dentro_prazo'] = array_key_exists('avisou_dentro_prazo', $validated) ? (bool) $validated['avisou_dentro_prazo'] : null;
+                if ($newStatus === CalendarEvent::STATUS_CANCELADO) {
+                    $update['cancellation_channel'] = CalendarEvent::CANCEL_CHANNEL_AGENDA;
+                }
             } else {
                 $update['cancellation_reason'] = null;
                 $update['terminal_reason_id'] = null;
+                $update['cancellation_channel'] = null;
                 $update['cancellation_notes'] = null;
                 $update['cancellation_type'] = null;
                 $update['refund_reserva'] = null;
@@ -2665,6 +2669,7 @@ class CalendarController extends Controller
                 'cancelled_by' => ! empty($validated['is_correction']) ? null : ($validated['cancelled_by'] ?? null),
                 'terminal_reason_id' => $validated['terminal_reason_id'] ?? null,
                 'waives_incident' => (bool) ($validated['waives_incident'] ?? false),
+                'channel' => CalendarEvent::CANCEL_CHANNEL_AGENDA,
                 'notice_override' => (bool) ($validated['notice_override'] ?? false),
                 'created_by_type' => ClientWalletTransaction::CREATED_BY_STAFF,
                 'created_by_user_id' => $request->user()?->id,

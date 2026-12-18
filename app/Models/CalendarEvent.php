@@ -23,6 +23,13 @@ class CalendarEvent extends Model
     /** Quem cancelou (cancelamento na Agenda). A loja nunca conta como falta e devolve sempre o valor em créditos. */
     public const CANCELLED_BY_CLIENT = 'cliente';
 
+    /** Onde foi feito o cancelamento (`cancellation_channel`). */
+    public const CANCEL_CHANNEL_AGENDA = 'agenda';
+
+    public const CANCEL_CHANNEL_CONTA = 'conta';
+
+    public const CANCEL_CHANNEL_SMS = 'sms';
+
     public const CANCELLED_BY_STORE = 'loja';
 
     use BelongsToStore, LogsActivity;
@@ -366,6 +373,7 @@ class CalendarEvent extends Model
         'refund_reserva',
         'avisou_dentro_prazo',
         'cancelled_by',
+        'cancellation_channel',
         'notice_overridden',
         'cancellation_evaluated_at',
         'cancellation_notice_hours_applied',

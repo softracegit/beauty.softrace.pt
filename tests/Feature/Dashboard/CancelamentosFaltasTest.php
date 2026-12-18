@@ -141,10 +141,13 @@ class CancelamentosFaltasTest extends TestCase
         $this->assertSame(100, array_sum($c['quem_pct']));
         $this->assertSame([3, 44.0, 1], [$c['antecedencia_base'], $c['antecedencia_media_horas'], $c['em_cima_da_hora']]); // 48, 72, 12
         $this->assertSame([4, 3, 75], [$c['prazo_base'], $c['dentro_prazo'], $c['pct_dentro_prazo']]);
-        $this->assertSame(
-            ['Cliente pediu para cancelar' => 2, 'Outros motivos' => 2, 'Sem motivo registado' => 2, 'Cancelado online, sem motivo' => 1],
-            array_column($c['motivos'], 'total', 'label'),
-        );
+        // Por onde foram feitos: texto automático do booking → Booking; motivo das Definições ou «loja» → Agenda;
+        // texto livre antigo, vazio ou importado → Sem registo.
+        $this->assertSame([
+            'Booking' => [1, ['Sem motivo (antigas)' => 1]],
+            'Agenda' => [3, ['Cliente pediu para cancelar' => 2, 'Outra razão' => 1]],
+            'Sem registo' => [3, []],
+        ], $this->grupos($c));
         $this->assertSame(3, $c['correcoes']['total']);
 
         // Cada número = a sua lista.
@@ -155,18 +158,17 @@ class CancelamentosFaltasTest extends TestCase
         foreach ($c['quem'] as $quem => $n) {
             $this->assertSame($n, $this->total('cancelamentos', ['quem' => $quem]), $quem);
         }
-        foreach ($c['motivos'] as $m) {
-            $this->assertSame($m['total'], $this->total('cancelamentos', ['motivo' => $m['key']]), $m['key']);
-        }
+        $this->assertGruposBatemComListas($c);
         foreach ($c['correcoes']['motivos'] as $m) {
             $this->assertSame($m['total'], $this->total('correcoes', ['motivo' => $m['key']]), $m['key']);
         }
 
-        // «Outros»: o texto aparece na lista e no CSV (sem ser lido como fórmula).
-        $this->lista('cancelamentos', ['motivo' => 'outros'])->assertSee('Motivo: Técnica doente')->assertSee('Cancelada por: Loja');
-        $csv = $this->lista('cancelamentos', ['motivo' => 'outros', 'formato' => 'csv'])->streamedContent();
-        $this->assertStringContainsString('Motivo;"Cancelada por"', $csv);
-        $this->assertStringContainsString("\"'=Fiquei doente, desculpem\";Cliente", $csv);
+        // «Outra razão»: o texto aparece na lista e no CSV (sem ser lido como fórmula).
+        $this->lista('cancelamentos', ['canal' => 'agenda', 'motivo' => 'outros'])
+            ->assertSee('Motivo: Técnica doente')->assertSee('Cancelada em: Agenda · por: Loja');
+        $csv = $this->lista('cancelamentos', ['canal' => 'sem_registo', 'formato' => 'csv'])->streamedContent();
+        $this->assertStringContainsString('Motivo;"Cancelada em";"Cancelada por"', $csv);
+        $this->assertStringContainsString("\"'=Fiquei doente, desculpem\";\"Sem registo\";Cliente", $csv);
 
         $response->assertSee('Cancelamentos (7)')->assertSee('Correções da agenda')
             ->assertSee('10 canceladas = 7 cancelamentos + 3 correções');
@@ -192,13 +194,51 @@ class CancelamentosFaltasTest extends TestCase
         $pediu->update(['name' => 'A cliente pediu']);
 
         $c = $this->pagina()->viewData('dash')['cancelamentos'];
-        $this->assertSame(['A cliente pediu' => 1, 'Outros motivos' => 1, 'Técnica doente' => 1], array_column($c['motivos'], 'total', 'label'));
+        $this->assertSame([
+            'Agenda' => [2, ['A cliente pediu' => 1, 'Técnica doente' => 1]],
+            'Sem registo' => [1, []],
+        ], $this->grupos($c));
         $this->assertSame(['Erro de sistema' => 1], array_column($c['correcoes']['motivos'], 'total', 'label'));
         $this->assertSame([3, 2, 1], [$c['antecedencia_base'], $c['prazo_base'], $c['dentro_prazo']]);
         $this->assertSame($c['dentro_prazo'], $this->total('cancelamentos_prazo'));
         $this->assertSame(1, $this->total('correcoes'));
-        foreach ($c['motivos'] as $m) {
-            $this->assertSame($m['total'], $this->total('cancelamentos', ['motivo' => $m['key']]), $m['label']);
+        $this->assertGruposBatemComListas($c);
+    }
+
+    /** Canal gravado no cancelamento: área de cliente e link do SMS → Booking; agenda → Agenda, mesmo com texto livre. */
+    public function test_canal_gravado_separa_booking_e_agenda(): void
+    {
+        $this->cancelada('Estou doente, peço desculpa', 'cliente', 30, true)->update(['cancellation_channel' => 'conta']);
+        $this->cancelada('Tive um imprevisto no trabalho', 'cliente', 3, false)->update(['cancellation_channel' => 'sms']);
+        $this->cancelada('Ligou a dizer que tinha um funeral', 'cliente', 10, false)->update(['cancellation_channel' => 'agenda']);
+        $this->cancelada(R::CLIENTE_PEDIU, 'cliente', 50, true)->update(['cancellation_channel' => 'agenda']);
+
+        $c = $this->pagina()->assertSee('Motivo escrito pela cliente')->viewData('dash')['cancelamentos'];
+
+        $this->assertSame([
+            'Booking' => [2, ['Motivo escrito pela cliente' => 2]],
+            'Agenda' => [2, ['Cliente pediu para cancelar' => 1, 'Outra razão' => 1]],
+        ], $this->grupos($c));
+        $this->assertSame(100.0, array_sum(array_column($c['motivos'], 'pct')));
+        $this->assertGruposBatemComListas($c);
+        $this->lista('cancelamentos', ['canal' => 'booking', 'motivo' => 'escrito'])
+            ->assertSee('Estou doente, peço desculpa')->assertSee('Booking (link do SMS/email)')->assertSee('Booking (área de cliente)');
+    }
+
+    /** @return array<string, array{0: int, 1: array<string, int>}> */
+    private function grupos(array $c): array
+    {
+        return collect($c['motivos'])->mapWithKeys(fn (array $g) => [$g['label'] => [$g['total'], array_column($g['motivos'], 'total', 'label')]])->all();
+    }
+
+    /** Cada linha de grupo e cada motivo dentro do grupo abrem uma lista com o mesmo número. */
+    private function assertGruposBatemComListas(array $c): void
+    {
+        foreach ($c['motivos'] as $g) {
+            $this->assertSame($g['total'], $this->total('cancelamentos', ['canal' => $g['key']]), $g['label']);
+            foreach ($g['motivos'] as $m) {
+                $this->assertSame($m['total'], $this->total('cancelamentos', ['canal' => $g['key'], 'motivo' => $m['key']]), $g['label'].' · '.$m['label']);
+            }
         }
     }
 

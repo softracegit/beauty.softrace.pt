@@ -578,6 +578,7 @@ class DashboardController extends Controller
             // Cancelamentos e faltas (motivo agrupado, quem cancelou) e origem do booking (técnica do link; 0 = removida).
             'motivo' => ['nullable', 'string', 'max:60', 'regex:/^[a-z0-9_]+$/'],
             'quem' => ['nullable', 'in:cliente,loja,sem_registo'],
+            'canal' => ['nullable', 'in:booking,agenda,sem_registo'],
             'agente' => ['nullable', 'integer', 'min:0'],
         ]);
 
@@ -599,6 +600,7 @@ class DashboardController extends Controller
             'dia' => isset($validated['dia']) ? (int) $validated['dia'] : null,
             'motivo' => $validated['motivo'] ?? null,
             'quem' => $validated['quem'] ?? null,
+            'canal' => $validated['canal'] ?? null,
             'agente' => isset($validated['agente']) ? (int) $validated['agente'] : null,
         ], fn ($v) => $v !== null && $v !== '');
         if ($isTecnica) {
@@ -2313,14 +2315,13 @@ class DashboardController extends Controller
     {
         $user = auth()->user();
         $filter = StoreContextPreference::resolveFilter($user, $request, true);
+        // Só guarda quando se escolheu no seletor (?loja=); abrir o dashboard não muda a loja da agenda.
+        StoreContextPreference::rememberFilter($request, $filter);
         if ($filter['store_id'] !== null) {
-            StoreContextPreference::persist($request, $filter['store_id']);
             $store = Store::query()->find($filter['store_id']);
             if ($store) {
                 app(CurrentStore::class)->set($store);
             }
-        } else {
-            StoreContextPreference::persistAll($request);
         }
         $this->dashboardStoreIds = $filter['store_ids'];
 

@@ -16,6 +16,14 @@ final class StoreContextPreference
 {
     public const COOKIE_NAME = 'crm_store_context';
 
+    /**
+     * Escolha do filtro «Todas / loja» dos dashboards e relatórios, à parte da loja da agenda: só muda quando se
+     * escolhe no seletor dessas páginas (?loja=), não quando a agenda muda de loja (ex.: abrir uma marcação de outra loja).
+     */
+    public const FILTER_COOKIE_NAME = 'crm_store_filter';
+
+    public const FILTER_SESSION_KEY = 'store_filter';
+
     /** 1 ano */
     public const COOKIE_MINUTES = 525600;
 
@@ -73,21 +81,25 @@ final class StoreContextPreference
             abort(503, 'A sua conta não está associada a uma loja. Contacte o administrador.');
         }
 
+        $all = ['store_id' => null, 'scope' => self::SCOPE_ALL, 'store_ids' => $ids];
         $raw = $request->query(self::QUERY_STORE);
         if ($allowAll && self::isAllScopeParam($raw)) {
-            return [
-                'store_id' => null,
-                'scope' => self::SCOPE_ALL,
-                'store_ids' => $ids,
-            ];
+            return $all;
         }
 
-        if ($allowAll && ($raw === null || $raw === '') && self::cookieIsAll($request)) {
-            return [
-                'store_id' => null,
-                'scope' => self::SCOPE_ALL,
-                'store_ids' => $ids,
-            ];
+        // Sem ?loja: a última escolha feita no seletor destas páginas (sessão, depois cookie).
+        if ($raw === null || $raw === '') {
+            $saved = self::savedFilter($request);
+            if ($saved === self::SCOPE_ALL && $allowAll) {
+                return $all;
+            }
+            if (is_int($saved) && in_array($saved, $ids, true)) {
+                return ['store_id' => $saved, 'scope' => 'loja', 'store_ids' => [$saved]];
+            }
+            // Ainda sem escolha guardada (antes desta preferência): «todas» no cookie antigo.
+            if ($saved === null && $allowAll && self::cookieIsAll($request)) {
+                return $all;
+            }
         }
 
         $storeId = self::resolveStoreId($user, $request);
@@ -122,6 +134,38 @@ final class StoreContextPreference
         }
 
         return self::resolveFilter($user, $request, true);
+    }
+
+    /**
+     * Guarda a escolha do seletor dos dashboards/relatórios, só quando veio no pedido (?loja=).
+     * Escolher uma loja concreta aí também passa a ser a loja da agenda (como antes); «Todas» não mexe na agenda.
+     *
+     * @param  array{store_id: ?int, scope: string, store_ids: list<int>}  $filter
+     */
+    public static function rememberFilter(Request $request, array $filter): void
+    {
+        $raw = $request->query(self::QUERY_STORE);
+        if ($raw === null || $raw === '') {
+            return;
+        }
+        $value = $filter['store_id'] === null ? self::SCOPE_ALL : (string) $filter['store_id'];
+        $request->session()->put(self::FILTER_SESSION_KEY, $value);
+        cookie()->queue(cookie(self::FILTER_COOKIE_NAME, $value, self::COOKIE_MINUTES, '/', null, null, false, false, 'lax'));
+        if ($filter['store_id'] !== null) {
+            self::persist($request, (int) $filter['store_id']);
+        }
+    }
+
+    /** 'todas', id da loja, ou null se ainda não houve escolha. */
+    private static function savedFilter(Request $request): string|int|null
+    {
+        $raw = $request->hasSession() ? $request->session()->get(self::FILTER_SESSION_KEY) : null;
+        $raw ??= $request->cookie(self::FILTER_COOKIE_NAME);
+        if (self::isAllScopeParam($raw)) {
+            return self::SCOPE_ALL;
+        }
+
+        return self::parseStoreIdParam($raw);
     }
 
     public static function persist(Request $request, int $storeId): void

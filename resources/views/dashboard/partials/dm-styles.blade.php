@@ -163,6 +163,8 @@
     .dm-stat-pct { font-size: 0.8125rem; font-weight: 600; color: var(--muted-color); }
     .dm-quem { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border-color); }
     .dm-motivos-bar { width: 35%; }
+    .dm-motivos .dm-motivo-grupo td { font-weight: 600; background: var(--background-color); }
+    .dm-motivos .dm-motivo-sub td:first-child { padding-left: 1.75rem; }
     .dm-motivos-bar .progress { height: 0.5rem; }
     .dm-subhead, .dm-correcoes-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
     .dm-subhead { padding: 1.1rem 0.75rem 0.4rem; }

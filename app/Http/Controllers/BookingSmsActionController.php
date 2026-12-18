@@ -116,6 +116,7 @@ class BookingSmsActionController extends Controller
                 $cancelResult = $this->cancellationService->cancel($calendarEvent, [
                     'cancellation_reason' => $finalReason,
                     'cancelled_by' => CalendarEvent::CANCELLED_BY_CLIENT,
+                    'channel' => CalendarEvent::CANCEL_CHANNEL_SMS,
                     'block_if_outside_notice_period' => true,
                     'notify_client' => true,
                     'notify_team' => true,

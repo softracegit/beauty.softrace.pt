@@ -100,6 +100,60 @@ final class MarcacaoTerminalReasons
         return ['key' => self::MOTIVO_OUTROS, 'label' => 'Outros motivos', 'correction' => false];
     }
 
+    public const CANAL_BOOKING = 'booking';
+
+    public const CANAL_AGENDA = 'agenda';
+
+    public const CANAL_SEM_REGISTO = 'sem_registo';
+
+    /** @var array<string, string> */
+    public const CANAIS = [
+        self::CANAL_BOOKING => 'Booking',
+        self::CANAL_AGENDA => 'Agenda',
+        self::CANAL_SEM_REGISTO => 'Sem registo',
+    ];
+
+    /**
+     * Onde foi feito um cancelamento: o canal gravado (`cancellation_channel`); nas antigas, só quando não há dúvida
+     * (texto automático do booking → booking; motivo das Definições ou «loja» → agenda). Texto livre antigo: sem registo.
+     */
+    public static function canalCancelamento(?string $channel, ?string $cancelledBy, ?string $reason, ?int $reasonId = null, ?TerminalReasonCatalog $catalog = null): string
+    {
+        return match (true) {
+            in_array($channel, [CalendarEvent::CANCEL_CHANNEL_CONTA, CalendarEvent::CANCEL_CHANNEL_SMS], true) => self::CANAL_BOOKING,
+            $channel === CalendarEvent::CANCEL_CHANNEL_AGENDA => self::CANAL_AGENDA,
+            self::isOnlineSemMotivo($reason) => self::CANAL_BOOKING,
+            $cancelledBy === CalendarEvent::CANCELLED_BY_STORE,
+            $catalog?->resolve(CalendarEvent::STATUS_CANCELADO, $reasonId, $reason) !== null => self::CANAL_AGENDA,
+            default => self::CANAL_SEM_REGISTO,
+        };
+    }
+
+    /**
+     * Linha da tabela de cancelamentos: canal e motivo dentro do canal. Booking: o texto é da cliente, por isso não
+     * se agrupa (motivo escrito / sem motivo). Agenda: os motivos das Definições, «Outra razão» e sem motivo.
+     *
+     * @return array{canal: string, key: string, label: string}
+     */
+    public static function linhaCancelamento(?string $channel, ?string $cancelledBy, ?string $reason, ?int $reasonId = null, ?TerminalReasonCatalog $catalog = null): array
+    {
+        $canal = self::canalCancelamento($channel, $cancelledBy, $reason, $reasonId, $catalog);
+        if ($canal === self::CANAL_BOOKING) {
+            return TerminalReasonCatalog::normalize($reason) === '' || self::isOnlineSemMotivo($reason)
+                ? ['canal' => $canal, 'key' => 'sem_motivo', 'label' => 'Sem motivo (antigas)']
+                : ['canal' => $canal, 'key' => 'escrito', 'label' => 'Motivo escrito pela cliente'];
+        }
+        if ($canal === self::CANAL_SEM_REGISTO) {
+            return ['canal' => $canal, 'key' => self::CANAL_SEM_REGISTO, 'label' => 'Sem registo'];
+        }
+        $motivo = self::motivo(CalendarEvent::STATUS_CANCELADO, $reason, $reasonId, $catalog);
+        if ($motivo['key'] === self::MOTIVO_OUTROS) {
+            $motivo['label'] = 'Outra razão';
+        }
+
+        return ['canal' => $canal, 'key' => $motivo['key'], 'label' => $motivo['label']];
+    }
+
     public static function isCorrecao(?string $reason, ?int $reasonId = null, ?TerminalReasonCatalog $catalog = null): bool
     {
         return self::motivo(CalendarEvent::STATUS_CANCELADO, $reason, $reasonId, $catalog)['correction'];

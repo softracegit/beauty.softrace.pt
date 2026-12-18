@@ -158,6 +158,7 @@ class MotivosCancelamentoTest extends TestCase
         $this->assertSame($motivo->id, $event->terminal_reason_id);
         $this->assertSame('cliente', $event->cancelled_by);
         $this->assertFalse((bool) $event->notice_overridden);
+        $this->assertSame(CalendarEvent::CANCEL_CHANNEL_AGENDA, $event->cancellation_channel);
         $this->assertSame(2000, $this->client->fresh()->wallet_balance_cents);
         $this->assertSame(0, $this->faltasQueContam());
     }
@@ -219,6 +220,7 @@ class MotivosCancelamentoTest extends TestCase
         $this->assertSame(CalendarEvent::STATUS_AGENDADO, $event->status);
         $this->assertNull($event->terminal_reason_id);
         $this->assertNull($event->incident_waived_at);
+        $this->assertNull($event->cancellation_channel);
     }
 
     public function test_definicoes_criar_editar_ordenar_e_apagar(): void
@@ -265,6 +267,29 @@ class MotivosCancelamentoTest extends TestCase
         $this->cancelar($this->marcacaoPaga(), ['cancellation_reason' => 'Marcação duplicada'])->assertOk();
         $this->as($this->admin)->delete(route('definicoes.motivos.destroy', $usado));
         $this->assertFalse($usado->fresh()->is_active);
+    }
+
+    /** A migração do canal só classifica as antigas quando não há dúvida; o resto fica sem registo. */
+    public function test_migracao_do_canal_classifica_as_antigas(): void
+    {
+        $start = Carbon::parse('2026-06-10 10:00', 'Europe/Lisbon')->utc();
+        $antiga = fn (array $extra) => CalendarEvent::query()->create($extra + [
+            'store_id' => $this->store->id, 'event_type' => CalendarEvent::TYPE_MARCACAO, 'status' => CalendarEvent::STATUS_CANCELADO,
+            'title' => 'Antiga', 'start_at' => $start, 'end_at' => $start->copy()->addHour(),
+        ]);
+        $sms = $antiga(['cancellation_reason' => 'Cancelado pelo cliente via link SMS.']);
+        $conta = $antiga(['cancellation_reason' => 'Cancelled by the customer in the account area.']);
+        $motivo = $antiga(['cancellation_reason' => 'Cliente pediu para cancelar', 'terminal_reason_id' => $this->motivo('Cliente pediu para cancelar')->id]);
+        $loja = $antiga(['cancellation_reason' => 'Técnica doente', 'cancelled_by' => 'loja']);
+        $livre = $antiga(['cancellation_reason' => 'Fiquei doente', 'cancelled_by' => 'cliente']);
+        $migration = require database_path('migrations/2026_12_18_190000_add_cancellation_channel_to_calendar_events_table.php');
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame(
+            ['sms', 'conta', 'agenda', 'agenda', null],
+            [$sms->fresh()->cancellation_channel, $conta->fresh()->cancellation_channel, $motivo->fresh()->cancellation_channel, $loja->fresh()->cancellation_channel, $livre->fresh()->cancellation_channel],
+        );
     }
 
     /** A migração cria os predefinidos nas marcas que já existem e liga-lhes as marcações antigas com o mesmo texto. */

@@ -41,6 +41,7 @@ class AppointmentCancellationService
      *     notice_override?: bool,
      *     terminal_reason_id?: int|null,
      *     waives_incident?: bool,
+     *     channel?: string|null,
      * }  $options  `waives_incident`: o motivo nunca conta como falta (Definições) → como dentro do prazo, e fica «não conta».
      */
     public function cancel(CalendarEvent $event, array $options = []): AppointmentCancellationResult
@@ -184,6 +185,9 @@ class AppointmentCancellationService
                 'cancellation_notes' => trim((string) ($options['cancellation_notes'] ?? '')) ?: null,
                 'avisou_dentro_prazo' => $withinNotice,
                 'cancelled_by' => $cancelledBy,
+                // Onde foi feito: agenda, conta (área de cliente) ou sms (link do SMS/email).
+                'cancellation_channel' => in_array($options['channel'] ?? null, [CalendarEvent::CANCEL_CHANNEL_AGENDA, CalendarEvent::CANCEL_CHANNEL_CONTA, CalendarEvent::CANCEL_CHANNEL_SMS], true)
+                    ? $options['channel'] : null,
                 'notice_overridden' => $noticeOverridden,
                 'refund_reserva' => $refundReserva,
                 'cancellation_evaluated_at' => $policy->evaluatedAtLocal->copy()->utc(),

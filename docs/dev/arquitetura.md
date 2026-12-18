@@ -7,6 +7,7 @@
 - `Agent` liga um `User` a uma loja (uma técnica que mudou de loja tem um agente em cada). Dados de uma técnica "de sempre" devem juntar todos os seus agentes/lojas.
 - Loja atual: `current_store()` / `current_store_id()` (sessão `SetCurrentStore::SESSION_KEY`). Organização: `current_organization_id()`.
 - Filtro de loja nos dashboards: `StoreContextPreference` + partial `store-context-filter` (admin pode ver "todas as lojas" = total da marca).
+- O filtro dos dashboards e relatórios fica guardado à parte da loja da agenda (sessão `store_filter` + cookie `crm_store_filter`) e só muda quando vem `?loja=` nessas páginas (`StoreContextPreference::rememberFilter`). Mudar de loja na agenda, ou abrir uma marcação de outra loja, não o altera. Escolher uma loja concreta no seletor do dashboard também muda a loja da agenda; «Todas» não.
 
 ## Perfis (`App\Models\User`)
 | Role | Quem | Notas |

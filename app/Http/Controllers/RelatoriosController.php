@@ -1537,11 +1537,8 @@ class RelatoriosController extends Controller
         abort_unless($user instanceof User, 403);
 
         $filter = StoreContextPreference::resolveFilter($user, $request, true);
-        if ($filter['store_id'] !== null) {
-            StoreContextPreference::persist($request, $filter['store_id']);
-        } else {
-            StoreContextPreference::persistAll($request);
-        }
+        // Só guarda quando se escolheu no seletor (?loja=); a loja da agenda não muda este filtro.
+        StoreContextPreference::rememberFilter($request, $filter);
 
         return $filter;
     }

@@ -121,6 +121,7 @@ class AppointmentReactivationService
                 'cancellation_type' => null,
                 'cancellation_reason' => null,
                 'terminal_reason_id' => null,
+                'cancellation_channel' => null,
                 'incident_waived_at' => null,
                 'incident_waived_reason' => null,
                 'incident_waived_by_user_id' => null,
