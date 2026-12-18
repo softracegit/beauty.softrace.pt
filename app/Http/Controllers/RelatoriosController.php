@@ -1126,6 +1126,7 @@ class RelatoriosController extends Controller
         $headers = [
             'Data venda',
             'N.º fatura',
+            'Tipo de pagamento',
             'Colaborador(a)',
             'Cliente',
             'Serviço',
@@ -1144,6 +1145,7 @@ class RelatoriosController extends Controller
                 [
                     $linha->data_emissao ? DateTimeDisplay::businessDate($linha->data_emissao) : '',
                     $linha->numero_fatura ?? '',
+                    $linha->tipo_pagamento ?? '',
                     $linha->tecnico,
                     $linha->cliente,
                     $linha->servico,
@@ -1166,6 +1168,7 @@ class RelatoriosController extends Controller
                 '',
                 '',
                 '',
+                '',
                 'Total comissões a pagar (c/ IVA)',
                 '',
                 '',
@@ -1176,7 +1179,7 @@ class RelatoriosController extends Controller
             ],
         ], null, 'A'.$rowIndex);
 
-        foreach (range('A', 'K') as $col) {
+        foreach (range('A', 'L') as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 

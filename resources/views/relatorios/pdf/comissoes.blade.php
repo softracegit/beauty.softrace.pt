@@ -64,7 +64,7 @@
                 <td class="text-nowrap">{{ $linha->data_emissao ? \App\Support\DateTimeDisplay::businessDate($linha->data_emissao) : '—' }}</td>
                 @break
               @case('numero_fatura')
-                <td class="text-nowrap">{{ $linha->numero_fatura ?: '—' }}</td>
+                <td class="text-nowrap">{{ $linha->numero_fatura ?: '—' }}@if(!empty($linha->tipo_pagamento))<br><span style="font-size: 85%; color: #666;">{{ $linha->tipo_pagamento }}</span>@endif</td>
                 @break
               @case('colaborador')
                 <td>{{ $linha->tecnico }}</td>

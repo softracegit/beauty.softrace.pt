@@ -188,7 +188,12 @@
               data-comissao-com-iva="{{ $linha->comissao_com_iva }}"
               data-comissao-sem-iva="{{ $linha->comissao_sem_iva }}">
               <td class="text-nowrap">{{ $linha->data_emissao ? \App\Support\DateTimeDisplay::businessDate($linha->data_emissao) : '—' }}</td>
-              <td class="text-nowrap">{{ $linha->numero_fatura ?: '—' }}</td>
+              <td class="text-nowrap">
+                {{ $linha->numero_fatura ?: '—' }}
+                @if(!empty($linha->tipo_pagamento))
+                  <div class="small text-muted">{{ $linha->tipo_pagamento }}</div>
+                @endif
+              </td>
               <td>{{ $linha->tecnico }}</td>
               <td>{{ $linha->cliente }}</td>
               <td>{{ $linha->servico }}</td>

@@ -13,6 +13,7 @@ use App\Support\TechnicianFilterUserId;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class ComissoesReportService
 {
@@ -189,10 +190,17 @@ class ComissoesReportService
         $lines = collect();
         $euroCounted = [];
         $retentionEuroCounted = [];
+        [$prepaymentsWithFinal, $finalsWithPrepayment] = $this->prepaymentLinks($sales);
 
         foreach ($sales as $sale) {
+            $isPrepayment = $sale->scope === Sale::SCOPE_BOOKING_RESERVA;
+            // Pré-pagamento com fatura final: retenção e comissão em € só na final (senão contavam 2× na mesma marcação).
+            // Sem fatura final (pago a 100 % no booking) ficam no pré-pagamento.
+            $skipFixed = $isPrepayment && isset($prepaymentsWithFinal[(int) $sale->id]);
+            $tipo = $isPrepayment ? 'Pré-pagamento' : (isset($finalsWithPrepayment[(int) $sale->id]) ? 'Pagamento final' : null);
             $lines = $lines->merge(
-                $this->linesForSale($sale, $agents, $servicoFilter, $tecnicoFilter, $euroCounted, $retentionEuroCounted)
+                $this->linesForSale($sale, $agents, $servicoFilter, $tecnicoFilter, $euroCounted, $retentionEuroCounted, $skipFixed)
+                    ->each(fn (object $line) => $line->tipo_pagamento = $tipo)
             );
         }
 
@@ -213,6 +221,62 @@ class ComissoesReportService
     }
 
     /**
+     * Ligação entre pré-pagamentos e faturas finais da mesma marcação (por qualquer data, não só a do relatório).
+     * Fatura final = outra venda não anulada da marcação (âncora ou marcação liquidada em `sale_calendar_events`).
+     *
+     * @param  Collection<int, Sale>  $sales
+     * @return array{0: array<int, true>, 1: array<int, true>} [pré-pagamentos com fatura final, faturas finais com pré-pagamento]
+     */
+    private function prepaymentLinks(Collection $sales): array
+    {
+        $eventsOf = function (Collection $subset): array {
+            $map = [];
+            foreach ($subset as $sale) {
+                if ((int) $sale->calendar_event_id > 0) {
+                    $map[(int) $sale->id][] = (int) $sale->calendar_event_id;
+                }
+            }
+            if ($subset->isNotEmpty()) {
+                DB::table('sale_calendar_events')->whereIn('sale_id', $subset->pluck('id')->all())->get(['sale_id', 'calendar_event_id'])
+                    ->each(function (object $r) use (&$map): void {
+                        $map[(int) $r->sale_id][] = (int) $r->calendar_event_id;
+                    });
+            }
+
+            return array_map(fn (array $ids) => array_values(array_unique($ids)), $map);
+        };
+        // Marcações com uma venda do tipo pedido (fora as vendas da lista, para não se contarem a si próprias).
+        $eventsWithSale = function (array $eventIds, bool $prepayment): array {
+            if ($eventIds === []) {
+                return [];
+            }
+            $scope = fn ($q) => $prepayment
+                ? $q->where('s.scope', Sale::SCOPE_BOOKING_RESERVA)
+                : $q->where(fn ($w) => $w->whereNull('s.scope')->orWhere('s.scope', '!=', Sale::SCOPE_BOOKING_RESERVA));
+            $direct = DB::table('sales as s')->whereIn('s.calendar_event_id', $eventIds)->where('s.status', '!=', Sale::STATUS_ANULADO)
+                ->tap($scope)->pluck('s.calendar_event_id');
+            $settled = DB::table('sale_calendar_events as sce')->join('sales as s', 's.id', '=', 'sce.sale_id')
+                ->whereIn('sce.calendar_event_id', $eventIds)->where('s.status', '!=', Sale::STATUS_ANULADO)
+                ->tap($scope)->pluck('sce.calendar_event_id');
+
+            return array_fill_keys($direct->merge($settled)->map(fn ($id) => (int) $id)->all(), true);
+        };
+
+        [$prepayments, $regular] = $sales->partition(fn (Sale $s) => $s->scope === Sale::SCOPE_BOOKING_RESERVA);
+        $prepayEvents = $eventsOf($prepayments);
+        $regularEvents = $eventsOf($regular);
+        $withFinal = $eventsWithSale(array_merge([], ...array_values($prepayEvents)), false);
+        $withPrepayment = $eventsWithSale(array_merge([], ...array_values($regularEvents)), true);
+
+        $pick = fn (array $eventsBySale, array $hits): array => array_fill_keys(array_keys(array_filter(
+            $eventsBySale,
+            fn (array $ids) => array_intersect_key(array_flip($ids), $hits) !== [],
+        )), true);
+
+        return [$pick($prepayEvents, $withFinal), $pick($regularEvents, $withPrepayment)];
+    }
+
+    /**
      * @param  Collection<int, Agent>  $agents
      * @param  array<string, true>  $euroCounted
      * @param  array<string, true>  $retentionEuroCounted
@@ -225,6 +289,7 @@ class ComissoesReportService
         ?int $tecnicoFilter,
         array &$euroCounted,
         array &$retentionEuroCounted,
+        bool $skipFixed = false,
     ): Collection {
         $anchorEventId = (int) ($sale->calendar_event_id ?? 0);
         if ($anchorEventId <= 0) {
@@ -282,14 +347,17 @@ class ComissoesReportService
             $unit = (string) ($commissionPeriod?->unit ?: Agent::COMMISSION_UNIT_PERCENT);
             $comissaoTaxa = $commissionPeriod?->formatDisplay();
 
-            $retentionPeriod = $agent?->retentionFeePeriodForDate($saleDate);
+            // Pré-pagamento com fatura final: sem retenção (fica na final).
+            $retentionPeriod = $skipFixed ? null : $agent?->retentionFeePeriodForDate($saleDate);
             // Em € a retenção deduz-se 1× por fatura+técnica; o badge só na linha onde foi aplicada.
             $retencaoTaxa = null;
             $retencaoComIva = 0.0;
             $retencaoSemIva = 0.0;
 
             // 1) Comissão sobre o valor (c/ ou s/ IVA). 2) Retenção descontada depois, no valor a pagar.
-            [$comissaoComIva, $comissaoSemIva] = $this->commissionAmounts(
+            [$comissaoComIva, $comissaoSemIva] = $skipFixed && $unit === Agent::COMMISSION_UNIT_EURO
+                ? [0.0, 0.0]
+                : $this->commissionAmounts(
                 $valorComIva,
                 $valorSemIva,
                 $rate,
@@ -340,7 +408,7 @@ class ComissoesReportService
                 'numero_fatura' => $sale->numero_fatura,
                 'tecnico' => (string) ($event?->user?->name ?? '—'),
                 'cliente' => (string) ($sale->client?->name ?? '—'),
-                'servico' => $this->serviceLabelForSaleItem($item),
+                'servico' => $this->serviceLabelForSaleItem($item, $sale),
                 'valor_com_iva' => $valorComIva,
                 'valor_sem_iva' => $valorSemIva,
                 'comissao_taxa' => $comissaoTaxa,
@@ -482,27 +550,36 @@ class ComissoesReportService
         return round(100 / 123, 6);
     }
 
-    private function serviceLabelForSaleItem(SaleItem $item): string
+    /**
+     * Nome do serviço da marcação, não o texto da fatura (que no pré-pagamento leva o título da marcação, com o
+     * nome da cliente, e nas consolidadas a hora). Pré-pagamento: os serviços da marcação. Sem marcação: o texto.
+     */
+    private function serviceLabelForSaleItem(SaleItem $item, ?Sale $sale = null): string
     {
-        $ces = $item->calendarEventService;
-        if ($ces && trim((string) ($ces->option_name ?? '')) !== '') {
-            return $ces->lineLabel();
+        if ($sale?->scope === Sale::SCOPE_BOOKING_RESERVA && $sale->calendarEvent) {
+            $labels = $sale->calendarEvent->eventServiceItems()->orderBy('sort_order')->get()
+                ->map(fn ($esi) => $esi->lineLabel())->filter()->unique();
+            if ($labels->isNotEmpty()) {
+                return $labels->implode(', ');
+            }
         }
 
-        $descricao = trim((string) $item->descricao);
-        if ($descricao !== '') {
-            return $descricao;
+        if ($item->tipo === SaleItem::TIPO_EXTRA && $item->extra) {
+            return '+ '.$item->extra->name;
+        }
+
+        $ces = $item->calendarEventService;
+        if ($ces && ($ces->service || trim((string) ($ces->option_name ?? '')) !== '')) {
+            return $ces->lineLabel();
         }
 
         if ($item->service) {
             return (string) $item->service->name;
         }
 
-        if ($item->extra) {
-            return (string) $item->extra->name;
-        }
+        $descricao = trim((string) $item->descricao);
 
-        return (string) ($item->calendarEventService?->service?->name ?? '—');
+        return $descricao !== '' ? $descricao : '—';
     }
 
     /**

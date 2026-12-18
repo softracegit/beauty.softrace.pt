@@ -520,4 +520,116 @@ class ComissoesReportTest extends TestCase
         $this->assertSame('55,00 %', $lineNov->comissao_taxa);
         $this->assertSame(55.0, (float) $lineNov->comissao_com_iva);
     }
+
+    /**
+     * Pré-pagamento + fatura final da mesma marcação: 10 € de pré-pagamento (booking) e 17 € na final.
+     *
+     * @return array{store: Store, sale: Sale, tech: User, agent: Agent, prepayment: Sale}
+     */
+    private function prepaymentFixture(string $commissionUnit = Agent::COMMISSION_UNIT_PERCENT, float $commissionRate = 60): array
+    {
+        $fx = $this->singleSaleFixture();
+        $agent = Agent::query()->where('user_id', $fx['tech']->id)->firstOrFail();
+        AgentCommissionPeriod::query()->where('agent_id', $agent->id)->delete();
+        AgentCommissionPeriod::query()->create([
+            'agent_id' => $agent->id, 'rate' => $commissionRate, 'unit' => $commissionUnit, 'effective_from' => '2026-01-01',
+        ]);
+        $agent->refreshCommissionCache();
+        AgentRetentionFeePeriod::query()->create([
+            'agent_id' => $agent->id, 'rate' => 1.5, 'unit' => Agent::COMMISSION_UNIT_EURO, 'effective_from' => '2026-06-01',
+        ]);
+        $agent->refreshRetentionFeeCache();
+
+        $fx['sale']->update(['total' => 17, 'valor_pago' => 17, 'scope' => Sale::SCOPE_REGULAR]);
+        $fx['sale']->items()->update(['preco_unitario' => 17, 'subtotal' => 17, 'descricao' => '10:00 - Remoção de Gel / Acrílico']);
+        $prepayment = Sale::query()->create([
+            'store_id' => $fx['store']->id, 'calendar_event_id' => $fx['sale']->calendar_event_id, 'client_id' => $fx['sale']->client_id,
+            'numero_fatura' => 'FR BOOK/1', 'data_emissao' => Carbon::parse('2026-06-18'), 'total' => 10, 'valor_pago' => 10,
+            'payment_method' => Sale::PAYMENT_DINHEIRO, 'scope' => Sale::SCOPE_BOOKING_RESERVA,
+            'status' => Sale::STATUS_PAGO, 'invoice_status' => Sale::INVOICE_STATUS_FATURADO,
+        ]);
+        $first = $fx['sale']->items()->firstOrFail();
+        SaleItem::query()->create([
+            'sale_id' => $prepayment->id, 'tipo' => SaleItem::TIPO_SERVICO,
+            'calendar_event_service_id' => $first->calendar_event_service_id, 'service_id' => $first->service_id,
+            'descricao' => 'Clara Martins - Remoção de Gel / Acrílico — pré-pagamento (marcação online)',
+            'quantidade' => 1, 'preco_unitario' => 10, 'subtotal' => 10, 'sort_order' => 0,
+        ]);
+
+        return $fx + ['agent' => $agent, 'prepayment' => $prepayment];
+    }
+
+    /** @return Collection<int, object> */
+    private function linesFor(array $sales): \Illuminate\Support\Collection
+    {
+        $sales = collect($sales)->map(fn (Sale $s) => $s->fresh()->load(['client', 'items.service', 'items.calendarEventService.event.user', 'calendarEvent.user']));
+
+        return app(ComissoesReportService::class)->linesCollection($sales);
+    }
+
+    public function test_retencao_so_na_fatura_final_e_nome_do_servico_e_tipo(): void
+    {
+        $fx = $this->prepaymentFixture();
+
+        $lines = $this->linesFor([$fx['prepayment'], $fx['sale']])->keyBy('numero_fatura');
+        $pre = $lines['FR BOOK/1'];
+        $final = $lines['FR CAIXA1/38/3'];
+
+        // Pré-pagamento: comissão em % sobre o valor, sem retenção.
+        $this->assertNull($pre->retencao_taxa);
+        $this->assertSame(0.0, (float) $pre->retencao_com_iva);
+        $this->assertSame(6.0, (float) $pre->comissao_com_iva);
+        // Final: a retenção (1×).
+        $this->assertSame('1,50 €', $final->retencao_taxa);
+        $this->assertSame(8.7, (float) $final->comissao_com_iva); // 60 % de 17 − 1,50
+        $this->assertSame(1.5, (float) $lines->sum('retencao_com_iva'));
+
+        // Nome do serviço da marcação (sem cliente, sem hora, sem «pré-pagamento») e tipo de pagamento.
+        $this->assertSame('Remoção de Gel / Acrílico', $pre->servico);
+        $this->assertSame('Remoção de Gel / Acrílico', $final->servico);
+        $this->assertSame('Pré-pagamento', $pre->tipo_pagamento);
+        $this->assertSame('Pagamento final', $final->tipo_pagamento);
+
+        // Mesmo só com o pré-pagamento no período do relatório: a final existe, por isso a retenção fica lá.
+        $this->assertNull($this->linesFor([$fx['prepayment']])->first()->retencao_taxa);
+    }
+
+    public function test_comissao_em_euros_conta_uma_vez_por_marcacao(): void
+    {
+        $fx = $this->prepaymentFixture(Agent::COMMISSION_UNIT_EURO, 5);
+
+        $lines = $this->linesFor([$fx['prepayment'], $fx['sale']]);
+
+        $this->assertSame(3.5, (float) $lines->sum('comissao_com_iva')); // 5 € − 1,50 €, uma vez
+        $this->assertSame(0.0, (float) $lines->firstWhere('numero_fatura', 'FR BOOK/1')->comissao_com_iva);
+    }
+
+    public function test_pago_a_100_sem_fatura_final_retencao_no_pre_pagamento(): void
+    {
+        $fx = $this->prepaymentFixture();
+        $fx['sale']->update(['status' => Sale::STATUS_ANULADO]); // final anulada = não há fatura final
+
+        $line = $this->linesFor([$fx['prepayment']])->first();
+
+        $this->assertSame('1,50 €', $line->retencao_taxa);
+        $this->assertSame(4.5, (float) $line->comissao_com_iva); // 60 % de 10 − 1,50
+        $this->assertSame('Pré-pagamento', $line->tipo_pagamento);
+    }
+
+    public function test_relatorio_mostra_o_tipo_por_baixo_da_fatura(): void
+    {
+        $fx = $this->prepaymentFixture();
+        $admin = User::query()->create([
+            'name' => 'Admin Com', 'email' => 'admin-com@test.test', 'password' => Hash::make('password'),
+            'role' => User::ROLE_ADMIN, 'organization_id' => $fx['store']->organization_id,
+        ]);
+        $admin->stores()->sync([$fx['store']->id]);
+
+        $this->actingAs($admin)->withSession([\App\Http\Middleware\SetCurrentStore::SESSION_KEY => $fx['store']->id])
+            ->get(route('relatorios.comissoes', ['comissoes_desde' => '2026-06-01', 'comissoes_ate' => '2026-06-30']))
+            ->assertOk()
+            ->assertSee('Pré-pagamento')
+            ->assertSee('Pagamento final')
+            ->assertDontSee('pré-pagamento (marcação online)');
+    }
 }
