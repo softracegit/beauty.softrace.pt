@@ -13,12 +13,15 @@ use App\Models\Organization;
 use App\Models\Service;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\StripeCredentials;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Tests\Support\OpensCashRegister;
 use Tests\TestCase;
 
 class AgendaDepositSavedCardsTest extends TestCase
 {
+    use OpensCashRegister;
     use RefreshDatabase;
 
     /**
@@ -38,23 +41,27 @@ class AgendaDepositSavedCardsTest extends TestCase
         ]);
         $client = Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Cliente Cartão',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
             'stripe_customer_id' => 'cus_test_123',
         ]);
         $otherClient = Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Outro Cliente',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
 
         $cat = Category::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Categoria',
             'sort_order' => 1,
         ]);
         $service = Service::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'category_id' => $cat->id,
             'name' => 'Corte',
             'duration' => 30,
@@ -121,6 +128,14 @@ class AgendaDepositSavedCardsTest extends TestCase
         return compact('store', 'staff', 'client', 'event', 'service');
     }
 
+    private function enableStripe(Store $store): void
+    {
+        StripeCredentials::setEnabled(true, $store->id);
+        StripeCredentials::setPublishableKey('pk_test_x', $store->id);
+        StripeCredentials::setSecretKey('sk_test_x', $store->id);
+        StripeCredentials::setWebhookSecret('whsec_x', $store->id);
+    }
+
     public function test_client_saved_cards_endpoint_returns_active_cards(): void
     {
         $fixture = $this->agendaDepositFixture();
@@ -137,24 +152,32 @@ class AgendaDepositSavedCardsTest extends TestCase
             ->assertJsonPath('cards.0.is_default', true);
     }
 
-    public function test_client_saved_cards_endpoint_404_for_other_store(): void
+    public function test_client_saved_cards_endpoint_404_for_client_of_other_organization(): void
     {
         $fixture = $this->agendaDepositFixture();
-        $otherStore = Store::query()->create([
-            'organization_id' => $fixture['store']->organization_id,
-            'name' => 'Outra Loja',
-            'slug' => 'outra-loja-cards',
+        // Os clientes são da organização: noutra loja da mesma marca os cartões continuam acessíveis.
+        $otherOrg = Organization::query()->create([
+            'name' => 'Outra Org',
+            'slug' => 'outra-org-cards',
+            'status' => 'active',
+        ]);
+        $foreignClient = Client::query()->create([
+            'organization_id' => $otherOrg->id,
+            'name' => 'Cliente de outra marca',
+            'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
 
         $this->actingAs($fixture['staff'])
-            ->withSession([SetCurrentStore::SESSION_KEY => $otherStore->id])
-            ->getJson(route('agenda.clients.saved_cards', $fixture['client']))
+            ->withSession([SetCurrentStore::SESSION_KEY => $fixture['store']->id])
+            ->getJson(route('agenda.clients.saved_cards', $foreignClient))
             ->assertNotFound();
     }
 
     public function test_deposit_card_rejects_saved_card_from_other_client(): void
     {
         $fixture = $this->agendaDepositFixture();
+        $this->openCashRegisterForStore($fixture['staff'], $fixture['store']);
+        $this->enableStripe($fixture['store']);
         $foreignCardId = BookingSavedCard::query()
             ->where('stripe_payment_method_id', 'pm_test_other')
             ->value('id');
@@ -172,6 +195,8 @@ class AgendaDepositSavedCardsTest extends TestCase
     public function test_deposit_card_requires_stripe_customer(): void
     {
         $fixture = $this->agendaDepositFixture();
+        $this->openCashRegisterForStore($fixture['staff'], $fixture['store']);
+        $this->enableStripe($fixture['store']);
         $fixture['client']->forceFill(['stripe_customer_id' => null])->save();
 
         $this->actingAs($fixture['staff'])

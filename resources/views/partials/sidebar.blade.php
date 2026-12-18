@@ -29,7 +29,7 @@
         @endif
         <li>
           <a href="{{ route('agenda.index') }}" class="iconbar-item {{ request()->routeIs('agenda.*') ? 'active' : '' }}" data-panel="agenda" data-navigate-on-click data-bs-toggle="tooltip" data-bs-placement="right" data-bs-title="Agenda" aria-label="Agenda">
-            <i class="ph ph-calendar-blank"></i>
+            <i class="ph ph-calendar-dots"></i>
           </a>
         </li>
         @if(!$crmPrivacyLocked && $navUser->canAccessClientes())
@@ -98,7 +98,7 @@
         <i class="ph ph-gear"></i>
       </a>
       @endif
-      <a href="#!" class="iconbar-item iconbar-bottom-item" data-panel="ajuda" data-bs-toggle="tooltip" data-bs-placement="right" data-bs-title="Ajuda" aria-label="Ajuda">
+      <a href="{{ route('ajuda.index') }}" class="iconbar-item iconbar-bottom-item {{ request()->routeIs('ajuda.*') ? 'active' : '' }}" data-panel="ajuda" data-navigate-on-click data-bs-toggle="tooltip" data-bs-placement="right" data-bs-title="Ajuda" aria-label="Ajuda">
         <i class="ph ph-question"></i>
       </a>
     </div>
@@ -430,6 +430,11 @@
           </a>
         </li>
         <li>
+          <a class="panel-link {{ request()->routeIs('definicoes.motivos', 'definicoes.motivos.*') ? 'active' : '' }}" href="{{ route('definicoes.motivos') }}">
+            Cancelamentos e faltas
+          </a>
+        </li>
+        <li>
           <a class="panel-link {{ request()->routeIs('definicoes.marcacoes') ? 'active' : '' }}" href="{{ route('definicoes.marcacoes') }}">
             Booking
           </a>
@@ -475,10 +480,19 @@
       </div>
       <ul class="panel-nav">
         <li>
-          <a class="panel-link {{ request()->routeIs('ajuda.agenda') ? 'active' : '' }}" href="{{ route('ajuda.agenda') }}">
-            Agenda
+          <a class="panel-link {{ request()->routeIs('ajuda.index') ? 'active' : '' }}" href="{{ route('ajuda.index') }}">
+            Início
           </a>
         </li>
+        @if(request()->routeIs('ajuda.*'))
+        @foreach(app(\App\Support\HelpCenter::class)->visibleModules($navUser) as $ajudaModulo)
+        <li>
+          <a class="panel-link {{ request()->route('modulo') === $ajudaModulo['chave'] ? 'active' : '' }}" href="{{ route('ajuda.modulo', $ajudaModulo['chave']) }}">
+            {{ $ajudaModulo['titulo'] }}
+          </a>
+        </li>
+        @endforeach
+        @endif
       </ul>
     </div>
   </div>

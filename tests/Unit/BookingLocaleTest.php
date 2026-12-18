@@ -30,7 +30,7 @@ class BookingLocaleTest extends TestCase
         $this->assertSame('es', BookingLocale::fromPhone('+525512345678'));
         $this->assertSame('es', BookingLocale::fromPhone('+5491112345678'));
         $this->assertSame('es', BookingLocale::fromPhone('+59171234567'));
-        $this->assertSame('es', BookingLocale::fromPhone('+56912345678'));
+        $this->assertSame('es', BookingLocale::fromPhone('+56961234567'));
         $this->assertSame('es', BookingLocale::fromPhone('+593991234567'));
         $this->assertSame('es', BookingLocale::fromPhone('+51987654321'));
         $this->assertSame('es', BookingLocale::fromPhone('+59899123456'));

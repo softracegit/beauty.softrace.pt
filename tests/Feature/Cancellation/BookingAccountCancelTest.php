@@ -67,6 +67,7 @@ class BookingAccountCancelTest extends TestCase
         $response->assertRedirect(route('booking.conta.marcacoes', ['store' => $store->slug]));
         $response->assertSessionHas('success');
         $this->assertSame(CalendarEvent::STATUS_CANCELADO, $event->fresh()->status);
+        $this->assertSame(CalendarEvent::CANCELLED_BY_CLIENT, $event->fresh()->cancelled_by);
 
         Carbon::setTestNow();
     }

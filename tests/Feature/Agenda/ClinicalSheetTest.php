@@ -173,7 +173,7 @@ class ClinicalSheetTest extends TestCase
         $this->assertNotEmpty($response->json('clinical_field_schema.categories'));
     }
 
-    public function test_ficha_tecnica_keeps_snapshot_label_after_rename(): void
+    public function test_clinical_sheet_keeps_snapshot_label_after_rename(): void
     {
         $fx = $this->fixture();
 
@@ -188,18 +188,12 @@ class ClinicalSheetTest extends TestCase
         ]);
         $fx['field']->update(['label' => 'Formato das unhas']);
 
-        // Timeline partial reads snapshot labels (survives schema rename); avoid clientes.show
-        // which uses MySQL-only DAYOFWEEK/HOUR in buildClientStats.
-        $event = $fx['event']->fresh(['eventServiceItems.service', 'user', 'sales']);
-        $html = view('clientes.partials.ficha-tecnica', [
-            'cliente' => $fx['client'],
-            'marcacoes' => collect([$event]),
-            'stats' => null,
-        ])->render();
-
-        $this->assertStringContainsString('Formato antigo', $html);
-        $this->assertStringContainsString('Oval', $html);
-        $this->assertStringNotContainsString('Formato das unhas', $html);
+        $this->actingAs($fx['staff'])
+            ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
+            ->getJson(route('agenda.events.show', $fx['event']))
+            ->assertOk()
+            ->assertJsonPath('clinical_sheet.by_category.'.$fx['category']->id.'.formato.label', 'Formato antigo')
+            ->assertJsonPath('clinical_sheet.by_category.'.$fx['category']->id.'.formato.value', 'Oval');
     }
 
     public function test_clinical_schema_endpoint(): void

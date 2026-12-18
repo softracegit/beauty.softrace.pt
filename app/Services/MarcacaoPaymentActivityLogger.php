@@ -120,7 +120,10 @@ class MarcacaoPaymentActivityLogger
         $isFull = $total > 0 && $paid >= $total - 0.009;
         $labels = PaymentMethodCatalog::labels((int) $event->store_id);
 
-        $method = $sale?->payment_method ? ($labels[$sale->payment_method] ?? $sale->payment_method) : null;
+        // No booking o cartão é escrito pela cliente na altura: não é «Cartão guardado».
+        $method = $sale?->payment_method
+            ? ($sale->payment_method === Sale::PAYMENT_CARTAO ? 'Cartão (Stripe)' : ($labels[$sale->payment_method] ?? $sale->payment_method))
+            : null;
         if ($method === null && $wallet > 0 && $paid - $wallet <= 0.009) {
             $method = 'Créditos';
         }
@@ -174,6 +177,7 @@ class MarcacaoPaymentActivityLogger
 
         $limit = $deadlineFormatted ? ' (limite '.$deadlineFormatted.')' : '';
         $lines[] = match (true) {
+            $event->incident_waived_at !== null => 'Prazo: não se aplica (o motivo não conta como falta)',
             $event->cancelled_by === CalendarEvent::CANCELLED_BY_STORE => 'Prazo: não se aplica (cancelado pela loja)',
             (bool) $event->notice_overridden => 'Prazo: corrigido pela receção — a cliente avisou dentro do prazo'.$limit,
             (bool) $event->avisou_dentro_prazo => 'Prazo: avisou dentro do prazo'.$limit,

@@ -53,6 +53,7 @@ class EnsureBackofficeAccess
 
         $allowedPrefixes = [
             'agenda.',
+            'ajuda.',
             'notifications.',
             'year-recap.',
         ];

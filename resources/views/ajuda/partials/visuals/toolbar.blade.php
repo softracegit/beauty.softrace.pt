@@ -28,7 +28,7 @@
         </div>
         <div class="ajuda-visual-callout">
             <span class="ajuda-visual-callout__num">4</span>
-            <span><strong>Vista</strong> — Dia, Semana, 3 dias ou Mês</span>
+            <span><strong>Vista</strong> — Dia, 3 dias ou Semana</span>
         </div>
         <div class="ajuda-visual-callout">
             <span class="ajuda-visual-callout__num">5</span>

@@ -47,6 +47,7 @@ class ClinicalSheetServiceTest extends TestCase
             $table->string('name');
             $table->unsignedInteger('sort_order')->default(0);
             $table->timestamps();
+            $table->softDeletes();
         });
         Schema::create('material_categories', function (Blueprint $table) {
             $table->id();

@@ -7,13 +7,17 @@ use App\Models\BookingSmsActionLink;
 use App\Models\CalendarEvent;
 use App\Models\Client;
 use App\Support\ActivityLogMarcacaoOrigin;
+use App\Support\BookingLinkOrigin;
 use App\Support\MarcacaoMoneyBatch;
+use App\Support\MarcacaoTerminalReasons;
 use App\Support\MarcacoesReportEstadoFilter;
 use App\Support\StoreBusinessTime;
+use App\Support\TerminalReasonCatalog;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Dashboards → "números clicáveis": a lista que está por trás de cada número.
@@ -24,7 +28,9 @@ use Illuminate\Support\Facades\DB;
  *   dados em falta (`resumoClientesContactoStats`): sem_telemovel, sem_email, sem_aniversario.
  * - Marcações (`MarcacoesDashboardService`): marcacoes, realizadas, futuras, faltas, canceladas, clientes;
  *   confirmadas / nao_confirmadas (`confirmation`), confirmadas_sms / confirmadas_email (`confirmationChannel`), canal_agenda / canal_booking (`channel`), servico (`services`);
- *   tabela Equipa = as mesmas métricas com o filtro `tecnica`.
+ *   tabela Equipa = as mesmas métricas com o filtro `tecnica`;
+ *   secção Cancelamentos e Faltas = cancelamentos (filtros `motivo`, `quem`), cancelamentos_24h, cancelamentos_prazo, correcoes, faltas com `motivo`,
+ *   faltas_clientes / faltas_repetentes; origem do booking = link_geral, link_tecnica (filtro `agente` = agents.id; 0 = removida), link_sem_registo.
  * - Financeiro: canceladas_* (ReceitaPerdidaService), por_receber (Pendentes, `pipeline`).
  * - Clientes (`ClientesDashboardService`): clientes_atendidos, clientes_novos, clientes_recorrentes.
  * - Equipa: retorno_novos / retorno_voltaram / retorno_aguardar (EquipaRetornoService),
@@ -52,6 +58,12 @@ final class DashboardDrilldownService
         'futuras' => ['title' => 'Marcações por realizar', 'unit' => 'marcações', 'kind' => 'events'],
         'faltas' => ['title' => 'Faltas', 'unit' => 'faltas', 'kind' => 'events'],
         'canceladas' => ['title' => 'Marcações canceladas', 'unit' => 'canceladas', 'kind' => 'events'],
+        'cancelamentos' => ['title' => 'Cancelamentos', 'unit' => 'cancelamentos', 'kind' => 'events'],
+        'cancelamentos_24h' => ['title' => 'Canceladas pelo cliente com menos de 24 h', 'unit' => 'cancelamentos', 'kind' => 'events'],
+        'cancelamentos_prazo' => ['title' => 'Canceladas pelo cliente dentro do prazo', 'unit' => 'cancelamentos', 'kind' => 'events'],
+        'correcoes' => ['title' => 'Correções da agenda', 'unit' => 'correções', 'kind' => 'events'],
+        'faltas_clientes' => ['title' => 'Clientes com faltas', 'unit' => 'clientes', 'kind' => 'clients_faltas'],
+        'faltas_repetentes' => ['title' => 'Clientes com 2 ou mais faltas', 'unit' => 'clientes', 'kind' => 'clients_faltas'],
         'canceladas_fora_prazo' => ['title' => 'Canceladas fora do prazo', 'unit' => 'canceladas', 'kind' => 'events'],
         'canceladas_com_aviso' => ['title' => 'Canceladas com aviso', 'unit' => 'canceladas', 'kind' => 'events'],
         'canceladas_sem_info' => ['title' => 'Canceladas sem registo do prazo', 'unit' => 'canceladas', 'kind' => 'events'],
@@ -61,6 +73,9 @@ final class DashboardDrilldownService
         'nao_confirmadas' => ['title' => 'Marcações não confirmadas', 'unit' => 'marcações', 'kind' => 'events'],
         'canal_agenda' => ['title' => 'Marcações pela agenda', 'unit' => 'marcações', 'kind' => 'events'],
         'canal_booking' => ['title' => 'Marcações pelo booking', 'unit' => 'marcações', 'kind' => 'events'],
+        'link_geral' => ['title' => 'Marcações pelo link geral', 'unit' => 'marcações', 'kind' => 'events'],
+        'link_tecnica' => ['title' => 'Marcações pelos links das técnicas', 'unit' => 'marcações', 'kind' => 'events'],
+        'link_sem_registo' => ['title' => 'Marcações do booking sem registo do link', 'unit' => 'marcações', 'kind' => 'events'],
         'servico' => ['title' => 'Marcações do serviço', 'unit' => 'marcações', 'kind' => 'events'],
         'resumo_atendidos' => ['title' => 'Clientes atendidos', 'unit' => 'marcações', 'kind' => 'events'],
         'por_receber' => ['title' => 'Por receber', 'unit' => 'marcações', 'kind' => 'por_receber'],
@@ -115,6 +130,9 @@ final class DashboardDrilldownService
     /** Listas que a receção pode abrir (só a loja atual; sem valores em €). */
     public const RECECAO_METRICS = ['rec_marcacoes', 'rec_faltas', 'rec_decorridas', 'rec_atendidos', 'posto_por_chegar', 'posto_na_loja', 'posto_canceladas'];
 
+    /** Cancelamentos e faltas por motivo: a lista mostra o motivo gravado. */
+    private const CANCELAMENTO_METRICS = ['cancelamentos', 'cancelamentos_24h', 'cancelamentos_prazo', 'correcoes'];
+
     private const CONFIRMED = [
         CalendarEvent::STATUS_CONFIRMADO,
         CalendarEvent::STATUS_CHEGOU,
@@ -128,6 +146,9 @@ final class DashboardDrilldownService
         CalendarEvent::STATUS_ANULADO,
         CalendarEvent::STATUS_FALTOU,
     ];
+
+    /** Motivos das lojas da lista atual (lido em eventsQuery, só nas métricas com motivo). */
+    private ?TerminalReasonCatalog $reasonCatalog = null;
 
     public function __construct(
         private readonly EquipaRetornoService $retorno,
@@ -171,6 +192,10 @@ final class DashboardDrilldownService
             'clients_period' => $this->clientsPeriod($storeIds, $from, $to, $limit, $filters),
             'clients_completed' => $this->clientsGrouped($this->recBase($storeIds, $from, $to)
                 ->whereIn('status', [CalendarEvent::STATUS_COMPLETO, CalendarEvent::STATUS_TERMINADO]), $storeIds, $limit),
+            'clients_faltas' => $this->clientsGrouped(
+                $this->eventsQuery('faltas', $storeIds, $from, $to, $now, $filters),
+                $storeIds, $limit, $metric === 'faltas_repetentes' ? 2 : 1, ['falta', 'faltas'],
+            ),
             'clientes_dash' => $this->clientesDash($metric, $storeIds, $from, $to, $limit),
             'missing' => $this->missing($metric, $storeIds, (int) ($filters['org'] ?? 0), $now, $limit),
             'registados' => $this->registados($storeIds, (int) ($filters['org'] ?? 0), $from, $to, $limit),
@@ -208,14 +233,25 @@ final class DashboardDrilldownService
                 ->with(['client:id,name', 'user:id,name', 'onlineBooking', 'eventServiceItems.service.category'])
                 ->limit(self::EXPORT_LIMIT);
 
-            $rows = (function () use ($query) {
+            $comMotivo = $this->mostraMotivo($metric, $filters);
+            $rows = (function () use ($query, $comMotivo) {
                 foreach ($query->lazy(500) as $event) {
                     $r = $this->eventRow($event);
-                    yield [$r['date'], $r['time'], $r['name'] ?? '—', $r['user_name'] ?? '—', $r['services'], $r['pill']['label'], $r['origin']];
+                    yield array_merge(
+                        [$r['date'], $r['time'], $r['name'] ?? '—', $r['user_name'] ?? '—', $r['services'], $r['pill']['label'], $r['origin']],
+                        // Texto livre (pode vir da cliente): sem deixar o Excel lê-lo como fórmula.
+                        $comMotivo ? [preg_replace('/^(?=[=+\-@\t\r])/', "'", $this->motivoTexto($event)), $this->quemTexto($event)] : [],
+                    );
                 }
             })();
 
-            return ['header' => ['Data', 'Hora', 'Cliente', 'Técnica', 'Serviços', 'Estado', 'Origem'], 'rows' => $rows];
+            return [
+                'header' => array_merge(
+                    ['Data', 'Hora', 'Cliente', 'Técnica', 'Serviços', 'Estado', 'Origem'],
+                    $comMotivo ? ['Motivo', 'Cancelada por'] : [],
+                ),
+                'rows' => $rows,
+            ];
         }
 
         $data = $this->build($metric, $storeIds, $from, $to, $now, self::EXPORT_LIMIT, $filters);
@@ -243,7 +279,8 @@ final class DashboardDrilldownService
         if (self::kind($metric) !== 'events' && $metric !== 'clientes') {
             return null;
         }
-        if (in_array($metric, ['servico', 'confirmadas', 'confirmadas_sms', 'confirmadas_email', 'nao_confirmadas', 'canal_agenda', 'canal_booking', 'resumo_atendidos'], true)) {
+        if (in_array($metric, ['servico', 'confirmadas', 'confirmadas_sms', 'confirmadas_email', 'nao_confirmadas', 'canal_agenda', 'canal_booking', 'resumo_atendidos'], true)
+            || in_array($metric, self::CANCELAMENTO_METRICS, true) || str_starts_with($metric, 'link_') || ! empty($filters['motivo'])) {
             return null;
         }
 
@@ -287,6 +324,9 @@ final class DashboardDrilldownService
     public function eventsQuery(string $metric, array $storeIds, Carbon $from, Carbon $to, Carbon $now, array $filters = []): Builder
     {
         $nowUtc = $this->utcNow($now);
+        if ($this->mostraMotivo($metric, $filters) || ($metric === 'faltas' && ! empty($filters['motivo']))) {
+            $this->reasonCatalog = TerminalReasonCatalog::forStores($storeIds);
+        }
         $notIn = function (Builder $q, array $statuses): void {
             $q->where(fn ($w) => $w->whereNull('status')->orWhereNotIn('status', $statuses));
         };
@@ -424,9 +464,20 @@ final class DashboardDrilldownService
                 break;
             case 'faltas':
                 $query->where('status', CalendarEvent::STATUS_FALTOU);
+                if (! empty($filters['motivo'])) {
+                    $this->whereEvent($query, fn (CalendarEvent $e) => $this->motivoKey($e) === $filters['motivo']);
+                }
                 break;
             case 'canceladas':
                 $query->where('status', CalendarEvent::STATUS_CANCELADO);
+                break;
+            case 'cancelamentos':
+            case 'cancelamentos_24h':
+            case 'cancelamentos_prazo':
+            case 'correcoes':
+                // Mesma regra de MarcacoesDashboardService::cancellations.
+                $query->where('status', CalendarEvent::STATUS_CANCELADO);
+                $this->whereEvent($query, fn (CalendarEvent $e) => $this->contaCancelamento($e, $metric, $filters));
                 break;
             case 'canceladas_fora_prazo':
                 $query->where('status', CalendarEvent::STATUS_CANCELADO)->where('avisou_dentro_prazo', false);
@@ -452,6 +503,9 @@ final class DashboardDrilldownService
                 break;
             case 'canal_agenda':
             case 'canal_booking':
+            case 'link_geral':
+            case 'link_tecnica':
+            case 'link_sem_registo':
                 $notIn($query, [CalendarEvent::STATUS_CANCELADO]);
                 $online = function ($q): void {
                     // Mesma regra de MarcacoesDashboardService::isOnline.
@@ -462,7 +516,19 @@ final class DashboardDrilldownService
                             ]))->whereExists(fn ($b) => $b->selectRaw('1')->from('bookings')->whereColumn('bookings.calendar_event_id', 'calendar_events.id'));
                         });
                 };
-                $metric === 'canal_booking' ? $query->where($online) : $query->whereNot($online);
+                $metric === 'canal_agenda' ? $query->whereNot($online) : $query->where($online);
+                if ($metric === 'link_geral') {
+                    $query->where('booking_link', BookingLinkOrigin::GERAL);
+                } elseif ($metric === 'link_sem_registo') {
+                    $query->whereNull('booking_link');
+                } elseif ($metric === 'link_tecnica') {
+                    $query->where('booking_link', BookingLinkOrigin::TECNICA);
+                    if (isset($filters['agente'])) {
+                        (int) $filters['agente'] === 0
+                            ? $query->whereNull('booking_link_agent_id')
+                            : $query->where('booking_link_agent_id', (int) $filters['agente']);
+                    }
+                }
                 break;
             case 'servico':
                 // Mesma regra do cartão "Serviços mais marcados" (sem canceladas nem anuladas; estado preenchido).
@@ -498,9 +564,101 @@ final class DashboardDrilldownService
             ->with(['client:id,name', 'user:id,name', 'onlineBooking', 'eventServiceItems.service.category'])
             ->limit($limit)
             ->get()
-            ->map(fn (CalendarEvent $e) => $this->eventRow($e));
+            ->map(function (CalendarEvent $e) use ($metric, $filters): array {
+                $row = $this->eventRow($e);
+                if ($this->mostraMotivo($metric, $filters)) {
+                    $row['lines'][] = 'Motivo: '.Str::limit($this->motivoTexto($e), 200);
+                    if ($e->status === CalendarEvent::STATUS_CANCELADO && $metric !== 'correcoes') {
+                        $row['lines'][] = 'Cancelada por: '.$this->quemTexto($e);
+                    }
+                }
+
+                return $row;
+            });
 
         return [$total, $rows];
+    }
+
+    private function mostraMotivo(string $metric, array $filters): bool
+    {
+        return in_array($metric, self::CANCELAMENTO_METRICS, true) || ($metric === 'faltas' && ! empty($filters['motivo']));
+    }
+
+    /** @return array{key: string, label: string, correction: bool} */
+    private function motivoDe(CalendarEvent $e): array
+    {
+        return MarcacaoTerminalReasons::motivo(
+            (string) $e->status,
+            $e->cancellation_reason,
+            $e->terminal_reason_id !== null ? (int) $e->terminal_reason_id : null,
+            $this->reasonCatalog,
+        );
+    }
+
+    private function motivoKey(CalendarEvent $e): string
+    {
+        return $this->motivoDe($e)['key'];
+    }
+
+    /** O texto gravado; sem texto, a etiqueta do grupo («Sem motivo registado»). */
+    private function motivoTexto(CalendarEvent $e): string
+    {
+        $motivo = $this->motivoDe($e);
+
+        return $motivo['key'] === MarcacaoTerminalReasons::MOTIVO_OUTROS ? Str::squish((string) $e->cancellation_reason) : $motivo['label'];
+    }
+
+    private function quemTexto(CalendarEvent $e): string
+    {
+        if ($e->status !== CalendarEvent::STATUS_CANCELADO) {
+            return '';
+        }
+
+        return match (MarcacaoTerminalReasons::quemCancelou($e->cancelled_by, $e->cancellation_reason)) {
+            CalendarEvent::CANCELLED_BY_CLIENT => 'Cliente',
+            CalendarEvent::CANCELLED_BY_STORE => 'Loja',
+            default => 'Sem registo',
+        };
+    }
+
+    /** @param  array{motivo?: ?string, quem?: ?string}  $filters */
+    private function contaCancelamento(CalendarEvent $e, string $metric, array $filters): bool
+    {
+        if ($this->motivoDe($e)['correction'] !== ($metric === 'correcoes')) {
+            return false;
+        }
+        if (! empty($filters['motivo']) && $this->motivoKey($e) !== $filters['motivo']) {
+            return false;
+        }
+        $quem = MarcacaoTerminalReasons::quemCancelou($e->cancelled_by, $e->cancellation_reason);
+        if (! empty($filters['quem']) && ($quem ?? 'sem_registo') !== $filters['quem']) {
+            return false;
+        }
+        if (in_array($metric, ['cancelamentos', 'correcoes'], true)) {
+            return true;
+        }
+        if ($quem !== CalendarEvent::CANCELLED_BY_CLIENT) {
+            return false;
+        }
+        if ($metric === 'cancelamentos_prazo') {
+            return $e->avisou_dentro_prazo === true && $e->incident_waived_at === null;
+        }
+        $hours = MarcacoesDashboardService::noticeHours(
+            Carbon::instance($e->start_at),
+            $e->cancellation_evaluated_at !== null ? Carbon::instance($e->cancellation_evaluated_at) : null,
+            (bool) $e->notice_overridden,
+        );
+
+        return $hours !== null && $hours < 24;
+    }
+
+    /** Regras que dependem do texto livre do motivo: filtra em PHP e devolve a consulta só com esses ids. */
+    private function whereEvent(Builder $query, \Closure $keep): void
+    {
+        $ids = (clone $query)
+            ->get(['id', 'status', 'start_at', 'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'avisou_dentro_prazo', 'cancellation_evaluated_at', 'notice_overridden', 'incident_waived_at'])
+            ->filter($keep)->pluck('id')->all();
+        $query->whereIn('id', $ids ?: [0]);
     }
 
     /** Pendentes do Financeiro: marcações já feitas com valor em falta (mesma conta do `pipeline`). */
@@ -553,21 +711,26 @@ final class DashboardDrilldownService
             ->whereBetween('start_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()]);
     }
 
-    /** Clientes de uma consulta de marcações, com nº de marcações e 1.ª/última (mais marcações primeiro). */
-    private function clientsGrouped(Builder $events, array $storeIds, int $limit): array
+    /**
+     * Clientes de uma consulta de marcações, com nº de marcações e 1.ª/última (mais marcações primeiro).
+     *
+     * @param  array{0: string, 1: string}  $unit  singular e plural da etiqueta
+     */
+    private function clientsGrouped(Builder $events, array $storeIds, int $limit, int $min = 1, array $unit = ['marcação', 'marcações']): array
     {
         $grouped = $events->whereNotNull('client_id')
             ->toBase()
             ->select('client_id')
             ->selectRaw('COUNT(*) as marcacoes, MIN(start_at) as primeira, MAX(start_at) as ultima')
-            ->groupBy('client_id');
+            ->groupBy('client_id')
+            ->when($min > 1, fn ($q) => $q->havingRaw('COUNT(*) >= ?', [$min]));
 
         $total = (int) DB::query()->fromSub($grouped, 'c')->count();
         $tz = $this->tz($storeIds);
         $list = $grouped->orderByDesc('marcacoes')->orderByDesc('ultima')->limit($limit)->get();
         $names = DB::table('clients')->whereIn('id', $list->pluck('client_id'))->pluck('name', 'id');
 
-        $rows = $list->map(function (object $g) use ($names, $tz) {
+        $rows = $list->map(function (object $g) use ($names, $tz, $unit) {
             $first = $this->day($g->primeira, $tz);
             $last = $this->day($g->ultima, $tz);
 
@@ -575,7 +738,7 @@ final class DashboardDrilldownService
                 'client_id' => (int) $g->client_id,
                 'name' => (string) ($names[$g->client_id] ?? '—'),
                 'lines' => [$first === $last ? $last : $first.' → '.$last],
-                'pill' => ['label' => $g->marcacoes.' '.((int) $g->marcacoes === 1 ? 'marcação' : 'marcações'), 'tone' => 'muted'],
+                'pill' => ['label' => $g->marcacoes.' '.$unit[(int) $g->marcacoes === 1 ? 0 : 1], 'tone' => 'muted'],
                 'marcacoes' => (int) $g->marcacoes,
             ]);
         })->values();

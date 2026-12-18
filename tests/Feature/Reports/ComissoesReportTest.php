@@ -159,6 +159,7 @@ class ComissoesReportTest extends TestCase
     {
         $fx = $this->singleSaleFixture();
         session([\App\Http\Middleware\SetCurrentStore::SESSION_KEY => $fx['store']->id]);
+        app(\App\Support\CurrentStore::class)->set($fx['store']);
 
         $service = app(ComissoesReportService::class);
         $sales = $service->salesForReport([

@@ -575,6 +575,10 @@ class DashboardController extends Controller
             'estado' => ['nullable', 'string', 'in:'.implode(',', array_keys(CalendarEvent::statuses()))],
             'hora' => ['nullable', 'integer', 'between:0,23'],
             'dia' => ['nullable', 'integer', 'between:0,6'],
+            // Cancelamentos e faltas (motivo agrupado, quem cancelou) e origem do booking (técnica do link; 0 = removida).
+            'motivo' => ['nullable', 'string', 'max:60', 'regex:/^[a-z0-9_]+$/'],
+            'quem' => ['nullable', 'in:cliente,loja,sem_registo'],
+            'agente' => ['nullable', 'integer', 'min:0'],
         ]);
 
         if ($isRececao || $locked || $isTecnica) {
@@ -593,6 +597,9 @@ class DashboardController extends Controller
             'estado' => $validated['estado'] ?? null,
             'hora' => isset($validated['hora']) ? (int) $validated['hora'] : null,
             'dia' => isset($validated['dia']) ? (int) $validated['dia'] : null,
+            'motivo' => $validated['motivo'] ?? null,
+            'quem' => $validated['quem'] ?? null,
+            'agente' => isset($validated['agente']) ? (int) $validated['agente'] : null,
         ], fn ($v) => $v !== null && $v !== '');
         if ($isTecnica) {
             $extra = ['tecnica' => (int) $user->id];

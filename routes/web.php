@@ -265,7 +265,16 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
 
     Route::prefix('ajuda')->name('ajuda.')->group(function () {
         Route::get('/', [HelpController::class, 'index'])->name('index');
-        Route::get('/agenda', [HelpController::class, 'agenda'])->name('agenda');
+        Route::get('/pesquisa.json', [HelpController::class, 'pesquisa'])->name('pesquisa');
+        Route::get('/painel', [HelpController::class, 'painel'])->name('painel');
+        Route::get('/{modulo}', [HelpController::class, 'modulo'])->where('modulo', '[a-z0-9-]+')->name('modulo');
+        Route::get('/{modulo}/{artigo}', [HelpController::class, 'artigo'])
+            ->where(['modulo' => '[a-z0-9-]+', 'artigo' => '[a-z0-9-]+'])
+            ->name('artigo');
+        Route::post('/{modulo}/{artigo}/voto', [HelpController::class, 'votar'])
+            ->where(['modulo' => '[a-z0-9-]+', 'artigo' => '[a-z0-9-]+'])
+            ->middleware('throttle:30,1')
+            ->name('votar');
     });
 
     Route::get('notificacoes', [NotificationController::class, 'index'])->name('notifications.index');
@@ -299,6 +308,11 @@ Route::middleware(['auth', 'has.agent', 'set.current.store', 'backoffice.access'
         Route::post('tempo-pessoal/tipos', [DefinicoesController::class, 'storePersonalTimeType'])->name('tempo-pessoal.tipos.store');
         Route::put('tempo-pessoal/tipos/{personalTimeType}', [DefinicoesController::class, 'updatePersonalTimeType'])->name('tempo-pessoal.tipos.update');
         Route::delete('tempo-pessoal/tipos/{personalTimeType}', [DefinicoesController::class, 'destroyPersonalTimeType'])->name('tempo-pessoal.tipos.destroy');
+        Route::get('motivos', [\App\Http\Controllers\TerminalReasonController::class, 'index'])->name('motivos');
+        Route::post('motivos', [\App\Http\Controllers\TerminalReasonController::class, 'store'])->name('motivos.store');
+        Route::put('motivos/{terminalReason}', [\App\Http\Controllers\TerminalReasonController::class, 'update'])->name('motivos.update');
+        Route::delete('motivos/{terminalReason}', [\App\Http\Controllers\TerminalReasonController::class, 'destroy'])->name('motivos.destroy');
+        Route::post('motivos/{terminalReason}/mover', [\App\Http\Controllers\TerminalReasonController::class, 'move'])->name('motivos.move');
         Route::get('emails', [DefinicoesController::class, 'emails'])->name('emails');
         Route::post('emails', [DefinicoesController::class, 'updateEmails'])->name('emails.update');
         Route::get('etiquetas', [DefinicoesController::class, 'etiquetas'])->name('etiquetas');

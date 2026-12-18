@@ -35,12 +35,14 @@ class ClientDuplicateAuditServiceTest extends TestCase
 
         Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Maria Silva',
             'phone' => '+351912345678',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
         Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Maria Silva',
             'phone' => '+351912345679',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
@@ -59,12 +61,14 @@ class ClientDuplicateAuditServiceTest extends TestCase
 
         $withPhone = Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Ana Costa',
             'phone' => '+351934567890',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
         $withoutPhone = Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Ana Costa',
             'phone' => null,
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
@@ -90,12 +94,14 @@ class ClientDuplicateAuditServiceTest extends TestCase
 
         Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Cliente A',
             'phone' => '+351912345678',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
         Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Cliente B',
             'phone' => '+351912345679',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,

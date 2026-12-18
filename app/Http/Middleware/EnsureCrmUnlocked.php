@@ -52,6 +52,7 @@ class EnsureCrmUnlocked
 
         $allowedPrefixes = [
             'agenda.',
+            'ajuda.',
             'notifications.',
             'crm-privacy-lock.',
         ];

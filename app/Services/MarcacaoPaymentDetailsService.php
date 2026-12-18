@@ -72,7 +72,9 @@ class MarcacaoPaymentDetailsService
                     Sale::SCOPE_CAIXA_LIQUIDACAO => 'Pagamento na loja',
                     default => 'Venda',
                 },
-                'metodo' => $labels[$s->payment_method] ?? ($s->payment_method ?: '—'),
+                'metodo' => $s->scope === Sale::SCOPE_BOOKING_RESERVA && $s->payment_method === Sale::PAYMENT_CARTAO
+                    ? 'Cartão (Stripe)'
+                    : ($labels[$s->payment_method] ?? ($s->payment_method ?: '—')),
                 'valor' => round((float) ($s->valor_pago ?? $s->total ?? 0), 2),
                 'gorjeta' => round((float) ($s->gorjeta ?? 0), 2),
                 'fatura' => $s->numero_fatura,

@@ -22,6 +22,7 @@ use App\Services\LegalDocumentService;
 use App\Services\OnlineBookingCheckoutService;
 use App\Services\VendusInvoiceEmailService;
 use App\Services\VendusInvoiceService;
+use App\Support\BookingLinkOrigin;
 use App\Support\BookingLocale;
 use App\Support\CurrentStore;
 use App\Support\PaymentMethodCatalog;
@@ -181,6 +182,8 @@ class BookingPaymentController extends Controller
         try {
             $requestPayload = $validated;
             $requestPayload['price_snapshot'] = $this->checkout->buildPriceSnapshot($resolved);
+            // A marcação pode ser criada depois do pagamento, sem a sessão da cliente.
+            $requestPayload[BookingLinkOrigin::PAYLOAD_KEY] = BookingLinkOrigin::fromSession($storeId);
             $booking = Booking::query()->create([
                 'store_id' => $storeId,
                 'public_id' => (string) \Illuminate\Support\Str::ulid(),
@@ -496,7 +499,12 @@ class BookingPaymentController extends Controller
                 'start_at' => (string) $resolved['startForDb'],
             ]);
         }
-        $event = $this->checkout->persistMarcacao($resolved, $client, allowCalendarConflict: $alreadyCharged);
+        $event = $this->checkout->persistMarcacao(
+            $resolved,
+            $client,
+            allowCalendarConflict: $alreadyCharged,
+            linkOrigin: BookingLinkOrigin::normalize($rawPayload[BookingLinkOrigin::PAYLOAD_KEY] ?? null),
+        );
         if ($booking->legal_accepted_at !== null) {
             $event->update(LegalDocumentService::copyAcceptance($booking->only([
                 'legal_accepted_at', 'legal_accepted_ip', 'legal_terms_document_id', 'legal_privacy_document_id',
@@ -755,7 +763,7 @@ class BookingPaymentController extends Controller
             $client = $clientBundle['client'];
             $createdBookingUser = $clientBundle['created_booking_user'];
 
-            $event = $this->checkout->persistMarcacao($resolved, $client);
+            $event = $this->checkout->persistMarcacao($resolved, $client, linkOrigin: BookingLinkOrigin::fromSession($storeId));
             $event->update($this->legalDocuments->acceptanceAttributes($storeId, $request->ip()));
             $resolvedUserId = $resolved['userId'];
             $this->slotHolds->release((string) $hold->public_id, $slotHoldToken, 'booked');
@@ -1041,7 +1049,7 @@ class BookingPaymentController extends Controller
         $now = StoreBusinessTime::nowUtcForStore($storeId);
         $numeroFatura = Sale::nextNumeroFatura((int) $now->format('Y'), (int) $now->format('m'), $storeId);
         $paymentMethod = $intent instanceof PaymentIntent
-            ? $this->salePaymentMethodFromIntent($intent)
+            ? $this->salePaymentMethodFromIntent($intent, $storeId)
             : Sale::PAYMENT_OUTRO;
         $total = round((float) $booking->total_price, 2);
         $valorPago = round($stripePortionCents / 100, 2);
@@ -1147,12 +1155,10 @@ class BookingPaymentController extends Controller
         }
     }
 
-    private function salePaymentMethodFromIntent(PaymentIntent $intent): string
+    private function salePaymentMethodFromIntent(PaymentIntent $intent, ?int $storeId = null): string
     {
-        $types = $intent->payment_method_types ?? [];
-        $first = is_array($types) && isset($types[0]) ? strtolower((string) $types[0]) : '';
-
-        return match ($first) {
+        // O método usado de facto (no booking a lista permite cartão e MB WAY: o 1.º da lista não serve).
+        return match (\App\Support\StripeIntentMethod::type($intent, $storeId)) {
             'card' => Sale::PAYMENT_CARTAO,
             'mb_way' => Sale::PAYMENT_MBWAY,
             'multibanco' => Sale::PAYMENT_MULTIBANCO,

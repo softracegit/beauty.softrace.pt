@@ -13,6 +13,7 @@ use App\Models\Service;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -99,6 +100,10 @@ class ClientTechnicalSheetTest extends TestCase
     public function test_client_show_includes_technical_sheet_tab_data(): void
     {
         $fx = $this->fixture();
+        // Funções do MySQL que o SQLite dos testes não tem.
+        $pdo = DB::connection()->getPdo();
+        $pdo->sqliteCreateFunction('DAYOFWEEK', fn (?string $d): ?int => $d === null ? null : (int) date('w', strtotime($d)) + 1, 1);
+        $pdo->sqliteCreateFunction('HOUR', fn (?string $d): ?int => $d === null ? null : (int) date('G', strtotime($d)), 1);
 
         $response = $this->actingAs($fx['staff'])
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
@@ -154,14 +159,15 @@ class ClientTechnicalSheetTest extends TestCase
     public function test_calendar_events_include_client_has_alerts_flag(): void
     {
         $fx = $this->fixture();
-        $start = $fx['event']->start_at->copy()->subHour();
-        $end = $fx['event']->end_at->copy()->addHour();
+        $fx['staff']->update(['role' => User::ROLE_RECECAO]); // a agenda não mostra marcações de administradores
+        $start = $fx['event']->start_at->copy()->subHour()->utc();
+        $end = $fx['event']->end_at->copy()->addHour()->utc();
 
         $response = $this->actingAs($fx['staff'])
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
             ->getJson(route('agenda.events', [
-                'start' => $start->toIso8601String(),
-                'end' => $end->toIso8601String(),
+                'start' => $start->toDateTimeString(), // o SQLite compara datas como texto
+                'end' => $end->toDateTimeString(),
             ]));
 
         $response->assertOk();

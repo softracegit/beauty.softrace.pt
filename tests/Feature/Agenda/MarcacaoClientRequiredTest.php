@@ -34,16 +34,19 @@ class MarcacaoClientRequiredTest extends TestCase
         ]);
         $client = Client::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Cliente Obrigatório',
             'type' => Client::TYPE_POTENCIAL_CLIENTE,
         ]);
         $category = Category::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Categoria',
             'sort_order' => 1,
         ]);
         $service = Service::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'category_id' => $category->id,
             'name' => 'Serviço',
             'duration' => 30,

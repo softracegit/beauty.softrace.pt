@@ -47,6 +47,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 ]);
             }
 
+            // «Sair» com a sessão já expirada: volta ao início do booking, não ao login do CRM.
+            if (preg_match('#^booking/([^/]+)/sair$#', $request->path(), $m)) {
+                return route('booking.index', ['store' => $m[1]]);
+            }
+
             return route('login');
         });
 

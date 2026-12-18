@@ -122,6 +122,11 @@
 
   <!-- Header Right -->
   <div class="header-right">
+    @unless(request()->routeIs('ajuda.*'))
+    <button type="button" class="header-action" data-ajuda-painel title="Ajuda desta página" aria-label="Ajuda desta página" aria-controls="ajudaPainel" aria-expanded="false">
+      <i class="ph ph-question" aria-hidden="true"></i>
+    </button>
+    @endunless
     @if($crmPrivacyLockShowButton)
     <button
       type="button"

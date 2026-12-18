@@ -84,7 +84,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_faltou_sets_agendado_and_clears_cancellation_fields(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill([
@@ -111,7 +111,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_blocked_when_wallet_was_credited(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         Booking::query()->create([
@@ -135,7 +135,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_blocked_when_slot_occupied(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $cancelled = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $cancelled->forceFill([
@@ -157,7 +157,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_blocked_when_start_is_in_the_past(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 16:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 16:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill([
@@ -177,7 +177,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_allowed_when_start_is_exactly_now(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 15:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 15:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill([
@@ -192,7 +192,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_reactivate_rejects_anulado_and_agendado(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $agendado = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->expectException(AppointmentReactivationException::class);
@@ -202,7 +202,7 @@ class AppointmentReactivationServiceTest extends TestCase
     public function test_reactivate_notifies_client_when_requested(): void
     {
         Notification::fake();
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill([
@@ -221,7 +221,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_http_reativar_requires_admin(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill(['status' => CalendarEvent::STATUS_FALTOU])->save();
@@ -245,7 +245,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_http_reativar_success_for_admin(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $event->forceFill([
@@ -267,7 +267,7 @@ class AppointmentReactivationServiceTest extends TestCase
 
     public function test_http_preview_returns_blockers(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $cancelled = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $cancelled->forceFill(['status' => CalendarEvent::STATUS_CANCELADO])->save();

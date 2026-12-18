@@ -12,6 +12,7 @@ Não leias ficheiros grandes inteiros (ex.: `public/template/js/agenda.js` tem ~
 - Não copiar a BD de produção para staging sem anonimizar. Não ativar o cron em staging com credenciais reais de SMS no `.env`.
 - Nunca colocar segredos (passwords, tokens) em ficheiros ou respostas.
 - Depois de cada feature, propor a atualização do `.md` do módulo em `docs/dev/`.
+- **Ajuda:** uma feature só fica pronta com a ajuda revista. Na proposta, indicar os artigos e prints afetados (`php artisan ajuda:rever <ficheiros alterados>`); entregar código e artigos juntos; no resumo final, uma linha «Ajuda» (artigos alterados, prints a refazer ou «sem impacto»). Pedir autorização antes de refazer prints. Ver `docs/dev/ajuda.md`.
 
 ## Stack
 - Laravel (PHP) + Blade, Bootstrap, ícones Phosphor (`ph`, `ph-duotone`), gráficos ApexCharts, JS sem framework (`public/template/js/*.js`).
@@ -31,4 +32,4 @@ Não leias ficheiros grandes inteiros (ex.: `public/template/js/agenda.js` tem ~
 - Origem da marcação: `source = online` → booking; `agenda` / `import` / `sistema` → agenda; `null` com linha em `bookings` → booking.
 - Testes com `RefreshDatabase`: `Client` precisa de `organization_id` (o route binding é por organização, senão dá 404).
 - Em testes, não criar helpers chamados `get()` ou `seed()` (colidem com o `TestCase`).
-- Falhas pré-existentes conhecidas: `PrestadorDashboardTest` ("prestador can open personal dashboard", "rececao sees store wide dashboard").
+- Testes: passam todos (dez. 2026), a qualquer hora e também no verão. Uma falha é sempre nova: procurar a causa antes de entregar.

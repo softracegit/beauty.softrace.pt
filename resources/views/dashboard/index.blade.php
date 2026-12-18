@@ -133,12 +133,16 @@
     $c = $dash['confirmacao'];
     $cc = $dash['confirmacao_canal'];
     $ch = $dash['canal'];
+    $lk = $dash['canal_links'];
+    $lkAttrs = fn (int $n, string $metrica, string $titulo, array $extra = []): string => $canDrill && $n > 0
+        ? 'class="dd-cell" role="button" tabindex="0" '.\App\Services\Dashboard\DashboardDrilldownService::attrs($metrica, $period['start'], $period['end'], $titulo.' · '.$period['label'], $extra)
+        : '';
+    $lkSegmentos = ['geral' => 'dm-bar-booking', 'tecnica' => 'dm-bar-tecnica', 'sem_registo' => 'bg-secondary'];
     $estados = $dash['estados'];
 @endphp
-<div class="dm-grid-2" style="align-items: stretch;">
-    <div class="card mb-0">
+    <div class="card mb-4">
         <div class="card-header"><h5 class="card-title mb-0">Confirmação e origem</h5></div>
-        <div class="card-body">
+        <div class="card-body dm-splits">
             <div class="dm-split">
                 <h6>Confirmadas vs não confirmadas</h6>
                 <div class="dm-split-legend">
@@ -187,27 +191,41 @@
                     @endif
                 </div>
             </div>
+            <div class="dm-split">
+                <h6>Origem do booking</h6>
+                <div class="dm-split-legend">
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #e8559a"></span><span {!! $lkAttrs($lk['geral'], 'link_geral', 'Pelo link geral') !!}><strong class="dd-cell-num">{{ $num($lk['geral']) }}</strong> pelo link geral ({{ $lk['pct']['geral'] }}%)</span></div>
+                    <div class="d-flex align-items-center gap-2"><span class="dash-traffic-dot" style="--dot-color: #0ea5e9"></span><span {!! $lkAttrs($lk['tecnica'], 'link_tecnica', 'Pelos links das técnicas') !!}><strong class="dd-cell-num">{{ $num($lk['tecnica']) }}</strong> por link de técnica ({{ $lk['pct']['tecnica'] }}%)</span></div>
+                    @if ($lk['sem_registo'] > 0)
+                        <div class="d-flex align-items-center gap-2" title="Marcações online anteriores a este registo ou sem link identificado"><span class="dash-traffic-dot" style="--dot-color: #6c757d"></span><span {!! $lkAttrs($lk['sem_registo'], 'link_sem_registo', 'Booking sem registo do link') !!}><strong class="dd-cell-num">{{ $num($lk['sem_registo']) }}</strong> sem registo ({{ $lk['pct']['sem_registo'] }}%)</span></div>
+                    @endif
+                    <div class="total">{{ $num($lk['total']) }} pelo booking</div>
+                </div>
+                <div class="progress mt-2" style="height: 1.25rem;">
+                    @if ($lk['total'] > 0)
+                        @foreach ($lkSegmentos as $lkKey => $lkCls)
+                            <div class="progress-bar {{ $lkCls }}" style="width: {{ $lk['pct'][$lkKey] }}%">{{ $lk['pct'][$lkKey] >= 12 ? $lk['pct'][$lkKey].'%' : '' }}</div>
+                        @endforeach
+                    @else
+                        <div class="progress-bar bg-secondary" style="width: 100%">Sem marcações</div>
+                    @endif
+                </div>
+                @if (count($lk['tecnicas']) > 0)
+                    <ul class="dm-link-tecnicas">
+                        @foreach ($lk['tecnicas'] as $t)
+                            <li><span>{{ $t['nome'] }}</span><span {!! $lkAttrs($t['total'], 'link_tecnica', 'Link de '.$t['nome'], ['agente' => $t['agent_id']]) !!}><strong class="dd-cell-num">{{ $num($t['total']) }}</strong></span></li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
         </div>
     </div>
 
-    <div class="card mb-0">
-        <div class="card-header"><h5 class="card-title mb-0">Estado das marcações</h5></div>
-        <div class="card-body">
-            @if (count($estados) > 0)
-                <div id="dmEstadosChart" class="{{ $canDrill ? 'dd-chart' : '' }}"></div>
-            @else
-                <div class="dm-empty">Sem marcações neste período.</div>
-            @endif
-        </div>
-    </div>
-</div>
-
-{{-- Mapa de calor + cancelamentos --}}
+{{-- Mapa de calor + estados --}}
 @php
     $heat = $dash['heatmap'];
-    $canc = $dash['cancelamentos'];
 @endphp
-<div class="dm-grid-2" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);">
+<div class="dm-grid-2" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch;">
     <div class="card mb-0">
         <div class="card-header"><h5 class="card-title mb-0">Quando há mais marcações</h5></div>
         <div class="card-body">
@@ -250,37 +268,19 @@
     </div>
 
     <div class="card mb-0">
-        <div class="card-header"><h5 class="card-title mb-0">Cancelamentos</h5></div>
+        <div class="card-header"><h5 class="card-title mb-0">Estado das marcações</h5></div>
         <div class="card-body">
-            <div class="dm-stat-list">
-                <div>
-                    <div class="value">{{ $num($canc['total']) }}</div>
-                    <div class="label">Canceladas</div>
-                </div>
-                <div>
-                    <div class="value">
-                        @if ($canc['antecedencia_media_horas'] === null)
-                            —
-                        @elseif ($canc['antecedencia_media_horas'] >= 48)
-                            {{ number_format($canc['antecedencia_media_horas'] / 24, 1, ',', ' ') }} dias
-                        @else
-                            {{ number_format($canc['antecedencia_media_horas'], 0, ',', ' ') }} h
-                        @endif
-                    </div>
-                    <div class="label">Antecedência média</div>
-                </div>
-                <div>
-                    <div class="value">{{ $num($canc['em_cima_da_hora']) }}</div>
-                    <div class="label">Com menos de 24 h</div>
-                </div>
-                <div>
-                    <div class="value">{{ $canc['pct_dentro_prazo'] === null ? '—' : $canc['pct_dentro_prazo'].'%' }}</div>
-                    <div class="label">Avisaram dentro do prazo</div>
-                </div>
-            </div>
+            @if (count($estados) > 0)
+                <div id="dmEstadosChart" class="{{ $canDrill ? 'dd-chart' : '' }}"></div>
+            @else
+                <div class="dm-empty">Sem marcações neste período.</div>
+            @endif
         </div>
     </div>
 </div>
+
+{{-- Cancelamentos e faltas --}}
+@include('dashboard.partials.cancelamentos-faltas')
 
 {{-- Equipa + serviços --}}
 @php
@@ -352,13 +352,11 @@
         </div>
     </div>
 
-{{-- Faltas por cliente + por confirmar --}}
+{{-- Serviços + por confirmar --}}
 @php
-    $faltasClientes = $dash['faltas_clientes'];
     $porConfirmar = $dash['por_confirmar'];
 @endphp
-<div class="dm-grid-2">
-    <div class="card mb-0">
+    <div class="card mb-4">
         <div class="card-header"><h5 class="card-title mb-0">Serviços mais marcados</h5></div>
         <div class="card-body p-0">
             @if (count($servicos) > 0)
@@ -393,39 +391,6 @@
             @endif
         </div>
     </div>
-
-    <div class="card mb-0">
-        <div class="card-header"><h5 class="card-title mb-0">Clientes com faltas</h5></div>
-        <div class="card-body p-0">
-            @if (count($faltasClientes) > 0)
-                <div class="table-responsive">
-                    <table class="table dm-table">
-                        <thead>
-                            <tr>
-                                <th>Cliente</th>
-                                <th class="num">Faltas</th>
-                                <th class="num">Marcações</th>
-                                <th class="num">Última falta</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($faltasClientes as $f)
-                                <tr>
-                                    <td><a href="{{ route('clientes.show', $f['client_id']) }}">{{ $f['nome'] }}</a></td>
-                                    <td class="num {{ $f['faltas'] >= 2 ? 'dm-pct-warn' : '' }}">{{ $f['faltas'] }}</td>
-                                    <td class="num">{{ $f['marcacoes'] }}</td>
-                                    <td class="num muted">{{ $f['ultima']->format('d/m/Y') }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @else
-                <div class="dm-empty">Nenhuma falta neste período. 🎉</div>
-            @endif
-        </div>
-    </div>
-</div>
 
     <div class="card mb-4">
         <div class="card-header d-flex align-items-center justify-content-between">

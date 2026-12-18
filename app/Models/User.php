@@ -540,6 +540,7 @@ class User extends Authenticatable
             // Posto bloqueado: agenda + a página do posto (Resumo) e as listas dos seus números.
             return in_array($routeName, ['dashboard', 'dashboard.detalhe.marcacoes'], true)
                 || str_starts_with($routeName, 'agenda.')
+                || str_starts_with($routeName, 'ajuda.')
                 || str_starts_with($routeName, 'notifications.')
                 || str_starts_with($routeName, 'crm-privacy-lock.')
                 || $routeName === 'logout';
@@ -551,6 +552,7 @@ class User extends Authenticatable
 
         if ($this->isPrestador()) {
             return str_starts_with($routeName, 'agenda.')
+                || str_starts_with($routeName, 'ajuda.')
                 || str_starts_with($routeName, 'notifications.')
                 || str_starts_with($routeName, 'year-recap.')
                 || $routeName === 'dashboard';

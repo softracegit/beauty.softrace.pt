@@ -6,6 +6,9 @@ use App\Models\Agent;
 use App\Models\BookingSmsActionLink;
 use App\Models\CalendarEvent;
 use App\Support\ActivityLogMarcacaoOrigin;
+use App\Support\BookingLinkOrigin;
+use App\Support\MarcacaoTerminalReasons;
+use App\Support\TerminalReasonCatalog;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -20,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  * - Faltas % = faltas ÷ marcações já passadas; canceladas % = canceladas ÷ (marcações + canceladas).
  * - Booking = origem "online" ou, sem origem gravada, ligada a uma reserva do booking
  *   (mesma regra de CalendarEvent::resolvedMarcacaoSource()).
+ * - Secção «Cancelamentos e Faltas»: as correções da agenda (engano, testes, duplicada) ficam à parte; antecedência e
+ *   prazo só com cancelamentos de clientes. O cartão «Canceladas» do topo continua com todas (bate com Resumo e relatório).
  */
 final class MarcacoesDashboardService
 {
@@ -188,12 +193,14 @@ final class MarcacoesDashboardService
             'confirmacao' => $this->confirmation($rows),
             'confirmacao_canal' => $this->confirmationChannel($rows),
             'canal' => $this->channel($rows),
+            'canal_links' => $this->bookingLinks($rows),
             'estados' => $this->statuses($rows),
             'heatmap' => $this->heatmap($rows),
             'equipa' => $this->team($rows, $storeIds, $now),
             'servicos' => $this->services($storeIds, $period, $cmp),
+            'cancelamentos' => $this->cancellations($rows, $kpis['total'], $reasons = TerminalReasonCatalog::forStores($storeIds)),
+            'faltas' => $this->noShows($rows, $kpis, $reasons),
             'faltas_clientes' => $this->noShowClients($rows),
-            'cancelamentos' => $this->cancellations($rows),
             'por_confirmar' => $this->toConfirm($storeIds, $now),
         ];
     }
@@ -219,6 +226,7 @@ final class MarcacoesDashboardService
             ->select([
                 'id', 'start_at', 'end_at', 'status', 'user_id', 'client_id', 'marcacao_source',
                 'cancellation_evaluated_at', 'avisou_dentro_prazo', 'client_confirmed_channel',
+                'cancellation_reason', 'terminal_reason_id', 'cancelled_by', 'notice_overridden', 'incident_waived_at', 'booking_link', 'booking_link_agent_id',
             ])
             ->selectRaw('EXISTS (SELECT 1 FROM bookings WHERE bookings.calendar_event_id = calendar_events.id) as has_booking')
             ->orderBy('start_at')
@@ -245,6 +253,13 @@ final class MarcacoesDashboardService
                     'online' => $this->isOnline($r->marcacao_source, (bool) $r->has_booking),
                     'cancelled_at' => $r->cancellation_evaluated_at !== null ? Carbon::parse($r->cancellation_evaluated_at, 'UTC')->setTimezone($tz) : null,
                     'within_notice' => $r->avisou_dentro_prazo === null ? null : (bool) $r->avisou_dentro_prazo,
+                    'notice_overridden' => (bool) $r->notice_overridden,
+                    'reason' => $r->cancellation_reason,
+                    'reason_id' => $r->terminal_reason_id !== null ? (int) $r->terminal_reason_id : null,
+                    'waived' => $r->incident_waived_at !== null,
+                    'cancelled_by' => $r->cancelled_by,
+                    'booking_link' => $r->booking_link,
+                    'booking_link_agent_id' => $r->booking_link_agent_id !== null ? (int) $r->booking_link_agent_id : null,
                 ];
             });
     }
@@ -496,6 +511,55 @@ final class MarcacoesDashboardService
         ];
     }
 
+    /**
+     * Marcações do booking por link de entrada (soma = «pelo booking»). Conta a técnica do link, mesmo que a
+     * marcação mude depois para outra. Sem registo = anteriores a esta informação ou sem link aberto.
+     *
+     * @param  Collection<int, object>  $rows
+     */
+    private function bookingLinks(Collection $rows): array
+    {
+        $online = $rows->reject(fn ($r) => $r->cancelled)->where('online', true);
+        $tecnica = $online->where('booking_link', BookingLinkOrigin::TECNICA);
+        $counts = [
+            'geral' => $online->where('booking_link', BookingLinkOrigin::GERAL)->count(),
+            'tecnica' => $tecnica->count(),
+        ];
+        $counts['sem_registo'] = $online->count() - $counts['geral'] - $counts['tecnica'];
+
+        $byAgent = $tecnica->countBy(fn ($r) => (int) $r->booking_link_agent_id);
+        $names = DB::table('agents')->whereIn('id', $byAgent->keys()->all())->pluck('name', 'id');
+        $tecnicas = $byAgent
+            ->map(fn (int $n, int $id) => ['agent_id' => $id, 'nome' => trim((string) ($names[$id] ?? 'Técnica removida')), 'total' => $n])
+            ->sortBy([['total', 'desc'], ['nome', 'asc']])
+            ->values()->all();
+
+        return $counts + ['total' => $online->count(), 'pct' => self::percentages($counts), 'tecnicas' => $tecnicas];
+    }
+
+    /**
+     * Percentagens inteiras que somam sempre 100 (maior resto).
+     *
+     * @param  array<string, int>  $counts
+     * @return array<string, int>
+     */
+    private static function percentages(array $counts): array
+    {
+        $total = array_sum($counts);
+        if ($total === 0) {
+            return array_map(fn () => 0, $counts);
+        }
+        $exact = array_map(fn (int $n) => $n / $total * 100, $counts);
+        $out = array_map(fn (float $v) => (int) floor($v), $exact);
+        $rest = array_map(fn (float $v) => $v - floor($v), $exact);
+        arsort($rest);
+        foreach (array_slice(array_keys($rest), 0, 100 - array_sum($out)) as $key) {
+            $out[$key]++;
+        }
+
+        return $out;
+    }
+
     /** @param  Collection<int, object>  $rows */
     private function statuses(Collection $rows): array
     {
@@ -687,21 +751,88 @@ final class MarcacoesDashboardService
         ])->values()->all();
     }
 
-    /** @param  Collection<int, object>  $rows */
-    private function cancellations(Collection $rows): array
+    /**
+     * Cancelamentos (sem as correções da agenda). Antecedência e prazo: só os de clientes — nos da loja o prazo não se
+     * aplica (fica sempre «dentro») e nos «sem registo» não se sabe.
+     *
+     * @param  Collection<int, object>  $rows
+     */
+    private function cancellations(Collection $rows, int $validTotal, TerminalReasonCatalog $catalog): array
     {
-        $cancelled = $rows->where('cancelled', true);
-        $withDate = $cancelled->filter(fn ($r) => $r->cancelled_at !== null);
-        $hours = $withDate->map(fn ($r) => max(0, $r->cancelled_at->diffInMinutes($r->start, false)) / 60);
-        $evaluated = $cancelled->filter(fn ($r) => $r->within_notice !== null);
+        [$corrections, $cancelled] = $rows->where('cancelled', true)
+            ->partition(fn ($r) => MarcacaoTerminalReasons::isCorrecao($r->reason, $r->reason_id, $catalog));
+        $by = $cancelled->countBy(fn ($r) => MarcacaoTerminalReasons::quemCancelou($r->cancelled_by, $r->reason) ?? 'sem_registo');
+        $fromClients = $cancelled->filter(fn ($r) => MarcacaoTerminalReasons::quemCancelou($r->cancelled_by, $r->reason) === CalendarEvent::CANCELLED_BY_CLIENT);
+        $hours = $fromClients->map(fn ($r) => self::noticeHours($r->start, $r->cancelled_at, $r->notice_overridden))->filter(fn ($h) => $h !== null);
+        // Prazo: sem os que não contam como falta (motivo ou «não conta» manual): aí o prazo não se aplica.
+        $evaluated = $fromClients->filter(fn ($r) => $r->within_notice !== null && ! $r->waived);
+        $withinNotice = $evaluated->where('within_notice', true)->count();
+        $total = $cancelled->count();
+        $who = [
+            'cliente' => (int) ($by[CalendarEvent::CANCELLED_BY_CLIENT] ?? 0),
+            'loja' => (int) ($by[CalendarEvent::CANCELLED_BY_STORE] ?? 0),
+            'sem_registo' => (int) ($by['sem_registo'] ?? 0),
+        ];
 
         return [
-            'total' => $cancelled->count(),
+            'canceladas' => $total + $corrections->count(),
+            'total' => $total,
+            'pct' => ($validTotal + $total) > 0 ? round($total / ($validTotal + $total) * 100, 1) : 0.0,
+            'quem' => $who,
+            'quem_pct' => self::percentages($who),
+            'antecedencia_base' => $hours->count(),
             'antecedencia_media_horas' => $hours->isNotEmpty() ? round($hours->avg(), 1) : null,
             'em_cima_da_hora' => $hours->filter(fn ($h) => $h < 24)->count(),
-            'pct_dentro_prazo' => $evaluated->isNotEmpty()
-                ? (int) round($evaluated->where('within_notice', true)->count() / $evaluated->count() * 100)
-                : null,
+            'prazo_base' => $evaluated->count(),
+            'dentro_prazo' => $withinNotice,
+            'pct_dentro_prazo' => $evaluated->isNotEmpty() ? (int) round($withinNotice / $evaluated->count() * 100) : null,
+            'motivos' => $this->reasons($cancelled, $catalog),
+            'correcoes' => ['total' => $corrections->count(), 'motivos' => $this->reasons($corrections, $catalog)],
+        ];
+    }
+
+    /**
+     * Horas entre o cancelamento e a marcação (0 se foi registado depois da hora). Null quando não se sabe: sem data,
+     * ou prazo corrigido pela receção (a cliente avisou antes; a data gravada é a do registo).
+     */
+    public static function noticeHours(Carbon $start, ?Carbon $cancelledAt, bool $noticeOverridden): ?float
+    {
+        if ($cancelledAt === null || $noticeOverridden) {
+            return null;
+        }
+
+        return max(0, $cancelledAt->diffInMinutes($start, false)) / 60;
+    }
+
+    /**
+     * Número por motivo (mais frequentes primeiro).
+     *
+     * @param  Collection<int, object>  $rows
+     * @return list<array{key: string, label: string, total: int, pct: float}>
+     */
+    private function reasons(Collection $rows, TerminalReasonCatalog $catalog): array
+    {
+        $total = $rows->count();
+
+        return $rows->map(fn ($r) => MarcacaoTerminalReasons::motivo($r->status, $r->reason, $r->reason_id, $catalog))
+            ->groupBy('key')
+            ->map(fn (Collection $g) => $g->first() + ['total' => $g->count(), 'pct' => round($g->count() / $total * 100, 1)])
+            ->sortBy([['total', 'desc'], ['label', 'asc']])
+            ->values()->all();
+    }
+
+    /** @param  Collection<int, object>  $rows */
+    private function noShows(Collection $rows, array $kpis, TerminalReasonCatalog $catalog): array
+    {
+        $noShows = $rows->where('no_show', true);
+        $byClient = $noShows->whereNotNull('client_id')->countBy('client_id');
+
+        return [
+            'total' => $kpis['faltas'],
+            'pct' => $kpis['pct_faltas'],
+            'clientes' => $byClient->count(),
+            'repetentes' => $byClient->filter(fn (int $n) => $n >= 2)->count(),
+            'motivos' => $this->reasons($noShows, $catalog),
         ];
     }
 

@@ -38,6 +38,7 @@ class BookingAccountCancelController extends Controller
         try {
             $result = $this->cancellationService->cancel($calendarEvent, [
                 'cancellation_reason' => $reason,
+                'cancelled_by' => CalendarEvent::CANCELLED_BY_CLIENT,
                 'block_if_outside_notice_period' => true,
                 'notify_client' => true,
                 'notify_team' => true,

@@ -2198,6 +2198,7 @@ class CalendarController extends Controller
                 $update['avisou_dentro_prazo'] = array_key_exists('avisou_dentro_prazo', $validated) ? (bool) $validated['avisou_dentro_prazo'] : null;
             } else {
                 $update['cancellation_reason'] = null;
+                $update['terminal_reason_id'] = null;
                 $update['cancellation_notes'] = null;
                 $update['cancellation_type'] = null;
                 $update['refund_reserva'] = null;
@@ -2498,6 +2499,13 @@ class CalendarController extends Controller
             }
             $validated['cancellation_reason'] = $terminal['reason'];
             $validated['cancellation_notes'] = $terminal['notes'];
+            $validated['terminal_reason_id'] = $terminal['reason_id'];
+            $validated['waives_incident'] = $terminal['waives'];
+            $validated['is_correction'] = $terminal['correction'];
+            // Quem cancelou: obrigatório (sem valor por omissão), menos nas correções da agenda.
+            if ($newStatus === CalendarEvent::STATUS_CANCELADO && ! $terminal['correction'] && empty($validated['cancelled_by'])) {
+                return response()->json(['success' => false, 'message' => 'Indique quem cancelou.'], 422);
+            }
         }
 
         if ($marcacao && $newStatus === CalendarEvent::STATUS_CANCELADO) {
@@ -2518,10 +2526,12 @@ class CalendarController extends Controller
             $update['cancellation_reason'] = isset($validated['cancellation_reason']) ? trim($validated['cancellation_reason']) ?: null : null;
             $update['cancellation_notes'] = isset($validated['cancellation_notes']) ? trim($validated['cancellation_notes']) ?: null : null;
             $update['cancellation_type'] = $validated['cancellation_type'] ?? $newStatus;
+            $update['terminal_reason_id'] = $validated['terminal_reason_id'] ?? null;
             $update['refund_reserva'] = false;
             $update['avisou_dentro_prazo'] = $newStatus === CalendarEvent::STATUS_FALTOU ? false : null;
         } else {
             $update['cancellation_reason'] = null;
+            $update['terminal_reason_id'] = null;
             $update['cancellation_notes'] = null;
             $update['cancellation_type'] = null;
             $update['refund_reserva'] = null;
@@ -2571,6 +2581,7 @@ class CalendarController extends Controller
             $request->input('cancellation_reason'),
             $request->input('cancellation_outra_text'),
             $request->input('cancellation_notes'),
+            (int) ($calendarEvent->store?->organization_id ?? current_organization_id()),
         );
 
         if ($resolved === null) {
@@ -2612,7 +2623,10 @@ class CalendarController extends Controller
                 'cancellation_type' => $validated['cancellation_type'] ?? CalendarEvent::STATUS_CANCELADO,
                 'notify_client' => $notifyClient,
                 'from_public_booking' => false,
-                'cancelled_by' => $validated['cancelled_by'] ?? CalendarEvent::CANCELLED_BY_CLIENT,
+                // Correção da agenda: ninguém cancelou a sério.
+                'cancelled_by' => ! empty($validated['is_correction']) ? null : ($validated['cancelled_by'] ?? null),
+                'terminal_reason_id' => $validated['terminal_reason_id'] ?? null,
+                'waives_incident' => (bool) ($validated['waives_incident'] ?? false),
                 'notice_override' => (bool) ($validated['notice_override'] ?? false),
                 'created_by_type' => ClientWalletTransaction::CREATED_BY_STAFF,
                 'created_by_user_id' => $request->user()?->id,
@@ -2660,7 +2674,8 @@ class CalendarController extends Controller
         if (
             $notifyClient
             && $calendarEvent->shouldSendBookingNotifications()
-            && in_array($newStatus, [CalendarEvent::STATUS_FALTOU, CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO], true)
+            // As faltas não avisam o cliente.
+            && in_array($newStatus, [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_ANULADO], true)
         ) {
             $clientEv = $calendarEvent->fresh(['client']);
             $email = $clientEv?->client?->email;

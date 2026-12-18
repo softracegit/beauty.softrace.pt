@@ -10,7 +10,7 @@ class NavigationLogDisplayTest extends TestCase
     public function test_known_routes_use_friendly_labels(): void
     {
         $this->assertSame('Agenda', NavigationLogDisplay::routeLabel('agenda.index'));
-        $this->assertSame('Definições → Negócio', NavigationLogDisplay::routeLabel('definicoes.negocio'));
+        $this->assertSame('Lojas → Ficha', NavigationLogDisplay::routeLabel('definicoes.negocio'));
         $this->assertSame('Activity Log', NavigationLogDisplay::routeLabel('activity.index'));
         $this->assertSame('Activity Log → Navegação', NavigationLogDisplay::routeLabel('activity.navigation'));
         $this->assertSame('Resumo', NavigationLogDisplay::routeLabel('dashboard'));

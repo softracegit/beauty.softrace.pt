@@ -178,7 +178,7 @@ class MarcacaoTerminalStatusTest extends TestCase
         $this->assertSame(MarcacaoTerminalReasons::CANCELADO[0], $event->cancellation_reason);
     }
 
-    public function test_faltou_notify_client_sends_email_when_requested(): void
+    public function test_faltou_nunca_avisa_o_cliente_por_email(): void
     {
         Notification::fake();
         Carbon::setTestNow(Carbon::parse('2026-06-15 11:00:00', 'Europe/Lisbon'));
@@ -194,7 +194,8 @@ class MarcacaoTerminalStatusTest extends TestCase
             ])
             ->assertOk();
 
-        Notification::assertSentOnDemand(ClientAppointmentCancelledNotification::class);
+        $this->assertSame(CalendarEvent::STATUS_FALTOU, $event->fresh()->status);
+        Notification::assertSentOnDemandTimes(ClientAppointmentCancelledNotification::class, 0);
     }
 
     public function test_outra_reason_requires_free_text(): void

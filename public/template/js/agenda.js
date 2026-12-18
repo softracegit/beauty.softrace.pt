@@ -1982,13 +1982,29 @@ document.addEventListener('DOMContentLoaded', function() {
         var select = $id('cancelMarcacaoReason');
         if (!select) return;
         var list = Array.isArray(terminalReasons[mode]) ? terminalReasons[mode] : [];
-        select.innerHTML = '<option value="">Selecionar razão</option>';
-        list.forEach(function(label) {
+        select.innerHTML = '<option value="">Selecionar motivo</option>';
+        // Motivos das Definições: { label, waives (não conta como falta), correction (correção da agenda) }.
+        list.forEach(function(item) {
+            var r = typeof item === 'string' ? { label: item } : (item || {});
             var opt = document.createElement('option');
-            opt.value = label;
-            opt.textContent = label;
+            opt.value = r.label || '';
+            opt.textContent = r.label || '';
+            if (r.waives) opt.setAttribute('data-waives', '1');
+            if (r.correction) opt.setAttribute('data-correction', '1');
             select.appendChild(opt);
         });
+    }
+
+    /** Motivo escolhido no modal, com as regras das Definições. */
+    function cancelMarcacaoSelectedReason() {
+        var select = $id('cancelMarcacaoReason');
+        var opt = select && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
+        if (!opt || !opt.value) return null;
+        return {
+            label: opt.value,
+            waives: opt.getAttribute('data-waives') === '1',
+            correction: opt.getAttribute('data-correction') === '1'
+        };
     }
 
     function openMarcacaoTerminalModal(mode, eventId, context, eventStart, totalPrice) {
@@ -2022,6 +2038,9 @@ document.addEventListener('DOMContentLoaded', function() {
         $id('cancelMarcacaoReason').value = '';
         $id('cancelMarcacaoOutraTexto').value = '';
         $id('cancelMarcacaoNotes').value = '';
+        $id('cancelMarcacaoNotesWrap').classList.add('d-none');
+        $id('cancelMarcacaoNotesToggle').classList.remove('d-none');
+        $id('cancelMarcacaoNotesToggle').setAttribute('aria-expanded', 'false');
         $id('cancelMarcacaoOutraWrap').classList.add('d-none');
         $id('cancelMarcacaoNotifyClient').checked = false;
         var cancelSw = $id('cancelAgendarNovaMarcacao');
@@ -2037,23 +2056,21 @@ document.addEventListener('DOMContentLoaded', function() {
         var titleEl = $id('cancelMarcacaoModalLabel');
         var confirmBtn = $id('cancelMarcacaoConfirmBtn');
         var dismissBtn = $id('cancelMarcacaoDismissBtn');
-        var notifyLabel = $id('cancelMarcacaoNotifyClientLabel');
-        var policyBlock = $id('cancelMarcacaoPolicyBlock');
+        var notifyWrap = $id('cancelMarcacaoNotifyWrap');
         if (titleEl) titleEl.textContent = isFaltou ? 'Registar falta' : 'Cancelar marcação';
         if (confirmBtn) confirmBtn.textContent = isFaltou ? 'Registar falta' : 'Cancelar marcação';
         if (dismissBtn) dismissBtn.textContent = isFaltou ? 'Fechar' : 'Não cancelar';
-        if (notifyLabel) {
-            notifyLabel.textContent = isFaltou
-                ? 'Avisar cliente por email (falta registada)'
-                : 'Avisar cliente do cancelamento';
-        }
-        if (policyBlock) policyBlock.classList.toggle('d-none', isFaltou);
+        // Nas faltas o cliente não é avisado: a opção só existe no cancelamento.
+        if (notifyWrap) notifyWrap.classList.toggle('d-none', isFaltou);
         // Quem cancelou + correção do prazo (só no cancelamento; a falta não tem estas opções).
         window._cancelMarcacaoPreview = null;
         var byWrap = $id('cancelMarcacaoByWrap');
         if (byWrap) byWrap.classList.toggle('d-none', isFaltou);
-        var byCliente = $id('cancelMarcacaoByCliente');
-        if (byCliente) byCliente.checked = true;
+        // Sem valor por omissão: a receção tem de escolher (evita faltas mal dadas).
+        ['cancelMarcacaoByCliente', 'cancelMarcacaoByLoja'].forEach(function(id) {
+            var radio = $id(id);
+            if (radio) radio.checked = false;
+        });
         var overrideCb = $id('cancelMarcacaoNoticeOverride');
         if (overrideCb) overrideCb.checked = false;
         var overrideWrap = $id('cancelMarcacaoNoticeOverrideWrap');
@@ -2062,9 +2079,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var total = typeof totalPrice === 'number' ? totalPrice : 0;
         $id('cancelMarcacaoTotalPrice').textContent = total > 0 ? (total.toFixed(2).replace('.', ',') + ' €') : '0,00 €';
 
-        if (isFaltou) {
-            resetCancelMarcacaoPolicyPreview('Falta registada — sem crédito automático na carteira.');
-        } else if (eventId) {
+        if (eventId) {
             loadCancelMarcacaoPolicyPreview(eventId);
         }
 
@@ -17514,6 +17529,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
     $id('cancelMarcacaoReason').addEventListener('change', function() {
         $id('cancelMarcacaoOutraWrap').classList.toggle('d-none', this.value !== 'Outra razão');
+        // Correção da agenda: ninguém cancelou a sério, por isso não se pergunta.
+        var reason = cancelMarcacaoSelectedReason();
+        var byWrap = $id('cancelMarcacaoByWrap');
+        if (byWrap) byWrap.classList.toggle('d-none', $id('cancelMarcacaoMode').value === 'faltou' || !!(reason && reason.correction));
+        renderCancelMarcacaoPolicy();
+    });
+
+    $id('cancelMarcacaoNotesToggle').addEventListener('click', function() {
+        $id('cancelMarcacaoNotesWrap').classList.remove('d-none');
+        this.classList.add('d-none');
+        this.setAttribute('aria-expanded', 'true');
+        $id('cancelMarcacaoNotes').focus();
     });
 
     function resetCancelMarcacaoPolicyPreview(message) {
@@ -17530,56 +17557,84 @@ document.addEventListener('DOMContentLoaded', function() {
         if (forfeitEl) forfeitEl.classList.add('d-none');
     }
 
+    /** 'cliente', 'loja' ou '' (ainda não escolhido). */
     function cancelMarcacaoSelectedBy() {
         var loja = $id('cancelMarcacaoByLoja');
-        return loja && loja.checked ? 'loja' : 'cliente';
+        var cliente = $id('cancelMarcacaoByCliente');
+        if (loja && loja.checked) return 'loja';
+        return cliente && cliente.checked ? 'cliente' : '';
+    }
+
+    function setCancelMarcacaoTone(tone) {
+        var block = $id('cancelMarcacaoPolicyBlock');
+        if (block) block.setAttribute('data-tone', tone);
     }
 
     /**
-     * Política no modal de cancelamento, conforme quem cancelou e a correção do prazo:
-     * loja → créditos e sem falta; cliente fora do prazo → a receção pode indicar que avisou a tempo.
+     * «O que acontece» no modal, logo a seguir ao motivo: verde (não conta como falta) ou vermelho (conta), com o valor.
+     * Falta: conta sempre. Cancelamento: o motivo pode decidir (Definições); senão, quem cancelou e o prazo.
      */
     function renderCancelMarcacaoPolicy() {
         var p = window._cancelMarcacaoPreview;
-        if (!p) return;
         var statusEl = $id('cancelMarcacaoPolicyStatus');
         var creditEl = $id('cancelMarcacaoPolicyCredit');
         var forfeitEl = $id('cancelMarcacaoPolicyForfeit');
         var overrideWrap = $id('cancelMarcacaoNoticeOverrideWrap');
         var overrideCb = $id('cancelMarcacaoNoticeOverride');
-        var byStore = cancelMarcacaoSelectedBy() === 'loja';
-        var canOverride = !byStore && !p.within_notice_period;
+        if (!p || !statusEl) return;
+        var isFaltou = $id('cancelMarcacaoMode').value === 'faltou';
+        var reason = cancelMarcacaoSelectedReason();
+        var by = cancelMarcacaoSelectedBy();
+        var paid = p.has_paid_deposit && p.deposit_paid_cents > 0;
+        var show = function(el, text) {
+            if (!el) return;
+            el.textContent = text || '';
+            el.classList.toggle('d-none', !text);
+        };
+        var credit = function() { return paid ? p.deposit_paid_formatted + ' volta em créditos na carteira (não é reembolso bancário).' : ''; };
+        var forfeit = function() { return paid ? 'Perde o pré-pagamento de ' + p.deposit_paid_formatted + '.' : ''; };
+        var tone = 'neutral';
+        var text = '';
+        var canOverride = false;
+        var creditText = '';
+        var forfeitText = '';
+
+        if (isFaltou) {
+            tone = 'danger';
+            text = 'Conta como falta.';
+            forfeitText = forfeit();
+        } else if (!reason) {
+            text = 'Escolha o motivo para ver o que acontece.';
+        } else if (reason.waives) {
+            tone = 'success';
+            text = 'Não conta como falta: o motivo «' + reason.label + '» nunca conta.';
+            creditText = credit();
+        } else if (!by) {
+            text = 'Indique quem cancelou para ver o que acontece.';
+        } else if (by === 'loja') {
+            tone = 'success';
+            text = 'Cancelado pela loja: não conta como falta.';
+            creditText = credit();
+        } else {
+            canOverride = !p.within_notice_period;
+            var overridden = canOverride && overrideCb && overrideCb.checked;
+            if (p.within_notice_period || overridden) {
+                tone = 'success';
+                text = p.within_notice_period
+                    ? 'Dentro do prazo (até ' + p.deadline_formatted + '): não conta como falta.'
+                    : 'A cliente avisou dentro do prazo (registo feito depois): não conta como falta.';
+                creditText = credit();
+            } else {
+                tone = 'danger';
+                text = 'Fora do prazo (o limite era ' + p.deadline_formatted + '): conta como falta.';
+                forfeitText = forfeit();
+            }
+        }
+        setCancelMarcacaoTone(tone);
+        show(statusEl, text);
         if (overrideWrap) overrideWrap.classList.toggle('d-none', !canOverride);
-        var overridden = canOverride && overrideCb && overrideCb.checked;
-        var within = byStore || overridden || p.within_notice_period;
-        if (statusEl) {
-            if (byStore) {
-                statusEl.textContent = 'Cancelado pela loja: não conta como falta da cliente.';
-            } else if (overridden) {
-                statusEl.textContent = 'A cliente avisou dentro do prazo (registo feito depois): não conta como falta.';
-            } else {
-                statusEl.textContent = p.within_notice_period
-                    ? 'Dentro do prazo (até ' + p.deadline_formatted + ').'
-                    : 'Fora do prazo (limite era ' + p.deadline_formatted + '): conta como falta.';
-            }
-            statusEl.classList.remove('d-none');
-        }
-        if (creditEl) {
-            if (within && p.deposit_credit_cents > 0) {
-                creditEl.textContent = 'Crédito previsto na carteira: ' + p.deposit_credit_formatted + ' (não é reembolso bancário).';
-                creditEl.classList.remove('d-none');
-            } else {
-                creditEl.classList.add('d-none');
-            }
-        }
-        if (forfeitEl) {
-            if (!within && p.has_paid_deposit) {
-                forfeitEl.textContent = 'O cliente perde o pré-pagamento.';
-                forfeitEl.classList.remove('d-none');
-            } else {
-                forfeitEl.classList.add('d-none');
-            }
-        }
+        show(creditEl, creditText);
+        show(forfeitEl, forfeitText);
     }
 
     ['cancelMarcacaoByCliente', 'cancelMarcacaoByLoja', 'cancelMarcacaoNoticeOverride'].forEach(function (id) {
@@ -17592,10 +17647,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var statusEl = $id('cancelMarcacaoPolicyStatus');
         var creditEl = $id('cancelMarcacaoPolicyCredit');
         var forfeitEl = $id('cancelMarcacaoPolicyForfeit');
-        if ($id('cancelMarcacaoMode').value !== 'cancelado') {
-            resetCancelMarcacaoPolicyPreview('Falta registada — sem crédito automático na carteira.');
-            return;
-        }
+        window._cancelMarcacaoPreview = null;
+        setCancelMarcacaoTone('neutral');
         if (loading) {
             loading.classList.remove('d-none');
             loading.textContent = 'A calcular…';
@@ -17640,7 +17693,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var reasonSelect = $id('cancelMarcacaoReason');
         var preset = (reasonSelect.value || '').trim();
         if (!preset) {
-            showToast('Selecione a razão.', 'error');
+            showToast('Selecione o motivo.', 'error');
             return;
         }
         var outraText = '';
@@ -17655,6 +17708,12 @@ document.addEventListener('DOMContentLoaded', function() {
         var status = mode === 'faltou' ? 'faltou' : 'cancelado';
         var evId = $id('cancelMarcacaoEventId').value;
         if (!evId) return;
+        var chosenReason = cancelMarcacaoSelectedReason();
+        var isCorrection = !!(chosenReason && chosenReason.correction);
+        if (status === 'cancelado' && !isCorrection && !cancelMarcacaoSelectedBy()) {
+            showToast('Indique quem cancelou.', 'error');
+            return;
+        }
         var btn = $id('cancelMarcacaoConfirmBtn');
         var confirmDefault = status === 'faltou' ? 'Registar falta' : 'Cancelar marcação';
         btn.disabled = true;
@@ -17665,9 +17724,9 @@ document.addEventListener('DOMContentLoaded', function() {
             cancellation_outra_text: outraText || null,
             cancellation_notes: ($id('cancelMarcacaoNotes').value || '').trim() || null,
             cancellation_type: status,
-            notify_client: $id('cancelMarcacaoNotifyClient').checked
+            notify_client: status === 'cancelado' && $id('cancelMarcacaoNotifyClient').checked
         };
-        if (status === 'cancelado') {
+        if (status === 'cancelado' && !isCorrection) {
             payload.cancelled_by = cancelMarcacaoSelectedBy();
             payload.notice_override = payload.cancelled_by === 'cliente'
                 && !!($id('cancelMarcacaoNoticeOverride') && $id('cancelMarcacaoNoticeOverride').checked);

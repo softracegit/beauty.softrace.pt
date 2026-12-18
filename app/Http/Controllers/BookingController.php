@@ -18,6 +18,7 @@ use App\Services\ClientWalletService;
 use App\Services\DepositRequirementService;
 use App\Support\AgentServiceExtras;
 use App\Support\AgentServiceOptions;
+use App\Support\BookingLinkOrigin;
 use App\Support\CurrentStore;
 use App\Support\DepositPolicy;
 use App\Support\PaymentMethodCatalog;
@@ -40,6 +41,7 @@ class BookingController extends Controller
     public function index(): View
     {
         $this->forgetPresetAgent();
+        BookingLinkOrigin::rememberGeral($this->bookingStoreId());
 
         return view('booking.index', array_merge(
             $this->bookingServicesIndexViewData(),
@@ -59,6 +61,7 @@ class BookingController extends Controller
         if ((int) $agent->store_id !== (int) $store->id) {
             abort(404);
         }
+        BookingLinkOrigin::rememberTecnica((int) $store->id, (int) $agent->id);
 
         $agent->loadMissing(['user', 'services.category']);
         $canBook = $agent->isEligibleForPublicBookingPage();

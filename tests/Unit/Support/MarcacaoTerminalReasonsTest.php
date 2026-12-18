@@ -20,6 +20,9 @@ class MarcacaoTerminalReasonsTest extends TestCase
         $this->assertSame([
             'reason' => 'Cliente não disponível',
             'notes' => 'Nota interna',
+            'reason_id' => null,
+            'waives' => false,
+            'correction' => false,
         ], $resolved);
     }
 

@@ -12,6 +12,7 @@
 
   @yield('css')
   @include('partials.head-css')
+  <link href="{{ static_asset('template/css/ajuda.css') }}" rel="stylesheet">
   <link href="{{ asset('template/css/year-recap-announcement.css') }}?v={{ file_exists(public_path('template/css/year-recap-announcement.css')) ? filemtime(public_path('template/css/year-recap-announcement.css')) : time() }}" rel="stylesheet">
 </head>
 
@@ -43,6 +44,13 @@
   <script src="{{ asset('template/js/crm-notifications.js') }}?v={{ file_exists(public_path('template/js/crm-notifications.js')) ? filemtime(public_path('template/js/crm-notifications.js')) : time() }}"></script>
   <script src="{{ asset('template/js/crm-flatpickr.js') }}?v={{ file_exists(public_path('template/js/crm-flatpickr.js')) ? filemtime(public_path('template/js/crm-flatpickr.js')) : time() }}"></script>
   @include('partials.toast-container')
+  @unless(request()->routeIs('ajuda.*'))
+    @include('partials.ajuda-painel')
+  @endunless
+  <script>
+    window.CrmAjuda = { pesquisaUrl: @json(route('ajuda.pesquisa')) };
+  </script>
+  <script src="{{ static_asset('template/js/ajuda.js') }}"></script>
   @if(!$crmPrivacyLocked && \App\Support\YearRecapAnnouncement::shouldShow(auth()->user()))
     @include('partials.year-recap-announcement')
   @endif

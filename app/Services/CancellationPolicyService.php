@@ -137,6 +137,9 @@ class CancellationPolicyService
             'has_paid_deposit' => $policy->hasPaidDeposit,
             'deposit_credit_cents' => $creditCents,
             'deposit_credit_formatted' => number_format($creditCents / 100, 2, ',', ' ').' €',
+            // Valor pago (o que volta em créditos se não contar como falta, ou o que se perde se contar).
+            'deposit_paid_cents' => $policy->eligibleDepositCreditCents,
+            'deposit_paid_formatted' => number_format($policy->eligibleDepositCreditCents / 100, 2, ',', ' ').' €',
         ];
     }
 

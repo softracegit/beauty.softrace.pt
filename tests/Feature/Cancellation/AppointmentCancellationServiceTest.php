@@ -66,7 +66,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_within_notice_period_credits_wallet(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 20.0);
@@ -89,7 +89,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_outside_notice_period_forfeits_deposit(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 25.0);
@@ -108,7 +108,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancelado_pela_loja_fora_do_prazo_devolve_creditos_e_nao_conta_falta(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 25.0);
@@ -125,7 +125,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_rececao_corrige_o_prazo_quando_a_cliente_avisou_a_tempo(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 20.0);
@@ -145,7 +145,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_correcao_do_prazo_nao_se_aplica_dentro_do_prazo(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         app(AppointmentCancellationService::class)->cancel($event, ['cancelled_by' => 'cliente', 'notice_override' => true]);
@@ -157,7 +157,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_pre_pagamento_feito_na_rececao_tambem_volta_em_creditos(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         // Sinal pago na Agenda (MB WAY na receção): fatura de reserva, sem booking online.
@@ -178,7 +178,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_historico_regista_quem_cancelou_e_os_creditos(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 25.0);
@@ -206,7 +206,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_credit_is_idempotent(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 09:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 09:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 15.0);
@@ -224,7 +224,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_outside_notice_without_deposit_blocked_for_client_flow(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
 
@@ -240,7 +240,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_past_notice_deadline_blocked_for_client_flow(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 14:45:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 14:45:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
 
@@ -256,7 +256,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_cancel_outside_notice_with_deposit_blocked_for_client_flow(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 13:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $this->createPaidBooking($event, 25.0);
@@ -270,7 +270,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_policy_can_cancel_online_respects_notice_deadline(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 11:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 11:00:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $policy = app(CancellationPolicyService::class)->resolveForEvent($event);
@@ -278,7 +278,7 @@ class AppointmentCancellationServiceTest extends TestCase
         $this->assertTrue($policy->canCancelOnline());
         $this->assertFalse($policy->isPastOnlineCancellationCutoff());
 
-        Carbon::setTestNow(Carbon::parse('2026-06-15 12:01:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 12:01:00', 'Europe/Lisbon')->utc());
         $policyLate = app(CancellationPolicyService::class)->resolveForEvent($event->fresh());
 
         $this->assertFalse($policyLate->canCancelOnline());
@@ -287,7 +287,7 @@ class AppointmentCancellationServiceTest extends TestCase
 
     public function test_policy_uses_store_business_timezone(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-06-15 11:30:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 11:30:00', 'Europe/Lisbon')->utc());
 
         $event = $this->createMarcacaoAtLocal('2026-06-15 15:00:00');
         $policy = app(CancellationPolicyService::class)->resolveForEvent($event);
@@ -300,7 +300,7 @@ class AppointmentCancellationServiceTest extends TestCase
     public function test_cancel_notifies_client_team_and_reception_when_future_start(): void
     {
         Notification::fake();
-        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 10:00:00', 'Europe/Lisbon')->utc());
 
         $technician = User::query()->create([
             'name' => 'Técnica',
@@ -339,7 +339,7 @@ class AppointmentCancellationServiceTest extends TestCase
     public function test_cancel_skips_notifications_when_start_is_in_past_in_store_timezone(): void
     {
         Notification::fake();
-        Carbon::setTestNow(Carbon::parse('2026-06-15 16:00:00', 'Europe/Lisbon'));
+        Carbon::setTestNow(Carbon::parse('2026-06-15 16:00:00', 'Europe/Lisbon')->utc());
 
         $this->client->update([
             'email' => 'cliente-past@test.test',

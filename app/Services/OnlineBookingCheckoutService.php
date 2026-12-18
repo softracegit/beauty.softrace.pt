@@ -18,6 +18,7 @@ use App\Support\AgentServiceExtras;
 use App\Support\AgentServiceOptions;
 use App\Support\ApplicableFees;
 use App\Support\BookingCartPriceToken;
+use App\Support\BookingLinkOrigin;
 use App\Support\CurrentStore;
 use App\Support\PhoneDisplay;
 use App\Support\PortugueseNationalHolidays;
@@ -1215,8 +1216,9 @@ class OnlineBookingCheckoutService
      */
     /**
      * @param  bool  $allowCalendarConflict  Só depois de a cliente ter pago: cria a marcação mesmo sobreposta (a receção resolve).
+     * @param  array{link: string, agent_id: ?int}|null  $linkOrigin  Link geral ou da técnica (BookingLinkOrigin); null = sem registo.
      */
-    public function persistMarcacao(array $resolved, Client $client, bool $allowCalendarConflict = false): CalendarEvent
+    public function persistMarcacao(array $resolved, Client $client, bool $allowCalendarConflict = false, ?array $linkOrigin = null): CalendarEvent
     {
         $validated = $resolved['validated'];
         /** @var list<array{service: Service, option: ?ServiceOption, duration: int, price: float, original_price: float, display_name: string}> $bookingLines */
@@ -1260,7 +1262,7 @@ class OnlineBookingCheckoutService
             $storeId = (int) $client->store_id;
         }
 
-        return DB::transaction(function () use ($title, $startForDb, $endForDb, $description, $userId, $client, $firstService, $servicesPayload, $bookingLines, $storeId, $allowCalendarConflict) {
+        return DB::transaction(function () use ($title, $startForDb, $endForDb, $description, $userId, $client, $firstService, $servicesPayload, $bookingLines, $storeId, $allowCalendarConflict, $linkOrigin) {
             if (! $allowCalendarConflict && $this->userHasCalendarConflict($userId, $startForDb, $endForDb)) {
                 throw ValidationException::withMessages([
                     'time' => [__('booking.validation.slot_taken_short')],
@@ -1279,7 +1281,7 @@ class OnlineBookingCheckoutService
                 'service_id' => $firstService->id,
                 'status' => CalendarEvent::STATUS_AGENDADO,
                 'marcacao_source' => ActivityLogMarcacaoOrigin::ONLINE,
-            ]);
+            ] + BookingLinkOrigin::eventAttributes($linkOrigin));
 
             foreach ($servicesPayload as $i => $item) {
                 $ev->eventServices()->attach((int) $item['service_id'], [

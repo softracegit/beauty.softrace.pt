@@ -141,6 +141,7 @@
             'definicoes.empresa' => 'Empresa',
             'definicoes.equipa' => 'Equipa',
             'definicoes.tempo-pessoal' => 'Tempo pessoal',
+            'definicoes.motivos' => 'Cancelamentos e faltas',
             'definicoes.marcacoes' => 'Booking',
             'definicoes.lembretes' => 'Lembretes',
             'definicoes.textos-legais' => 'Textos legais',
@@ -190,19 +191,9 @@
     } elseif (str_starts_with($currentRoute, 'ajuda.')) {
         $breadcrumbs[] = [
             'label' => 'Ajuda',
-            'url' => route('ajuda.agenda'),
-            'active' => false,
+            'url' => route('ajuda.index'),
+            'active' => request()->routeIs('ajuda.index'),
         ];
-        $sectionLabels = [
-            'ajuda.agenda' => 'Agenda',
-        ];
-        if (isset($sectionLabels[$currentRoute])) {
-            $breadcrumbs[] = [
-                'label' => $sectionLabels[$currentRoute],
-                'url' => null,
-                'active' => true,
-            ];
-        }
     } elseif (str_starts_with($currentRoute, 'ai.')) {
         $breadcrumbs[] = [
             'label' => 'Assistente AI',

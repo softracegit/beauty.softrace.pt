@@ -65,8 +65,8 @@ class MarcacaoPaymentActivityLogTest extends TestCase
             'event_type' => CalendarEvent::TYPE_MARCACAO,
             'status' => CalendarEvent::STATUS_CONFIRMADO,
             'title' => 'Marcação pagamento',
-            'start_at' => now()->addDay(),
-            'end_at' => now()->addDay()->addHour(),
+            'start_at' => now(),
+            'end_at' => now()->addHour(),
         ]);
         CalendarEventService::query()->create([
             'calendar_event_id' => $event->id,

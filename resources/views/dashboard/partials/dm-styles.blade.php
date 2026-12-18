@@ -137,6 +137,42 @@
         color: var(--muted-color);
         font-size: 0.8125rem;
     }
+    /* Confirmação e origem: grelha 2 × 2 (no telemóvel, um bloco por linha) */
+    @media (min-width: 768px) {
+        .dm-splits {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .dm-splits > .dm-split { margin: 0; padding: 0 1.5rem 0 0; border-top: 0; }
+        .dm-splits > .dm-split:nth-child(even) { padding: 0 0 0 1.5rem; border-left: 1px solid var(--border-color); }
+        .dm-splits > .dm-split:nth-child(n+3) { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border-color); }
+    }
+    .dm-split-legend--row { flex-flow: row wrap; gap: 0.35rem 1.25rem; }
+    .dm-link-tecnicas {
+        list-style: none;
+        margin: 0.75rem 0 0;
+        padding: 0;
+        max-height: 9.5rem;
+        overflow-y: auto;
+        font-size: 0.8125rem;
+    }
+    .dm-link-tecnicas li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0.25rem 0.2rem 0; }
+    .progress .progress-bar.dm-bar-tecnica { background-color: #0ea5e9; }
+
+    /* Cancelamentos e Faltas */
+    .dm-stat-pct { font-size: 0.8125rem; font-weight: 600; color: var(--muted-color); }
+    .dm-quem { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border-color); }
+    .dm-motivos-bar { width: 35%; }
+    .dm-motivos-bar .progress { height: 0.5rem; }
+    .dm-subhead, .dm-correcoes-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
+    .dm-subhead { padding: 1.1rem 0.75rem 0.4rem; }
+    .dm-correcoes { padding: 1rem 0.75rem; border-top: 1px solid var(--border-color); background: var(--background-color); }
+    .dm-correcoes .dm-split-legend { margin-top: 0.6rem; font-size: 0.8125rem; }
+    .dm-subhead h6, .dm-correcoes h6 { font-size: 0.8125rem; font-weight: 600; color: var(--heading-color); }
+    @media (max-width: 575px) {
+        .dm-motivos-bar { display: none; }
+    }
+
     .progress .progress-bar.dm-bar-sms { background-color: #14b8a6; }
     .progress .progress-bar.dm-bar-email { background-color: #8b5cf6; }
     .progress .progress-bar.dm-bar-agenda { background-color: var(--accent-color, #4f6bed); }
@@ -224,6 +260,10 @@
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 1rem;
+    }
+    @media (min-width: 992px) {
+        .dm-stat-list--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .dm-stat-list--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
     .dm-stat-list .value {
         font-size: 1.35rem;

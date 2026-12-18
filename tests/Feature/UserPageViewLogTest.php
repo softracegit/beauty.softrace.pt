@@ -65,6 +65,11 @@ class UserPageViewLogTest extends TestCase
             'route_name' => 'dashboard',
         ]);
 
+        // Nos testes a aplicação é a mesma nos dois pedidos: sem isto, a tarefa do primeiro corria outra vez no segundo.
+        (function (): void {
+            $this->terminatingCallbacks = [];
+        })->call($this->app);
+
         $this->actingAs($user)
             ->withSession([SetCurrentStore::SESSION_KEY => $store->id])
             ->get(route('dashboard'))

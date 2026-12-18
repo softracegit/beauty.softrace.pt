@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Support\PhoneDisplay;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class BookingClientAuthRegistrationTest extends TestCase
@@ -26,6 +27,7 @@ class BookingClientAuthRegistrationTest extends TestCase
         $sharedEmail = 'legacy-booking-client@example.test';
 
         $client = Client::query()->create([
+            'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
             'store_id' => Store::defaultPublicBookingStoreId(),
             'name' => 'Cliente CRM',
             'email' => $sharedEmail,
@@ -92,6 +94,7 @@ class BookingClientAuthRegistrationTest extends TestCase
         $sharedEmail = 'existing-on-file@example.test';
 
         $client = Client::query()->create([
+            'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
             'store_id' => Store::defaultPublicBookingStoreId(),
             'name' => 'Cliente CRM',
             'email' => $sharedEmail,
@@ -128,6 +131,7 @@ class BookingClientAuthRegistrationTest extends TestCase
         $sharedEmail = 'legacy-with-email@example.test';
 
         Client::query()->create([
+            'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
             'store_id' => Store::defaultPublicBookingStoreId(),
             'name' => 'Cliente CRM',
             'email' => $sharedEmail,
@@ -159,6 +163,7 @@ class BookingClientAuthRegistrationTest extends TestCase
         $clientPhone = '+351912345678';
 
         $client = Client::query()->create([
+            'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
             'store_id' => Store::defaultPublicBookingStoreId(),
             'name' => 'Cliente Email',
             'email' => $sharedEmail,
@@ -214,6 +219,7 @@ class BookingClientAuthRegistrationTest extends TestCase
     {
         $email = 'login-phone@example.test';
         $client = Client::query()->create([
+            'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
             'store_id' => Store::defaultPublicBookingStoreId(),
             'name' => 'Cliente Login',
             'email' => $email,
@@ -250,18 +256,35 @@ class BookingClientAuthRegistrationTest extends TestCase
 
     public function test_booking_logout_route_is_not_captured_by_member_slug(): void
     {
+        // Sessão já expirada: volta ao início do booking, nunca ao login do CRM.
         $this->get($this->bookingBasePath().'/sair')
-            ->assertForbidden();
+            ->assertRedirect(route('booking.index', ['store' => Store::defaultPublicBookingStoreSlug()]));
 
         $user = User::query()->create([
             'name' => 'Cliente Booking',
             'email' => 'logout-route@test.test',
             'password' => bcrypt('password'),
             'role' => User::ROLE_CLIENTE,
+            'client_id' => Client::query()->create([
+                'organization_id' => Store::query()->whereKey(Store::defaultPublicBookingStoreId())->value('organization_id'),
+                'store_id' => Store::defaultPublicBookingStoreId(),
+                'name' => 'Cliente Booking',
+                'type' => Client::TYPE_POTENCIAL_CLIENTE,
+            ])->id,
         ]);
 
         $this->actingAs($user)
             ->get($this->bookingBasePath().'/sair')
             ->assertRedirect($this->bookingBasePath());
+    }
+
+    public function test_sair_com_sessao_expirada_no_dominio_do_booking_volta_ao_inicio(): void
+    {
+        Cache::put('booking.public_hosts', ['booking.test'], 300);
+        $slug = Store::defaultPublicBookingStoreSlug();
+
+        $this->get('http://booking.test/'.$slug.'/sair')
+            ->assertRedirect('http://booking.test/'.$slug);
+        $this->get('http://booking.test/'.$slug)->assertOk();
     }
 }

@@ -81,8 +81,8 @@ class CrmPrivacyLockTest extends TestCase
             'event_type' => CalendarEvent::TYPE_MARCACAO,
             'status' => CalendarEvent::STATUS_CHEGOU,
             'title' => 'Marcação lock',
-            'start_at' => now()->addDay(),
-            'end_at' => now()->addDay()->addMinutes(30),
+            'start_at' => now(),
+            'end_at' => now()->addMinutes(30),
         ]);
         CalendarEventService::query()->create([
             'calendar_event_id' => $event->id,
@@ -149,8 +149,8 @@ class CrmPrivacyLockTest extends TestCase
             ->getJson(route('agenda.events.show', $fx['event']));
 
         $response->assertOk();
-        $response->assertJsonPath('client_email', 'm***@g***.com');
-        $response->assertJsonPath('client_phone', '***678');
+        $response->assertJsonPath('client_email', 'm***a@g***.com');
+        $response->assertJsonPath('client_phone', '******678');
         $response->assertJsonPath('client_nif', '***789');
     }
 

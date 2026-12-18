@@ -435,3 +435,876 @@
 .ajuda-visual-drag__hint i {
     color: var(--accent-color, #0d6efd);
 }
+
+/* ==========================================================================
+   Base de conhecimento: páginas, artigos, pesquisa e painel «?»
+   ========================================================================== */
+.ajuda-pagina {
+    max-width: 78rem;
+    margin: 0 auto;
+    padding-bottom: 3rem;
+    container-type: inline-size; /* as colunas dependem da largura do conteúdo, não da janela */
+}
+
+/* main.css põe overflow-x: hidden no body, o que impede o menu lateral (sticky) de acompanhar a página */
+body:has(.ajuda-pagina) {
+    overflow: clip visible;
+}
+
+.ajuda-hero {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding-bottom: 0.5rem;
+    text-align: center;
+}
+
+.ajuda-hero h1,
+.ajuda-titulo {
+    margin: 0 0 1rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--heading-color);
+    text-wrap: balance;
+}
+
+.ajuda-bloco {
+    margin-top: 2rem;
+}
+
+.ajuda-bloco h2,
+.ajuda-relacionados h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-hero h1 {
+    font-size: clamp(1.625rem, 1.2rem + 1.8cqi, 2.375rem);
+    margin-bottom: 1.5rem;
+}
+
+.ajuda-bloco__nota {
+    margin: -0.25rem 0 1rem;
+    color: var(--muted-color);
+}
+
+.ajuda-pagina .ajuda-bloco {
+    margin-top: 3rem;
+}
+
+.ajuda-pagina .ajuda-bloco > h2 {
+    margin-bottom: 0.75rem;
+    font-size: 1.375rem;
+}
+
+/* Voltar, caminho e pesquisa */
+.ajuda-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.ajuda-topo .ajuda-pesquisa {
+    flex: 0 1 20rem;
+    margin: 0;
+}
+
+.ajuda-trilho {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 0.875rem;
+    color: var(--muted-color);
+}
+
+.ajuda-trilho ol {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ajuda-trilho li + li::before {
+    content: "›";
+    margin: 0 0.5rem;
+}
+
+.ajuda-trilho li a {
+    color: var(--muted-color);
+}
+
+.ajuda-trilho [aria-current] {
+    color: var(--heading-color);
+}
+
+.ajuda-voltar {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    font-weight: 600;
+    color: var(--heading-color);
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+}
+
+/* Pesquisa */
+.ajuda-pesquisa {
+    position: relative;
+    margin-bottom: 1.5rem;
+}
+
+.ajuda-pesquisa > i {
+    position: absolute;
+    top: 50%;
+    left: 0.875rem;
+    font-size: 1.125rem;
+    color: var(--muted-color);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+/* 16px: abaixo disto o iPhone faz zoom ao tocar no campo */
+.ajuda-pesquisa input {
+    width: 100%;
+    height: 3rem;
+    padding: 0 1rem 0 2.625rem;
+    font-size: 1rem;
+    color: var(--default-color);
+    background: var(--surface-color);
+    border: 1px solid var(--border-color-dark, var(--border-color));
+    border-radius: 999px;
+}
+
+.ajuda-hero .ajuda-pesquisa input {
+    height: 3.5rem;
+}
+
+.ajuda-pesquisa input:focus {
+    border-color: var(--muted-color); /* discreto, mas quem usa o teclado continua a ver onde está */
+    outline: none;
+    box-shadow: none;
+}
+
+.ajuda-hero .ajuda-pesquisa {
+    margin-bottom: 0.5rem;
+}
+
+/* Sugestões por cima do conteúdo. No topo dos artigos o campo é estreito: a caixa cresce para a esquerda. */
+.ajuda-resultados {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 20;
+    width: max(100%, min(32rem, 100cqi));
+    max-height: min(28rem, 60vh);
+    text-align: left;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-xl);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.ajuda-hero .ajuda-resultados,
+.ajuda-painel .ajuda-resultados {
+    width: 100%;
+}
+
+.ajuda-resultados .ajuda-lista {
+    border: 0;
+    border-radius: 0;
+}
+
+.ajuda-resultados__titulo {
+    margin: 0;
+    padding: 0.875rem 1rem 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted-color);
+}
+
+.ajuda-resultados mark {
+    padding: 0;
+    color: inherit;
+    background: color-mix(in srgb, var(--accent-color), transparent 80%);
+    border-radius: 0.1875rem;
+}
+
+.ajuda-vazio {
+    margin: 0;
+    padding: 1rem;
+    color: var(--muted-color);
+}
+
+/* Listas de artigos, dúvidas e resultados */
+.ajuda-lista {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+}
+
+.ajuda-lista li + li {
+    border-top: 1px solid var(--border-color);
+}
+
+.ajuda-lista a {
+    display: block;
+    padding: 0.75rem 1rem;
+    color: var(--default-color);
+    text-decoration: none;
+}
+
+.ajuda-lista a:hover,
+.ajuda-duvidas a:hover {
+    background: color-mix(in srgb, var(--accent-color), transparent 93%);
+}
+
+.ajuda-lista a:focus-visible,
+.ajuda-card:focus-visible,
+.ajuda-duvidas a:focus-visible,
+.ajuda-menu a:focus-visible,
+.ajuda-voltar:focus-visible,
+.ajuda-painel__botao:focus-visible,
+.ajuda-oc-botao:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+}
+
+.ajuda-lista strong {
+    display: block;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-lista small {
+    display: block;
+    margin-top: 0.125rem;
+    font-size: 0.875rem;
+    color: var(--muted-color);
+}
+
+.ajuda-lista .ajuda-resultado__onde {
+    font-size: 0.8125rem;
+    color: var(--accent-color);
+}
+
+/* Artigos com ilustração (página do tema). As cores vêm do tema da ajuda e do modo claro/escuro. */
+.ajuda-ilustrados {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0 -0.75rem;
+    padding: 0;
+    list-style: none;
+}
+
+.ajuda-ilustrados a {
+    display: grid;
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: center;
+    padding: 0.75rem;
+    color: var(--default-color);
+    text-decoration: none;
+    border-radius: var(--radius-xl);
+}
+
+.ajuda-ilustrados a:hover {
+    background: color-mix(in srgb, var(--ajuda-cor), transparent 95%);
+}
+
+.ajuda-ilustrados a:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+}
+
+.ajuda-ilustrados strong {
+    display: block;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-ilustrados small {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.9375rem;
+    color: var(--muted-color);
+}
+
+.ajuda-ilustracao {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    font-size: 2.25rem;
+    color: var(--ajuda-cor);
+    background: color-mix(in srgb, var(--ajuda-cor), var(--surface-color) 88%);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+
+.ajuda-ilustracao svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.ai-papel { fill: var(--surface-color); }
+.ai-linha { fill: none; stroke: var(--border-color); }
+.ai-texto, .ai-pessoa, .ai-ponto { fill: var(--border-color-dark, var(--border-color)); }
+.ai-texto--forte { fill: var(--muted-color); }
+.ai-bloco { fill: color-mix(in srgb, var(--muted-color), var(--surface-color) 86%); }
+.ai-cor, .ai-cheio { fill: var(--ajuda-cor); }
+.ai-cor--leve { opacity: 0.45; }
+.ai-medio { fill: color-mix(in srgb, var(--ajuda-cor), var(--surface-color) 78%); }
+.ai-novo { fill: color-mix(in srgb, var(--ajuda-cor), var(--surface-color) 82%); stroke: var(--ajuda-cor); stroke-width: 2; stroke-dasharray: 5 4; }
+.ai-escolhido { fill: color-mix(in srgb, var(--ajuda-cor), var(--surface-color) 86%); }
+.ai-anulado { fill: color-mix(in srgb, var(--muted-color), var(--surface-color) 80%); stroke: var(--muted-color); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.ai-menu { fill: var(--surface-color); stroke: var(--border-color-dark, var(--border-color)); }
+.ai-selo { fill: var(--ajuda-cor); stroke: var(--surface-color); stroke-width: 3; }
+.ai-branco { fill: #fff; }
+.ai-branco--leve { opacity: 0.6; }
+.ai-traco { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ai-traco--cor { stroke: var(--ajuda-cor); }
+.ai-risco { stroke: var(--heading-color); stroke-width: 2; stroke-linecap: round; }
+.ai-agora { stroke: var(--ajuda-cor); stroke-width: 2; }
+
+/* Cards de temas */
+.ajuda-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+    gap: 1.25rem;
+}
+
+.ajuda-cards--destaque {
+    grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+    margin-top: 2.5rem;
+}
+
+.ajuda-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5rem;
+    color: var(--default-color);
+    text-decoration: none;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ajuda-card:hover {
+    color: var(--default-color);
+    border-color: var(--ajuda-cor);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.06);
+}
+
+.ajuda-card strong {
+    margin-top: 1.25rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-card__resumo {
+    margin-top: 0.25rem;
+    color: var(--muted-color);
+}
+
+.ajuda-icone {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    font-size: 1.75rem;
+    color: var(--ajuda-cor);
+    background: color-mix(in srgb, var(--ajuda-cor), transparent 88%);
+    border-radius: var(--radius-xl);
+}
+
+[data-theme="dark"] .ajuda-icone {
+    color: color-mix(in srgb, var(--ajuda-cor), #fff 45%);
+    background: color-mix(in srgb, var(--ajuda-cor), transparent 70%);
+}
+
+.ajuda-breve {
+    position: absolute;
+    top: 1.5rem;
+    right: 1.5rem;
+    padding: 0.125rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted-color);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+}
+
+/* Dúvidas frequentes na página inicial */
+.ajuda-duvidas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+    gap: 0.75rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ajuda-duvidas a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 100%;
+    padding: 0.875rem 1.25rem;
+    font-weight: 500;
+    color: var(--heading-color);
+    background-color: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+}
+
+.ajuda-duvidas i {
+    color: var(--muted-color);
+}
+
+/* Página do tema */
+.ajuda-tema {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-bottom: 2rem;
+}
+
+.ajuda-tema h1 {
+    margin: 0;
+    font-size: clamp(1.625rem, 1.2rem + 1.6cqi, 2.25rem);
+    font-weight: 700;
+    color: var(--heading-color);
+}
+
+.ajuda-tema p {
+    grid-column: 1 / -1;
+    max-width: 46rem;
+    margin: 0;
+    font-size: 1.0625rem;
+    color: var(--muted-color);
+}
+
+.ajuda-sem-artigos {
+    padding: 1.5rem;
+    background: var(--surface-color);
+    border: 1px dashed var(--border-color-dark, var(--border-color));
+    border-radius: var(--radius-xl);
+}
+
+.ajuda-grupo {
+    scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+.ajuda-grupo + .ajuda-grupo {
+    margin-top: 2.5rem;
+}
+
+.ajuda-grupo h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+/* Conteúdo + menu de artigos. Em ecrãs estreitos, o menu do artigo fica por baixo do texto. */
+.ajuda-colunas {
+    display: grid;
+    gap: 2rem;
+}
+
+.ajuda-colunas > * {
+    min-width: 0;
+}
+
+@container (max-width: 40rem) {
+    .ajuda-ilustrados a {
+        grid-template-columns: 7rem minmax(0, 1fr);
+        gap: 1rem;
+    }
+
+    .ajuda-topo .ajuda-pesquisa {
+        flex-basis: 100%;
+    }
+}
+
+@container (min-width: 56rem) {
+    .ajuda-colunas {
+        grid-template-columns: minmax(0, 1fr) 18rem;
+        gap: 3rem;
+        align-items: start;
+    }
+
+    .ajuda-colunas--menu-esquerda {
+        grid-template-columns: 16rem minmax(0, 1fr);
+    }
+
+    .ajuda-menu {
+        position: sticky;
+        top: calc(var(--header-height) + 1rem);
+        max-height: calc(100vh - var(--header-height) - 2rem);
+        overflow-y: auto;
+    }
+}
+
+.ajuda-menu {
+    padding: 1rem;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+}
+
+.ajuda-menu h2 {
+    margin: 0.25rem 0.75rem 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-menu h3 {
+    margin: 1rem 0.75rem 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted-color);
+}
+
+.ajuda-menu ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ajuda-menu a {
+    display: flex;
+    gap: 0.625rem;
+    padding: 0.625rem 0.75rem;
+    color: var(--default-color);
+    border-radius: var(--radius-lg);
+}
+
+.ajuda-menu a i {
+    flex: none;
+    margin-top: 0.125rem;
+    font-size: 1.125rem;
+}
+
+.ajuda-menu a:hover {
+    color: var(--heading-color);
+    background: color-mix(in srgb, var(--accent-color), transparent 93%);
+}
+
+.ajuda-menu a[aria-current] {
+    font-weight: 600;
+    color: var(--heading-color);
+    background: color-mix(in srgb, var(--accent-color), transparent 88%);
+}
+
+/* Artigo */
+.ajuda-texto {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--default-color);
+}
+
+.ajuda-texto h2 {
+    margin: 2rem 0 0.75rem;
+    font-size: 1.1875rem;
+    font-weight: 600;
+    color: var(--heading-color);
+    scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+/* main.css retira marcas e margens às listas */
+.ajuda-texto ol,
+.ajuda-texto ul {
+    margin: 0 0 1rem;
+    padding-left: 1.5rem;
+}
+
+.ajuda-texto ol {
+    list-style: decimal;
+}
+
+.ajuda-texto ul {
+    list-style: disc;
+}
+
+.ajuda-texto li + li {
+    margin-top: 0.5rem;
+}
+
+.ajuda-texto .ajuda-section h2,
+.ajuda-texto .accordion-header {
+    margin-top: 0;
+}
+
+.ajuda-texto .accordion-header {
+    margin-bottom: 0;
+}
+
+.ajuda-texto ol > li::marker {
+    font-weight: 600;
+    color: var(--accent-color);
+}
+
+.ajuda-print {
+    margin: 1rem 0 1.5rem;
+}
+
+.ajuda-print__imagem {
+    position: relative;
+    display: block;
+}
+
+.ajuda-print img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+}
+
+.ajuda-print__marca {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+    background: #c2255c;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    transform: translate(-50%, -50%);
+}
+
+.ajuda-print figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--muted-color);
+}
+
+.ajuda-relacionados {
+    margin-top: 2.5rem;
+}
+
+.ajuda-revisto {
+    margin: 1.5rem 0 0;
+    font-size: 0.8125rem;
+    color: var(--muted-color);
+}
+
+/* «Este artigo foi útil?» */
+.ajuda-voto {
+    margin-top: 2.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.ajuda-voto h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-voto__botoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+}
+
+.ajuda-voto__botoes button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    font-weight: 500;
+    color: var(--heading-color);
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+}
+
+.ajuda-voto__botoes button i {
+    font-size: 1.125rem;
+}
+
+.ajuda-voto__botoes button:hover {
+    border-color: var(--accent-color);
+}
+
+.ajuda-voto__botoes button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+.ajuda-voto__botoes button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent-color), transparent 88%);
+    border-color: var(--accent-color);
+}
+
+.ajuda-voto__comentario {
+    max-width: 32rem;
+    margin-top: 1rem;
+}
+
+.ajuda-voto__comentario[hidden] {
+    display: none;
+}
+
+.ajuda-voto__comentario label {
+    display: block;
+    margin-bottom: 0.75rem;
+}
+
+.ajuda-voto__comentario span {
+    display: block;
+    margin-bottom: 0.375rem;
+}
+
+.ajuda-voto__comentario textarea {
+    width: 100%;
+    padding: 0.625rem 0.875rem;
+    font-size: 1rem;
+    color: var(--default-color);
+    background: var(--surface-color);
+    border: 1px solid var(--border-color-dark, var(--border-color));
+    border-radius: var(--radius-lg);
+}
+
+.ajuda-voto__estado {
+    min-height: 1.5em;
+    margin: 0.75rem 0 0;
+    font-size: 0.875rem;
+    color: var(--muted-color);
+}
+
+/* Painel «?»: por cima da janela da marcação (1060) e abaixo dos avisos */
+.ajuda-painel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 1088;
+    display: flex;
+    flex-direction: column;
+    width: min(26rem, 100vw);
+    background: var(--background-color);
+    border-left: 1px solid var(--border-color);
+    box-shadow: var(--shadow-xl);
+}
+
+.ajuda-painel[hidden] {
+    display: none;
+}
+
+.ajuda-painel:focus {
+    outline: none;
+}
+
+.ajuda-painel__topo {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.ajuda-painel__topo h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.ajuda-painel__botao,
+.ajuda-oc-botao {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    font-size: 1.25rem;
+    color: var(--muted-color);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-lg);
+}
+
+.ajuda-painel__botao[hidden] {
+    display: none;
+}
+
+.ajuda-painel__botao:hover,
+.ajuda-oc-botao:hover {
+    color: var(--accent-color);
+}
+
+.ajuda-painel__corpo {
+    flex: 1;
+    padding: 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.ajuda-painel__corpo .ajuda-pesquisa {
+    margin-bottom: 1rem;
+}
+
+.ajuda-painel__corpo .ajuda-bloco {
+    margin-top: 1.25rem;
+}
+
+.ajuda-painel__corpo .ajuda-titulo {
+    font-size: 1.25rem;
+}
+
+.ajuda-painel__corpo .ajuda-texto {
+    font-size: 0.9375rem;
+}
+
+.ajuda-painel__corpo .ajuda-print__marca {
+    width: 1.25rem;
+    height: 1.25rem;
+    font-size: 0.6875rem;
+    border-width: 1.5px;
+}
+
+.ajuda-painel__fundo {
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    border-top: 1px solid var(--border-color);
+}
+
+/* «?» dentro da janela «Nova marcação», ao lado do fechar */
+.ajuda-oc-botao {
+    position: absolute;
+    top: 0.65rem;
+    right: 3.25rem;
+    z-index: 6;
+}

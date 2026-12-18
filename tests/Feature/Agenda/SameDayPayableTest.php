@@ -98,7 +98,7 @@ class SameDayPayableTest extends TestCase
     {
         $fx = $this->fixture();
         $this->openCashRegisterForStore($fx['staff'], $fx['store']);
-        $day = now()->addDay()->startOfDay();
+        $day = now()->startOfDay();
         $anchor = $this->createEvent($fx['store'], $fx['client'], $fx['service'], $day->copy()->addHours(10)->toDateTimeString());
         $second = $this->createEvent($fx['store'], $fx['client'], $fx['service'], $day->copy()->addHours(15)->toDateTimeString());
         $this->createEvent($fx['store'], $fx['client'], $fx['service'], $day->copy()->addDays(1)->addHours(9)->toDateTimeString());
@@ -125,8 +125,8 @@ class SameDayPayableTest extends TestCase
             ->assertOk()
             ->assertJsonPath('count', 1)
             ->assertJsonPath('rows.0.id', $anchor->id)
-            ->assertJsonPath('rows.0.amount_due', 30.0)
-            ->assertJsonPath('total_due', 30.0);
+            ->assertJsonPath('rows.0.amount_due', 30)
+            ->assertJsonPath('total_due', 30);
     }
 
     public function test_same_day_payable_returns_empty_when_event_has_no_client(): void

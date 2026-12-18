@@ -66,8 +66,8 @@ class AgendaCheckoutFeesTest extends TestCase
             'event_type' => CalendarEvent::TYPE_MARCACAO,
             'status' => CalendarEvent::STATUS_AGENDADO,
             'title' => 'Marcação taxas',
-            'start_at' => now()->addDay(),
-            'end_at' => now()->addDay()->addHour(),
+            'start_at' => now(),
+            'end_at' => now()->addHour(),
         ]);
 
         CalendarEventService::query()->create([
@@ -100,6 +100,7 @@ class AgendaCheckoutFeesTest extends TestCase
     {
         $fee = Fee::query()->create([
             'store_id' => $service->store_id,
+            'organization_id' => Store::query()->whereKey($service->store_id)->value('organization_id'),
             'name' => $name,
             'price' => $price,
             'sort_order' => 1,
@@ -240,7 +241,7 @@ class AgendaCheckoutFeesTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('apply_catalog_fees', false)
             ->assertJsonPath('charged_fees.0.fee_id', $fee->id)
-            ->assertJsonPath('charged_fees.0.price', 2.0)
+            ->assertJsonPath('charged_fees.0.price', 2)
             ->assertJsonPath('amount_due', 0);
     }
 

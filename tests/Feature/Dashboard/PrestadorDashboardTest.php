@@ -95,6 +95,7 @@ class PrestadorDashboardTest extends TestCase
 
     public function test_prestador_can_open_personal_dashboard(): void
     {
+        $this->travelTo(now()->startOfDay()->addHours(9)); // a marcação é às 10h e só aparece enquanto está por acontecer
         $fx = $this->fixture();
 
         $this->actingAs($fx['prestador'])
@@ -118,6 +119,7 @@ class PrestadorDashboardTest extends TestCase
 
     public function test_rececao_sees_store_wide_dashboard(): void
     {
+        $this->travelTo(now()->startOfDay()->addHours(9)); // a marcação é às 10h e só aparece enquanto está por acontecer
         $fx = $this->fixture();
         $org = $fx['store']->organization;
 

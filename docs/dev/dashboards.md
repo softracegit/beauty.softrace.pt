@@ -53,6 +53,18 @@ Página da técnica (`dashboard.prestador` com `tecnicaHome`, `DashboardControll
 - Ligar um número novo: `{!! DashboardDrilldownService::attrs($metrica, $desde, $ate, $titulo, ['tecnica' => …]) !!}` no elemento (gera `data-dd-url` + `data-dd-title`), `role="button" tabindex="0"`; classes `dd-cell` (+ `dd-cell-num`), `dd-clickable`, `dd-clickable-row`; incluir o `drilldown-offcanvas` na página.
 - Relatório de marcações: estados extra para o "Ver tudo" bater certo — `MarcacoesReportEstadoFilter::SEM_ANULADAS` (`marcacoes`) e `VALIDAS` (`validas`).
 
+## Cancelamentos e Faltas (dashboard Marcações)
+Partial `partials/cancelamentos-faltas.blade.php` (2 tabs) + `partials/motivos-table.blade.php`; números em `MarcacoesDashboardService::cancellations` / `noShows`.
+- **Correções da agenda** (motivos com `is_correction` nas Definições; por omissão engano, testes, duplicada) ficam à parte, fora do total, das % e do «quem cancelou». O cartão «Canceladas» do topo, a tabela Equipa, o Resumo e o relatório continuam com todas.
+- **Quem cancelou** (`quemCancelou`): `cancelled_by`; nas antigas só quando o motivo não deixa dúvidas (texto automático do booking/SMS, «Cliente pediu para cancelar»); o resto é «Sem registo».
+- **Antecedência, < 24 h e prazo:** só cancelamentos de clientes, com a base à vista. O prazo também deixa de fora os que não contam como falta (`incident_waived_at`). Nos da loja `avisou_dentro_prazo` é sempre `true`, por isso não contam. Com o prazo corrigido pela receção (`notice_overridden`) não há antecedência: a data gravada é a do registo.
+- **Motivos** (`motivo`, com `TerminalReasonCatalog`): motivo das Definições pelo `terminal_reason_id` (ou pelo texto, nas antigas) → esse motivo com o nome atual (chave `m{id}`); vazio / «Importado Zappy» → sem motivo; texto automático → cancelado online; resto → «Outros motivos» (o texto aparece na lista e no CSV). Só agrupa, a BD não muda.
+- Faltas: «Clientes com faltas» está nesta tab (8 primeiras + «Ver todas»).
+- Métricas: `cancelamentos` (filtros `motivo`, `quem`), `cancelamentos_24h`, `cancelamentos_prazo`, `correcoes`, `faltas` com `motivo`, `faltas_clientes`, `faltas_repetentes`. Sem link para o relatório (não tem filtro equivalente).
+
+## Origem do booking (dashboard Marcações)
+4.º bloco de «Confirmação e origem» (`MarcacoesDashboardService::bookingLinks`): link geral, links das técnicas (e número por técnica) e sem registo. Soma = «pelo booking». Conta a técnica do link, mesmo que a marcação mude para outra. Métricas `link_geral`, `link_tecnica` (filtro `agente` = `agents.id`; 0 = técnica removida), `link_sem_registo`. Gravação: ver `booking.md`.
+
 ## Clientes a recuperar (dashboard Clientes)
 - `ClientesRetencaoService` — situação de hoje, não depende do período.
   - **Em risco:** ≥ 3 visitas; intervalo habitual = mediana dos dias entre visitas (dias diferentes); sem nada marcado e ≥ max(14, 1,5 × intervalo) dias desde a última; até 12 meses.
@@ -94,7 +106,7 @@ Para quem cobre a receção umas horas com o CRM bloqueado (qualquer perfil). `D
 - `EquipaRetornoService`: novas = 1.ª visita válida de sempre no período (conta para a técnica dessa visita); voltou = outra visita noutro dia até 60 dias depois (já feita ou marcada); "a aguardar" fica fora da taxa.
 
 ## Testes
-`tests/Feature/Dashboard/`: `MarcacoesDashboardTest`, `FinanceiroDashboardTest`, `OcupacaoDashboardTest`, `PrestadorDashboardTest`, `DashboardDrilldownTest`, `ClientesRetencaoTest`, `ReceitaPerdidaRetornoTest`, `EquipaProdutividadeTest`, `ParaFazerHojeTest`, `DrilldownMaisNumerosTest` (cada lista = o número que a abre), `RececaoHomeTest`, `PostoDashboardTest` (posto bloqueado: dashboards fechados também para admin, números = listas, quadro por técnica), `TecnicaHomeTest` (página da técnica: números = listas, só as dela, sem contactos nem CSV, 1.ª visita, próximas vagas).
+`tests/Feature/Dashboard/`: `MarcacoesDashboardTest`, `CancelamentosFaltasTest` (cancelamentos, faltas e origem do booking: números = listas), `FinanceiroDashboardTest`, `OcupacaoDashboardTest`, `PrestadorDashboardTest`, `DashboardDrilldownTest`, `ClientesRetencaoTest`, `ReceitaPerdidaRetornoTest`, `EquipaProdutividadeTest`, `ParaFazerHojeTest`, `DrilldownMaisNumerosTest` (cada lista = o número que a abre), `RececaoHomeTest`, `PostoDashboardTest` (posto bloqueado: dashboards fechados também para admin, números = listas, quadro por técnica), `TecnicaHomeTest` (página da técnica: números = listas, só as dela, sem contactos nem CSV, 1.ª visita, próximas vagas).
 Nos dados do `DashboardTestDataSeeder` o rebooking dá 0% (todas as marcações têm `created_at` = dia do seed).
 
 ## Próximos passos planeados

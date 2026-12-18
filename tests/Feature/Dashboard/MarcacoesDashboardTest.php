@@ -83,6 +83,7 @@ class MarcacoesDashboardTest extends TestCase
         $this->marcacao($fx, '2026-11-08 10:00', 'online', CalendarEvent::STATUS_CANCELADO, null, [
             'cancellation_evaluated_at' => Carbon::parse('2026-11-08 08:00', 'Europe/Lisbon')->utc(),
             'avisou_dentro_prazo' => false,
+            'cancelled_by' => CalendarEvent::CANCELLED_BY_CLIENT,
         ]);
         $this->marcacao($fx, '2026-11-09 10:00', 'agenda', CalendarEvent::STATUS_ANULADO); // não conta
         $this->marcacao($fx, '2026-11-11 10:00', 'online', CalendarEvent::STATUS_AGENDADO); // futura, por confirmar

@@ -430,7 +430,9 @@ class BookingPaymentsReportService
             $method = '—';
             if ($b->payment_status === Booking::PAYMENT_PAID) {
                 if ($sale && $sale->payment_method) {
-                    $method = $methodLabels[$sale->payment_method] ?? $sale->payment_method;
+                    $method = $sale->payment_method === Sale::PAYMENT_CARTAO
+                        ? 'Cartão (Stripe)'
+                        : ($methodLabels[$sale->payment_method] ?? $sale->payment_method);
                 } elseif ($pi === '' && $wallet > 0) {
                     $method = 'Créditos';
                 }

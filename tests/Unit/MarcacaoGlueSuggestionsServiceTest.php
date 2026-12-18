@@ -27,6 +27,8 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   protected function setUp(): void
   {
     parent::setUp();
+    // As sugestões só mexem em marcações futuras: sem isto, o resultado dependia da hora a que se corre.
+    $this->travelTo(Carbon::today('Europe/Lisbon')->setTime(8, 30)->utc());
     $this->service = app(MarcacaoGlueSuggestionsService::class);
   }
 
@@ -114,7 +116,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_detects_gap_and_suggests_gluing_next_appointment(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(14, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(14, 0);
 
     $first = $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $second = $this->createMarcacao(
@@ -140,7 +142,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_respects_personal_time_between_appointments(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(14, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(14, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $personalType = PersonalTimeType::query()->create([
@@ -185,7 +187,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_ignores_gaps_smaller_than_threshold(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(14, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(14, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientB'], $day->copy()->addMinutes(63), 60);
@@ -198,7 +200,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_snaps_suggested_start_to_fifteen_minute_grid(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(14, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(14, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 65);
     $this->createMarcacao(
@@ -219,7 +221,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_ignores_shifts_larger_than_one_hour(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(9, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(9, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $this->createMarcacao(
@@ -238,7 +240,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_allows_shift_up_to_one_hour(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(10, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(10, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $this->createMarcacao(
@@ -258,7 +260,7 @@ class MarcacaoGlueSuggestionsServiceTest extends TestCase
   public function test_does_not_suggest_moving_past_or_non_movable_appointments(): void
   {
     $fx = $this->fixture();
-    $day = Carbon::today()->setTime(8, 0);
+    $day = Carbon::today('Europe/Lisbon')->setTime(8, 0);
 
     $this->createMarcacao($fx['store'], $fx['prestador'], $fx['clientA'], $day, 60);
     $this->createMarcacao(

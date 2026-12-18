@@ -164,6 +164,7 @@ class CashRegisterSessionTest extends TestCase
     {
         $fx = $this->fixture();
         $this->openCashRegisterForStore($fx['staff'], $fx['store'], 0);
+        $fx['event']->update(['start_at' => now(), 'end_at' => now()->addMinutes(30)]); // só se cobra no próprio dia
         $esi = $fx['event']->eventServiceItems()->first();
 
         $this->actingAs($fx['staff'])
@@ -281,7 +282,7 @@ class CashRegisterSessionTest extends TestCase
             ->assertJsonPath('summary.booking_prepayments.total', 25);
     }
 
-    public function test_orphan_still_pending_after_second_close_if_never_assigned(): void
+    public function test_closing_assigns_pending_booking_orphan_to_the_session(): void
     {
         $fx = $this->fixture();
         $first = $this->openCashRegisterForStore($fx['staff'], $fx['store'], 0);
@@ -310,10 +311,9 @@ class CashRegisterSessionTest extends TestCase
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
             ->getJson(route('caixa.open.preview'))
             ->assertOk()
-            ->assertJsonPath('pending_booking.count', 1);
+            ->assertJsonPath('pending_booking.count', 0);
 
-        $orphan->refresh();
-        $this->assertNull($orphan->cash_register_session_id);
+        $this->assertSame((int) $second->id, (int) $orphan->fresh()->cash_register_session_id);
     }
 
     public function test_close_summary_returns_json_when_session_open(): void
@@ -368,7 +368,7 @@ class CashRegisterSessionTest extends TestCase
                 'counted_cash' => '25.00',
             ])
             ->assertStatus(422)
-            ->assertJsonPath('error', 'Não é possível fechar a caixa: existe 1 marcação de hoje por liquidar ou faturar.');
+            ->assertJsonPath('error', 'Não é possível fechar a caixa: existe 1 marcação por liquidar ou faturar (últimos 30 dias).');
 
         $this->assertDatabaseHas('cash_register_sessions', [
             'store_id' => $fx['store']->id,

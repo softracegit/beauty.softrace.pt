@@ -152,8 +152,8 @@ class BookingApiV1Test extends TestCase
             'user_id' => $fx['agent']->user_id,
             'title' => 'Ocupado',
             'event_type' => CalendarEvent::TYPE_MARCACAO,
-            'start_at' => $day->copy()->setTime(10, 0),
-            'end_at' => $day->copy()->setTime(12, 0),
+            'start_at' => Carbon::parse($day->format('Y-m-d').' 10:00', 'Europe/Lisbon')->utc(),
+            'end_at' => Carbon::parse($day->format('Y-m-d').' 12:00', 'Europe/Lisbon')->utc(),
         ]);
 
         $res = $this->getJson('/api/v1/stores/aveiro/availability?'.http_build_query([

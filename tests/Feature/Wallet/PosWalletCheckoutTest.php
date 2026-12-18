@@ -54,8 +54,8 @@ class PosWalletCheckoutTest extends TestCase
             'event_type' => CalendarEvent::TYPE_MARCACAO,
             'status' => CalendarEvent::STATUS_AGENDADO,
             'title' => 'Marcação POS',
-            'start_at' => now()->addDay(),
-            'end_at' => now()->addDay()->addHour(),
+            'start_at' => now(),
+            'end_at' => now()->addHour(),
         ]);
 
         $staff = User::query()->create([

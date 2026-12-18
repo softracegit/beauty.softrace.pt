@@ -22,11 +22,13 @@ class MarcacaoServicesActivityLoggerTest extends TestCase
         $store = $this->storeFixture();
         $category = Category::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Unhas',
             'sort_order' => 1,
         ]);
         $serviceA = Service::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'category_id' => $category->id,
             'name' => 'Verniz de Gel / Gelinho',
             'duration' => 30,
@@ -36,6 +38,7 @@ class MarcacaoServicesActivityLoggerTest extends TestCase
         ]);
         $serviceB = Service::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'category_id' => $category->id,
             'name' => 'Manicure',
             'duration' => 45,
@@ -73,16 +76,19 @@ class MarcacaoServicesActivityLoggerTest extends TestCase
         $store = $this->storeFixture();
         $category = Category::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Pés',
             'sort_order' => 1,
         ]);
         $extraCategory = ExtraCategory::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'name' => 'Tratamentos',
             'sort_order' => 1,
         ]);
         $service = Service::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'category_id' => $category->id,
             'name' => 'Pedicure',
             'duration' => 30,
@@ -100,6 +106,7 @@ class MarcacaoServicesActivityLoggerTest extends TestCase
         ]);
         $extra = Extra::query()->create([
             'store_id' => $store->id,
+            'organization_id' => $store->organization_id,
             'extra_category_id' => $extraCategory->id,
             'name' => 'Parafina',
             'duration' => 10,

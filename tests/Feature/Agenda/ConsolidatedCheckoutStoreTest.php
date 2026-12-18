@@ -98,7 +98,7 @@ class ConsolidatedCheckoutStoreTest extends TestCase
     {
         $fx = $this->fixture();
         $this->openCashRegisterForStore($fx['staff'], $fx['store']);
-        $event = $this->makeEvent($fx['store'], $fx['client'], $fx['service'], now()->addDay()->setHour(10)->toDateTimeString());
+        $event = $this->makeEvent($fx['store'], $fx['client'], $fx['service'], now()->setHour(10)->toDateTimeString());
 
         $response = $this->actingAs($fx['staff'])
             ->withSession([SetCurrentStore::SESSION_KEY => $fx['store']->id])
@@ -125,7 +125,7 @@ class ConsolidatedCheckoutStoreTest extends TestCase
     {
         $fx = $this->fixture();
         $this->openCashRegisterForStore($fx['staff'], $fx['store']);
-        $day = now()->addDay()->startOfDay();
+        $day = now()->startOfDay();
         $eventA = $this->makeEvent($fx['store'], $fx['client'], $fx['service'], $day->copy()->addHours(10)->toDateTimeString());
         $eventB = $this->makeEvent($fx['store'], $fx['client'], $fx['service'], $day->copy()->addHours(15)->toDateTimeString());
         $esiA = $eventA->eventServiceItems()->first();

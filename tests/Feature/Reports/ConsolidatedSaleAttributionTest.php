@@ -198,6 +198,7 @@ class ConsolidatedSaleAttributionTest extends TestCase
     {
         $fx = $this->consolidatedFixture();
         session([\App\Http\Middleware\SetCurrentStore::SESSION_KEY => $fx['store']->id]);
+        app(\App\Support\CurrentStore::class)->set($fx['store']);
 
         $dashboard = app(FinancialDashboardService::class)->build(
             (int) $fx['store']->id,

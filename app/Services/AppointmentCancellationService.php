@@ -37,7 +37,11 @@ class AppointmentCancellationService
      *     block_if_outside_notice_period?: bool,
      *     created_by_type?: string,
      *     created_by_user_id?: int|null,
-     * }  $options
+     *     cancelled_by?: string|null,
+     *     notice_override?: bool,
+     *     terminal_reason_id?: int|null,
+     *     waives_incident?: bool,
+     * }  $options  `waives_incident`: o motivo nunca conta como falta (Definições) → como dentro do prazo, e fica «não conta».
      */
     public function cancel(CalendarEvent $event, array $options = []): AppointmentCancellationResult
     {
@@ -90,11 +94,13 @@ class AppointmentCancellationService
         $cancelledBy = in_array($options['cancelled_by'] ?? null, [CalendarEvent::CANCELLED_BY_CLIENT, CalendarEvent::CANCELLED_BY_STORE], true)
             ? (string) $options['cancelled_by']
             : null;
-        $noticeOverridden = $cancelledBy === CalendarEvent::CANCELLED_BY_CLIENT
+        $waivesIncident = (bool) ($options['waives_incident'] ?? false);
+        $noticeOverridden = ! $waivesIncident
+            && $cancelledBy === CalendarEvent::CANCELLED_BY_CLIENT
             && (bool) ($options['notice_override'] ?? false)
             && ! $policy->isWithinNoticePeriod;
-        // A loja cancelou ou a cliente avisou a tempo: conta como «dentro do prazo» (créditos e sem falta).
-        $withinNotice = $cancelledBy === CalendarEvent::CANCELLED_BY_STORE || $noticeOverridden || $policy->isWithinNoticePeriod;
+        // A loja cancelou, o motivo não conta como falta ou a cliente avisou a tempo: conta como «dentro do prazo» (créditos e sem falta).
+        $withinNotice = $cancelledBy === CalendarEvent::CANCELLED_BY_STORE || $waivesIncident || $noticeOverridden || $policy->isWithinNoticePeriod;
 
         $walletTransaction = null;
         $walletCreditCents = 0;
@@ -106,6 +112,7 @@ class AppointmentCancellationService
             $cancelledBy,
             $noticeOverridden,
             $withinNotice,
+            $waivesIncident,
             $reason,
             $cancellationType,
             $createdByType,
@@ -173,6 +180,7 @@ class AppointmentCancellationService
                 'status' => CalendarEvent::STATUS_CANCELADO,
                 'cancellation_type' => $cancellationType,
                 'cancellation_reason' => $reason !== '' ? $reason : null,
+                'terminal_reason_id' => isset($options['terminal_reason_id']) ? (int) $options['terminal_reason_id'] : null,
                 'cancellation_notes' => trim((string) ($options['cancellation_notes'] ?? '')) ?: null,
                 'avisou_dentro_prazo' => $withinNotice,
                 'cancelled_by' => $cancelledBy,
@@ -181,7 +189,12 @@ class AppointmentCancellationService
                 'cancellation_evaluated_at' => $policy->evaluatedAtLocal->copy()->utc(),
                 'cancellation_notice_hours_applied' => $policy->noticeHoursApplied,
                 'wallet_credit_amount_cents' => $walletCreditCents > 0 ? $walletCreditCents : null,
-            ])->save();
+            ] + ($waivesIncident ? [
+                // Igual ao «não conta» dos Relatórios: fica visível na ficha e no histórico de faltas.
+                'incident_waived_at' => now(),
+                'incident_waived_reason' => mb_substr('Motivo «'.$reason.'» não conta como falta', 0, 255),
+                'incident_waived_by_user_id' => $createdByUserId,
+            ] : []))->save();
 
             $previousStatus = (string) ($options['previous_status'] ?? $event->status ?? CalendarEvent::STATUS_AGENDADO);
             $fromPublicBooking = (bool) ($options['from_public_booking'] ?? ($locked->onlineBooking !== null));
