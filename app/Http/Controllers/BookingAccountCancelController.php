@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\ClientWalletTransaction;
 use App\Models\Store;
 use App\Models\User;
+use App\Rules\MeaningfulText;
 use App\Services\AppointmentCancellationService;
 use App\Services\CancellationPolicyService;
 use Carbon\Carbon;
@@ -27,13 +28,13 @@ class BookingAccountCancelController extends Controller
         $this->assertEventCancellableByClient($calendarEvent, $client, $store);
 
         $validated = $request->validate([
-            'cancellation_reason' => ['nullable', 'string', 'max:1000'],
+            // Obrigatório e escrito a sério (MeaningfulText): vai para a agenda e para o dashboard.
+            'cancellation_reason' => ['required', 'string', 'max:1000', new MeaningfulText],
+        ], [
+            'cancellation_reason.required' => __('booking.validation.cancel_reason_required'),
         ]);
 
-        $reason = trim((string) ($validated['cancellation_reason'] ?? ''));
-        if ($reason === '') {
-            $reason = __('booking.messages.cancel_default_reason_account');
-        }
+        $reason = trim((string) $validated['cancellation_reason']);
 
         try {
             $result = $this->cancellationService->cancel($calendarEvent, [

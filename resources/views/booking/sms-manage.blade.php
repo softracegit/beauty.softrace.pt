@@ -109,13 +109,20 @@
                         </p>
                         <label for="smsCancelReasonInput" class="form-label">{{ __('booking.sms_manage.cancel_reason_label') }}</label>
                         <textarea
-                            class="form-control"
+                            class="form-control @error('cancellation_reason') is-invalid @enderror"
                             id="smsCancelReasonInput"
                             name="cancellation_reason"
                             rows="3"
                             maxlength="1000"
+                            minlength="10"
+                            required
+                            aria-describedby="smsCancelReasonInputHint"
                             placeholder="{{ __('booking.sms_manage.cancel_reason_placeholder') }}"
-                        ></textarea>
+                        >{{ old('cancellation_reason') }}</textarea>
+                        @error('cancellation_reason')
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @enderror
+                        <div class="form-text" id="smsCancelReasonInputHint">{{ __('booking.sms_manage.cancel_reason_hint') }}</div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ __('booking.sms_manage.cancel_back') }}</button>
@@ -140,6 +147,11 @@
             cancelBtn.addEventListener('click', function () {
                 modal.show();
             });
+
+            // Motivo recusado: volta a abrir a janela com o texto e o erro.
+            @if ($errors->has('cancellation_reason'))
+                modal.show();
+            @endif
         });
     </script>
 @endpush

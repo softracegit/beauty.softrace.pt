@@ -83,6 +83,8 @@
                         if (!eventId) return;
 
                         form.action = cancelUrlTemplate.replace('__EVENT__', eventId);
+                        var eventIdInput = document.getElementById('accountCancelEventId');
+                        if (eventIdInput) eventIdInput.value = eventId;
 
                         var intro = document.getElementById('accountCancelMarcacaoIntro');
                         var deadline = document.getElementById('accountCancelMarcacaoDeadline');
@@ -110,6 +112,12 @@
                         modal.show();
                     });
                 });
+
+                // Motivo recusado: volta a abrir a janela na mesma marcação, com o texto e o erro.
+                @if ($errors->has('cancellation_reason') && old('cancel_event_id'))
+                    var again = document.querySelector('.account-cancel-marcacao-btn[data-event-id="' + @json((string) old('cancel_event_id')) + '"]');
+                    if (again) again.click();
+                @endif
             });
         </script>
     @endif

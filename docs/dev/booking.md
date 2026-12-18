@@ -12,6 +12,9 @@
   - Sessão `booking.link_origin.{loja}`, gravada em `BookingController::index` / `indexForAgent`. É à parte de `booking.preset_agent_id.{loja}`, que comanda o fluxo e se apaga a meio.
   - Sem pagamento: lida da sessão em `confirmWithoutPayment`. Com pagamento: vai em `bookings.request_payload.link_origin` (`createIntent`) e é lida em `finalizeChargedBookingLocked` (browser e tarefa agendada).
   - «Nova marcação» dentro do booking abre a página geral, por isso conta como link geral.
-- Cancelamentos na conta e pelo link do SMS gravam `cancelled_by = cliente`. Os textos automáticos (sem motivo escrito) estão em `MarcacaoTerminalReasons::ONLINE_SEM_MOTIVO`: se mudarem em `lang/`, juntar o novo e manter o antigo.
+- Cancelamentos na conta e pelo link do SMS gravam `cancelled_by = cliente`.
+- A razão do cancelamento é obrigatória nos dois sítios (desde dez. 2026), com `App\Rules\MeaningfulText`: pelo menos 2 palavras a sério (2+ letras, uma vogal, não a mesma letra repetida) e 10 letras. Recusa «xxx xx xxxxxxx xx», «teste teste», «ok ok». Com erro, a janela volta a abrir com o texto (conta: `cancel_event_id`; SMS: redireciona para `booking.sms.manage`). No dashboard estes textos ficam em «Outros motivos».
+- Os textos automáticos antigos (sem motivo escrito) estão em `MarcacaoTerminalReasons::ONLINE_SEM_MOTIVO` e continuam a contar como «Cancelado online, sem motivo» nas marcações antigas.
+- Testes: `tests/Feature/Booking/CancelReasonRequiredTest`, `tests/Unit/Rules/MeaningfulTextTest`.
 - Testes: `tests/Feature/Booking/BookingLinkOriginTest`.
 - Idiomas: `lang/<locale>/booking.php` (`BookingLocale`). Textos para o cliente: tom formal.

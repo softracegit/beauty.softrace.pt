@@ -442,19 +442,28 @@
                 </div>
                 <form method="POST" action="#" id="accountCancelMarcacaoForm">
                     @csrf
+                    {{-- Para voltar a abrir esta janela na mesma marcação se o motivo for recusado --}}
+                    <input type="hidden" name="cancel_event_id" id="accountCancelEventId" value="{{ old('cancel_event_id') }}">
                     <div class="modal-body">
                         <p class="small text-muted mb-2" id="accountCancelMarcacaoIntro"></p>
                         <p class="small mb-3" id="accountCancelMarcacaoDeadline"></p>
                         @include('booking.partials.cancellation-policy-notice')
                         <label for="accountCancelReasonInput" class="form-label mt-3">{{ __('booking.account.cancel_reason_label') }}</label>
                         <textarea
-                            class="form-control"
+                            class="form-control @error('cancellation_reason') is-invalid @enderror"
                             id="accountCancelReasonInput"
                             name="cancellation_reason"
                             rows="3"
                             maxlength="1000"
+                            minlength="10"
+                            required
+                            aria-describedby="accountCancelReasonInputHint"
                             placeholder="{{ __('booking.account.cancel_reason_placeholder') }}"
-                        ></textarea>
+                        >{{ old('cancellation_reason') }}</textarea>
+                        @error('cancellation_reason')
+                            <div class="invalid-feedback d-block">{{ $message }}</div>
+                        @enderror
+                        <div class="form-text" id="accountCancelReasonInputHint">{{ __('booking.account.cancel_reason_hint') }}</div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ __('booking.account.cancel_back') }}</button>

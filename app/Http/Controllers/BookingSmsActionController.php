@@ -7,10 +7,13 @@ use App\Models\BookingSmsActionLink;
 use App\Models\CalendarEvent;
 use App\Models\ClientWalletTransaction;
 use App\Models\CrmSetting;
+use App\Rules\MeaningfulText;
 use App\Services\AppointmentCancellationService;
 use App\Services\CancellationPolicyService;
 use App\Support\BookingLocale;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
 
 class BookingSmsActionController extends Controller
@@ -58,11 +61,20 @@ class BookingSmsActionController extends Controller
         return $this->handleAction($token, CalendarEvent::STATUS_CONFIRMADO);
     }
 
-    public function cancel(Request $request, string $token): View
+    public function cancel(Request $request, string $token): View|RedirectResponse
     {
-        $reason = trim((string) $request->input('cancellation_reason', ''));
+        // A língua da página vem do telemóvel da cliente: aplicar antes de validar, para o erro sair na mesma língua.
+        $this->resolveLink($token);
+        $validator = Validator::make($request->all(), [
+            'cancellation_reason' => ['required', 'string', 'max:1000', new MeaningfulText],
+        ], [
+            'cancellation_reason.required' => __('booking.validation.cancel_reason_required'),
+        ]);
+        if ($validator->fails()) {
+            return redirect()->route('booking.sms.manage', ['token' => $token])->withErrors($validator)->withInput();
+        }
 
-        return $this->handleAction($token, CalendarEvent::STATUS_CANCELADO, $reason);
+        return $this->handleAction($token, CalendarEvent::STATUS_CANCELADO, trim((string) $request->input('cancellation_reason')));
     }
 
     private function handleAction(string $token, string $targetStatus, string $cancellationReason = ''): View

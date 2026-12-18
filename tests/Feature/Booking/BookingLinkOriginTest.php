@@ -274,7 +274,7 @@ class BookingLinkOriginTest extends TestCase
             'channel' => BookingSmsActionLink::CHANNEL_SMS, 'expires_at' => now()->addDays(40),
         ]);
 
-        $this->post(route('booking.sms.cancel', ['token' => 'tokenlink1']))->assertOk();
+        $this->post(route('booking.sms.cancel', ['token' => 'tokenlink1']), ['cancellation_reason' => 'Tive um imprevisto no trabalho'])->assertOk();
 
         $event->refresh();
         $this->assertSame(CalendarEvent::STATUS_CANCELADO, $event->status);
