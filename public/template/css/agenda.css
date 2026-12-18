@@ -5885,11 +5885,13 @@ body.modal-open .agenda-mobile-controls {
     background: #dc3545;
 }
 .agenda-time-pick__dot.is-off,
-.agenda-time-pick__opt.is-off .agenda-time-pick__dot {
+.agenda-time-pick__opt.is-off .agenda-time-pick__dot,
+.agenda-time-pick__opt.is-past .agenda-time-pick__dot {
     background: #adb5bd;
 }
 .agenda-time-pick__opt.is-busy .agenda-time-pick__time,
-.agenda-time-pick__opt.is-off .agenda-time-pick__time {
+.agenda-time-pick__opt.is-off .agenda-time-pick__time,
+.agenda-time-pick__opt.is-past .agenda-time-pick__time {
     color: var(--bs-secondary-color, #6c757d);
 }
 .agenda-time-pick__legend {

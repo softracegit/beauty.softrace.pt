@@ -10389,12 +10389,20 @@ document.addEventListener('DOMContentLoaded', function() {
             hint.textContent = 'Escolha a data para ver a disponibilidade.';
             return;
         }
+        // Horas que já passaram (hoje) ou dia anterior: cinzento, «Hora passada».
+        var dayStart = parseAgendaLocalDateTime(ctx.date + 'T00:00');
+        var nowMin = dayStart ? (Date.now() - dayStart.getTime()) / 60000 : -1;
+        rows.forEach(function(row) {
+            if (timeStrToMinutes(row.dataset.value) < nowMin) {
+                row.classList.add('is-past');
+                row.querySelector('.agenda-time-pick__label').textContent = 'Hora passada';
+            }
+        });
         if (!ctx.userId) {
             hint.textContent = 'Escolha o(a) prestador(a) para ver a disponibilidade.';
             return;
         }
         hint.textContent = 'A verificar disponibilidade…';
-        var dayStart = parseAgendaLocalDateTime(ctx.date + 'T00:00');
         var dur = Math.max(5, parseInt(ctx.duration, 10) || 60);
         agendaTimePickFetch(ctx.date, ctx.userId, ctx.ignoreId).then(function(data) {
             if (agendaTimePickOpen !== st) return;
@@ -10412,6 +10420,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 };
             }).filter(function(iv) { return iv.e > iv.s; });
             rows.forEach(function(row) {
+                if (row.classList.contains('is-past')) return;
                 var t = timeStrToMinutes(row.dataset.value);
                 var res = agendaTimePickSlotStatus(t, dur, busy, win);
                 row.classList.add('is-' + res.status);
