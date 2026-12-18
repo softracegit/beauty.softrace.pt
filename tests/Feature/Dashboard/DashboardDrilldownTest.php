@@ -190,8 +190,10 @@ class DashboardDrilldownTest extends TestCase
         $csv = $response->streamedContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
         $lines = array_values(array_filter(explode("\n", trim(substr($csv, 3)))));
-        $this->assertSame('Data;Hora;Cliente;Técnica;Serviços;Estado;Origem', $lines[0]);
+        $this->assertSame('ID;Data;Hora;Cliente;Técnica;Serviços;Estado;Origem', $lines[0]);
         $this->assertCount(1 + 7, $lines);
+        $ids = array_map(fn ($l) => (int) explode(';', $l)[0], array_slice($lines, 1));
+        $this->assertSame(7, \App\Models\CalendarEvent::query()->whereIn('id', $ids)->count()); // cada linha traz o ID da marcação
         $this->assertStringContainsString('Booking', $csv); // origem resolvida pela reserva
     }
 

@@ -238,7 +238,7 @@ final class DashboardDrilldownService
                 foreach ($query->lazy(500) as $event) {
                     $r = $this->eventRow($event);
                     yield array_merge(
-                        [$r['date'], $r['time'], $r['name'] ?? '—', $r['user_name'] ?? '—', $r['services'], $r['pill']['label'], $r['origin']],
+                        [(string) $event->id, $r['date'], $r['time'], $r['name'] ?? '—', $r['user_name'] ?? '—', $r['services'], $r['pill']['label'], $r['origin']],
                         // Texto livre (pode vir da cliente): sem deixar o Excel lê-lo como fórmula.
                         $comMotivo ? [preg_replace('/^(?=[=+\-@\t\r])/', "'", $this->motivoTexto($event)), $this->canalTexto($event), $this->quemTexto($event)] : [],
                     );
@@ -247,7 +247,8 @@ final class DashboardDrilldownService
 
             return [
                 'header' => array_merge(
-                    ['Data', 'Hora', 'Cliente', 'Técnica', 'Serviços', 'Estado', 'Origem'],
+                    // ID: para acertos na BD a partir do CSV.
+                    ['ID', 'Data', 'Hora', 'Cliente', 'Técnica', 'Serviços', 'Estado', 'Origem'],
                     $comMotivo ? ['Motivo', 'Cancelada em', 'Cancelada por'] : [],
                 ),
                 'rows' => $rows,
