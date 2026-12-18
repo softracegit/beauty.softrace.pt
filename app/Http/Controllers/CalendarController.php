@@ -94,6 +94,43 @@ class CalendarController extends Controller
     }
 
     /**
+     * Motivo de uma marcação cancelada ou com falta, para o offcanvas (por baixo do estado). Null nas outras.
+     *
+     * @return array{reason: ?string, meta: list<string>, notes: ?string}|null
+     */
+    public static function terminalInfo(CalendarEvent $event): ?array
+    {
+        $status = (string) ($event->status ?? '');
+        if (($event->event_type ?? '') !== CalendarEvent::TYPE_MARCACAO
+            || ! in_array($status, [CalendarEvent::STATUS_CANCELADO, CalendarEvent::STATUS_FALTOU], true)) {
+            return null;
+        }
+
+        $meta = [];
+        if ($status === CalendarEvent::STATUS_CANCELADO) {
+            $meta[] = match ($event->cancelled_by) {
+                CalendarEvent::CANCELLED_BY_CLIENT => 'Cancelado pelo cliente',
+                CalendarEvent::CANCELLED_BY_STORE => 'Cancelado pela loja',
+                default => null,
+            };
+        }
+        $meta[] = match (true) {
+            $event->incident_waived_at !== null => 'Não conta como falta',
+            $status === CalendarEvent::STATUS_FALTOU, $event->avisou_dentro_prazo === false => 'Conta como falta',
+            $event->avisou_dentro_prazo === true => 'Não conta como falta',
+            default => null,
+        };
+        $reason = trim((string) ($event->cancellation_reason ?? ''));
+        $notes = trim((string) ($event->cancellation_notes ?? ''));
+
+        return [
+            'reason' => $reason !== '' ? $reason : null,
+            'meta' => array_values(array_filter($meta)),
+            'notes' => $notes !== '' ? $notes : null,
+        ];
+    }
+
+    /**
      * Display the calendar (agenda) view.
      */
     public function index()
@@ -1279,6 +1316,7 @@ class CalendarController extends Controller
                 'arrived_at' => $calendarEvent->arrived_at?->toIso8601String(),
                 'cancellation_reason' => $calendarEvent->cancellation_reason,
                 'cancellation_notes' => $calendarEvent->cancellation_notes,
+                'terminal_info' => self::terminalInfo($calendarEvent),
                 'user_id' => $calendarEvent->user_id,
                 'user_name' => $calendarEvent->user?->name,
                 'user_avatar_url' => $userAvatarUrl,

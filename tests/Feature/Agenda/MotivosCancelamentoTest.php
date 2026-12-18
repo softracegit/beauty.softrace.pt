@@ -288,6 +288,25 @@ class MotivosCancelamentoTest extends TestCase
         $this->assertNull($livre->fresh()->terminal_reason_id);
     }
 
+    /** Offcanvas: por baixo do estado aparecem o motivo, quem cancelou, se conta como falta e a nota. */
+    public function test_offcanvas_mostra_o_motivo(): void
+    {
+        $info = fn (CalendarEvent $e) => $this->as($this->rececao)->getJson(route('agenda.events.show', $e))->assertOk()->json('terminal_info');
+
+        $event = $this->marcacaoPaga();
+        $this->assertNull($info($event));
+
+        $this->cancelar($event, ['cancellation_reason' => 'Cliente pediu para cancelar', 'cancelled_by' => 'cliente', 'cancellation_notes' => 'Ligou de manhã'])->assertOk();
+        $this->assertSame(
+            ['reason' => 'Cliente pediu para cancelar', 'meta' => ['Cancelado pelo cliente', 'Conta como falta'], 'notes' => 'Ligou de manhã'],
+            $info($event->fresh()),
+        );
+
+        $outra = $this->marcacaoPaga();
+        $this->cancelar($outra, ['cancellation_reason' => 'Marcação duplicada'])->assertOk();
+        $this->assertSame(['reason' => 'Marcação duplicada', 'meta' => ['Não conta como falta'], 'notes' => null], $info($outra->fresh()));
+    }
+
     public function test_so_o_admin_gere_e_so_os_da_sua_marca(): void
     {
         $this->assertNotSame(200, $this->as($this->rececao)->get(route('definicoes.motivos'))->status());

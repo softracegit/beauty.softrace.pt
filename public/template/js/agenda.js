@@ -1218,6 +1218,26 @@ document.addEventListener('DOMContentLoaded', function() {
         el.classList.remove('d-none');
     }
 
+    /** Cancelada / falta: motivo por baixo do estado (CalendarController::terminalInfo). */
+    function eventDetailSyncTerminalInfo(info) {
+        var box = $id('eventDetailTerminalInfo');
+        if (!box) return;
+        if (!info) {
+            box.classList.add('d-none');
+            return;
+        }
+        var set = function(id, text) {
+            var el = $id(id);
+            if (!el) return;
+            el.textContent = text || '';
+            el.classList.toggle('d-none', !text);
+        };
+        $id('eventDetailTerminalReason').textContent = info.reason || 'Sem motivo registado';
+        set('eventDetailTerminalMeta', (info.meta || []).join(' · '));
+        set('eventDetailTerminalNotes', info.notes ? 'Nota: ' + info.notes : '');
+        box.classList.remove('d-none');
+    }
+
     function eventDetailSyncStatusSelect(statusVal) {
         marcacaoSyncStatusSelect('eventDetail', statusVal, { allowTerminal: true });
     }
@@ -6878,6 +6898,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var statusVal = data.status || 'agendado';
         eventDetailSyncStatusSelect(statusVal);
         eventDetailSyncArrivedAt((data.event_type || '') === 'marcacao' ? data.arrived_at : null);
+        eventDetailSyncTerminalInfo(data.terminal_info || null);
 
         var sourceBadge = $id('eventDetailMarcacaoSourceBadge');
         if (sourceBadge) {

@@ -48,4 +48,12 @@
         @endif
     </div>
     <div class="small text-muted mt-1 d-none" id="{{ $prefix }}ArrivedAt"></div>
+    @if ($withTerminal)
+        {{-- Marcação cancelada / com falta: motivo, quem cancelou e se conta como falta (CalendarController::terminalInfo) --}}
+        <div class="event-detail-terminal-info small mt-2 d-none" id="{{ $prefix }}TerminalInfo">
+            <div><span class="text-muted">Motivo:</span> <span class="fw-semibold text-break" id="{{ $prefix }}TerminalReason"></span></div>
+            <div class="text-muted" id="{{ $prefix }}TerminalMeta"></div>
+            <div class="text-muted text-break" id="{{ $prefix }}TerminalNotes"></div>
+        </div>
+    @endif
 </div>
